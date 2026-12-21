@@ -82,7 +82,6 @@ ADD_FLAG("LIBS_ORT_TEXT", "nitro_tokenizers.lib ntdll.lib synchronization.lib");
 // configure. No Hunspell source is vendored here.
 ARG_WITH("hunspell", "Link against the system Hunspell shared library", "no");
 
-var orttHunspellSrc = "";
 if (PHP_HUNSPELL != "no") {
 	if (PHP_HUNSPELL == "yes") {
 		ERROR("--with-hunspell requires a directory containing include\\hunspell.hxx and lib\\hunspell.lib");
@@ -102,7 +101,6 @@ if (PHP_HUNSPELL != "no") {
 	ADD_FLAG("CFLAGS_ORT_TEXT", "/I\"" + orttHunspellInclude + "\"");
 	ADD_FLAG("LDFLAGS_ORT_TEXT", "/LIBPATH:\"" + orttHunspellLib + "\"");
 	ADD_FLAG("LIBS_ORT_TEXT", "hunspell.lib");
-	orttHunspellSrc = "src\\engine\\hunspell_adapter.cpp ";
 	AC_DEFINE("HAVE_ORT_TEXT_HUNSPELL", 1, "Define to 1 to link the system Hunspell backend.");
 }
 
@@ -112,7 +110,7 @@ EXTENSION("ort_text",
 	"src\\base\\sha256.cpp src\\base\\lemma_key.cpp " +
 	"src\\rule\\graph_rank.cpp src\\rule\\text_rank_engine.cpp src\\rule\\sentence_segmenter.cpp src\\rule\\keyword_extractor.cpp src\\rule\\completer.cpp src\\rule\\readability.cpp src\\rule\\lemmatizer.cpp " +
 	"src\\morph\\en_rules.cpp src\\morph\\ud_features.cpp src\\morph\\paradigm_table.cpp src\\morph\\morph_engine.cpp " +
-	"src\\engine\\fasttext_lid_adapter.cpp src\\engine\\jieba_adapter.cpp " + orttHunspellSrc +
+	"src\\engine\\fasttext_lid_adapter.cpp src\\engine\\jieba_adapter.cpp src\\engine\\hunspell_adapter.cpp " +
 	"src\\spell\\cjk_spell_engine.cpp " +
 	"src\\tokenizer\\tokenizer_adapter.cpp " +
 	"thirdparty\\utf8proc\\utf8proc.c " +
