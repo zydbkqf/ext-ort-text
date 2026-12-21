@@ -51,7 +51,7 @@ ModelPath parseModelPath(zval *zv, const char *field) {
     }
     if (!isSupportedBase(mp.base)) {
         throw TextError(TextErrorCode::ConfigInvalid,
-                        std::string(field) + ": base '" + mp.base + "' is not supported outside an app bundle");
+                        std::string(field) + ": base '" + mp.base + "' is not supported; only an absolute path base is accepted");
     }
     return mp;
 }
