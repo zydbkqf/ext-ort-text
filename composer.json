@@ -27,8 +27,7 @@
         "source": "https://github.com/zydbkqf/ext-ort-text"
     },
     "require": {
-        "php": ">=8.0 <8.7",
-        "zydbkqf/ext-onnxruntime": ">=0.5.18"
+        "php": ">=8.0 <8.7"
     },
     "replace": {
         "ext-ort_text": "*"
