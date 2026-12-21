@@ -10,6 +10,7 @@
 
 #include "real.h"
 
+#include <cstdint>
 #include <algorithm>
 #include <chrono>
 #include <fstream>
