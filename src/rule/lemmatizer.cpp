@@ -97,6 +97,9 @@ LemmaDictionaryStatus LemmaDictionary::load(std::string_view bytes) {
         if (normalizeLemmaKey(word, key) != LemmaKeyStatus::Ok) {
             return LemmaDictionaryStatus::InvalidUtf8;
         }
+        // The lemma is stored verbatim from the dictionary: only the lookup key
+        // is NFC-composed and lowercased, the lemma spelling itself is normalised
+        // neither way.
         if (!parsed.emplace(std::move(key), std::string(lemma)).second) {
             return LemmaDictionaryStatus::DuplicateEntry;
         }

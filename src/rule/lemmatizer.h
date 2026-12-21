@@ -38,8 +38,9 @@ public:
     // Lowercase hex of the bytes that were loaded; empty before a successful load.
     const std::string& digest() const { return digest_; }
 
-    // Match by lookup key (NFC then simple lowercase). Returns the dictionary's
-    // lemma spelling, never the caller's normalized input.
+    // Match by lookup key (NFC then simple lowercase). The stored lemma keeps
+    // the dictionary's original spelling verbatim: it is neither NFC-composed
+    // nor lowercased, and callers compare lemmas with that in mind.
     const std::string* lookup(std::string_view word) const;
     const std::string* lookup(std::string_view word, std::string& keyScratch) const;
 

@@ -115,6 +115,8 @@
    <file name="tests/015-lemmatizer-errors.phpt" role="test"/>
    <file name="tests/016-inflector.phpt" role="test"/>
    <file name="tests/017-inflector-errors.phpt" role="test"/>
+   <file name="tests/018-lemmatizer-contract.phpt" role="test"/>
+   <file name="tests/019-inflector-ambiguity.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>

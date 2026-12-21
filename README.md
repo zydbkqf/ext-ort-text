@@ -92,24 +92,29 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   Empty or unsegmentable input returns an empty sentence list.
 - **`Completer`** ranks prefix matches from a frequency dictionary (`word [freq
   [tag]]` per line; blank lines and `#` comments skipped) over a code-point
-  trie. Candidates are sorted by frequency descending, then dictionary order;
-  `score` normalises each frequency against the dictionary maximum to `[0, 1]`.
-  The default `frequency` scorer ignores the optional context; the `ngram`
-  scorer and its jieba tokenisation are not built in this slice and reject with
-  `FEATURE_UNAVAILABLE` / `CONFIG_INVALID`.
-- **`ReadabilityAnalyzer`** counts characters, rule-split words and sentences
-  for English, applies a frozen vowel-group syllable rule (overridable by an
-  optional `word<TAB>count` table), and reports Flesch Reading Ease,
-  Flesch–Kincaid Grade, Coleman–Liau and ARI alongside the raw counts. Chinese
-  segmentation and `auto` language detection are later slices and reject with
-  `LANGUAGE_UNAVAILABLE`; `wordSegmentation: "jieba"` rejects with
+  trie. The frequency is a non-negative finite decimal: a sign, scientific
+  notation, a second decimal point or a non-finite value rejects the line.
+  Candidates are sorted by frequency descending, then by source-dictionary
+  position; `score` normalises each frequency against the dictionary maximum to
+  `[0, 1]`. The default `frequency` scorer ignores the optional context; the
+  `ngram` scorer and its jieba tokenisation are not built in this slice and
+  reject with `FEATURE_UNAVAILABLE` / `CONFIG_INVALID`.
+- **`ReadabilityAnalyzer`** counts characters, letters, rule-split words and
+  sentences for English, applies a frozen vowel-group syllable rule (overridable
+  by an optional `word<TAB>count` table), and reports Flesch Reading Ease,
+  Flesch–Kincaid Grade, Coleman–Liau and ARI alongside the raw counts.
+  `characterCount` counts every code point (spaces, punctuation and digits
+  included); `letterCount` counts ASCII letters only and is the Coleman–Liau
+  `L`. Chinese segmentation and `auto` language detection are later slices and
+  reject with `LANGUAGE_UNAVAILABLE`; `wordSegmentation: "jieba"` rejects with
   `FEATURE_UNAVAILABLE`.
 - **`Lemmatizer`** lemmatizes English words through a fixed chain: dictionary
   lookup first, then a conservative suffix-restoration rule, then identity. The
   dictionary is a UTF-8 `word<TAB>lemma` list (`#` comments and blank lines
   skipped); irregular forms are ordinary entries (`went → go`). Lookup keys are
-  normalized NFC then simple lowercase, so the surface casing never leaks into a
-  lemma. `indexInfo()` reports the normalization order, Unicode version, mapping
+  normalized NFC then simple lowercase; the stored lemma keeps the dictionary's
+  original spelling verbatim and is neither composed nor lowercased.
+  `indexInfo()` reports the normalization order, Unicode version, mapping
   digest, dictionary-byte digest and a 16-character revision; it is `null`
   before a successful load. Only `language: "en"` is accepted; any other value
   rejects with `LANGUAGE_UNAVAILABLE`. No POS tag and no full stemming promise:
@@ -266,11 +271,15 @@ the text layer does not assume them.
 All model weights, tokenizer vocabularies and rule dictionaries are supplied by
 the caller at runtime; the source package bundles no data files. A dictionary
 entry may be a bare absolute path or a `{path, base}` map; this slice accepts
-only `base: "absolute"` (app-bundle/asset bases are rejected at load). A missing
-asset resolves to the corresponding unavailable/asset error through the
-internal capability registry, which keeps compile-time, runtime-asset,
-session, core-capability and contract dimensions separate instead of collapsing
-them into one boolean.
+only `base: "absolute"`. Relative paths, app-bundle resources, Android assets
+and automatic directory search are not supported: a path is opened as an
+explicit filesystem location, and any other base is rejected at load. Each
+asset is size-capped at 16 MiB; an oversized file fails with
+`MEMORY_LIMIT_EXCEEDED` instead of driving an unbounded read. A missing asset
+resolves to the corresponding unavailable/asset error through the internal
+capability registry, which keeps compile-time, runtime-asset, session,
+core-capability and contract dimensions separate instead of collapsing them
+into one boolean.
 
 ## Tests
 

@@ -60,6 +60,23 @@ int64_t codePointCount(std::string_view utf8, bool excludeLineBreaks) {
     return count;
 }
 
+/* Alphabetic code points only (ASCII letters).  Punctuation, digits, spaces and
+ * other non-letters are excluded; this is the `L` of Coleman–Liau, not the
+ * character count. */
+int64_t countLetters(std::string_view utf8) {
+    int64_t count = 0;
+    size_t byte = 0;
+    size_t errorByte = 0;
+    while (byte < utf8.size()) {
+        Utf8CodePoint cp;
+        if (!nextUtf8CodePoint(utf8, byte, cp, 0, &errorByte)) break;
+        const bool lower = cp.value >= 'a' && cp.value <= 'z';
+        const bool upper = cp.value >= 'A' && cp.value <= 'Z';
+        if (lower || upper) ++count;
+    }
+    return count;
+}
+
 std::optional<double> ratio(double numerator, double denominator) {
     if (denominator == 0.0 || !std::isfinite(denominator) || !std::isfinite(numerator)) {
         return std::nullopt;
@@ -95,8 +112,11 @@ SyllableDictStatus SyllableCounter::loadDictionary(std::string_view bytes) {
         int count = 0;
         for (char c : countText) {
             if (!isAsciiDigit(c)) return SyllableDictStatus::InvalidCount;
-            count = count * 10 + (c - '0');
-            if (count > 64) return SyllableDictStatus::InvalidCount;
+            const int digit = c - '0';
+            // Check before the multiply so a runaway digit string cannot wrap
+            // before the >64 bound is tested.
+            if (count > (64 - digit) / 10) return SyllableDictStatus::InvalidCount;
+            count = count * 10 + digit;
         }
         if (count <= 0) return SyllableDictStatus::InvalidCount;
 
@@ -165,6 +185,7 @@ int SyllableCounter::count(const std::string &token) const {
 ReadabilityMetrics computeReadability(std::string_view utf8, const std::vector<std::string> &words,
                                       int32_t sentenceCount, const SyllableCounter &syllables) {
     const double C = static_cast<double>(codePointCount(utf8, true));
+    const double L = static_cast<double>(countLetters(utf8));
     const double S = static_cast<double>(sentenceCount);
 
     double W = static_cast<double>(words.size());
@@ -177,6 +198,7 @@ ReadabilityMetrics computeReadability(std::string_view utf8, const std::vector<s
 
     ReadabilityMetrics metrics;
     metrics.emplace_back("characterCount", makeMetric(static_cast<double>(C), "characters"));
+    metrics.emplace_back("letterCount", makeMetric(static_cast<double>(L), "letters"));
     metrics.emplace_back("wordCount", makeMetric(W, "words"));
     metrics.emplace_back("sentenceCount", makeMetric(S, "sentences"));
     metrics.emplace_back("avgSentenceLength", makeMetric(ratio(W, S), "words"));
@@ -188,13 +210,14 @@ ReadabilityMetrics computeReadability(std::string_view utf8, const std::vector<s
         const double WdivS = W / S;
         const double YdivW = Y / W;
         const double CdivW = C / W;
+        const double LdivW = L / W;
         const double SdivW = S / W;
         metrics.emplace_back("fleschReadingEase",
                              makeMetric(206.835 - 1.015 * WdivS - 84.6 * YdivW, "score"));
         metrics.emplace_back("fleschKincaidGrade",
                              makeMetric(0.39 * WdivS + 11.8 * YdivW - 15.59, "grade"));
         metrics.emplace_back("colemanLiauIndex",
-                             makeMetric(0.0588 * CdivW * 100.0 - 0.296 * SdivW * 100.0 - 15.8, "grade"));
+                             makeMetric(0.0588 * LdivW * 100.0 - 0.296 * SdivW * 100.0 - 15.8, "grade"));
         metrics.emplace_back("automatedReadabilityIndex",
                              makeMetric(4.71 * CdivW + 0.5 * WdivS - 21.43, "grade"));
     } else {

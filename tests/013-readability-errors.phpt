@@ -34,6 +34,12 @@ $d = new ReadabilityAnalyzer();
 $d->load(["language" => "en", "syllableDictionary" => __DIR__ . '/fixtures/syllable_dict.txt']);
 $rep = $d->analyze("dog");
 echo "dict syllables=", $rep['metrics']['syllableCount']['value'], "\n";
+
+$bad = tempnam(sys_get_temp_dir(), 'ortt_syl');
+file_put_contents($bad, "dog\t99999999999999999999\n");
+try { (new ReadabilityAnalyzer())->load(["language" => "en", "syllableDictionary" => $bad]); }
+catch (\OnnxRuntime\Text\TextException $t) { echo 'bad syllable count: ', code($t), "\n"; }
+@unlink($bad);
 ?>
 --EXPECT--
 zh: LANGUAGE_UNAVAILABLE
@@ -43,3 +49,4 @@ jieba: FEATURE_UNAVAILABLE
 empty: EMPTY_TEXT
 bad utf8: INVALID_UNICODE_INPUT
 dict syllables=3
+bad syllable count: MODEL_LOAD_FAILED

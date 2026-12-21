@@ -22,6 +22,9 @@
 #include "rule/sentence_segmenter.h"
 #include "base/word_splitter.h"
 #include "base/sentence_break.h"
+#include "base/lemma_key.h"
+#include "base/sha256.h"
+#include "utf8proc.h"
 
 namespace {
 
@@ -342,6 +345,51 @@ int main() {
         auto ascii = rankSentences("Ab.", oneUnit);
         check(ascii.size() == 1 && ascii[0].end - ascii[0].start == 1,
               "maxLength keeps a whole ASCII char inside the budget");
+    }
+
+    {
+        // Lemma lookup key: NFC then simple lowercase.  The composed and
+        // decomposed spellings of one letter must fold to the same key, and
+        // normalizing twice must not move the result.
+        std::string a, b, twice;
+        check(normalizeLemmaKey("Study", a) == LemmaKeyStatus::Ok && a == "study",
+              "ASCII fast path lowercases");
+        const std::string composed = "É";            // U+00C9
+        const std::string decomposed = "E\xCC\x81";  // E + U+0301
+        check(normalizeLemmaKey(composed, a) == LemmaKeyStatus::Ok, "composed normalizes");
+        check(normalizeLemmaKey(decomposed, b) == LemmaKeyStatus::Ok, "decomposed normalizes");
+        check(a == b, "NFC makes composed and decomposed keys equal");
+        check(normalizeLemmaKey(a, twice) == LemmaKeyStatus::Ok && twice == a,
+              "normalization is idempotent");
+
+        // Simple mapping, not full case folding: İ does not gain a combining
+        // dot, and ß never expands to ss.
+        std::string dotless, sharp;
+        check(normalizeLemmaKey("İ", dotless) == LemmaKeyStatus::Ok && dotless == "i",
+              "İ simple-lowercases to i without a combining dot");
+        check(normalizeLemmaKey("ẞ", sharp) == LemmaKeyStatus::Ok && sharp == "ß",
+              "ẞ simple-lowercases to ß, never expands to ss");
+
+        // The mapping digest must recompute from the linked table, not repeat a
+        // version label: every scalar contributes its 4-byte BE code point and
+        // its 4-byte BE simple-lowercase target.
+        Sha256 hasher;
+        char cp[4], mp[4];
+        auto put = [](char *buf, uint32_t v) {
+            buf[0] = static_cast<char>((v >> 24) & 0xFF);
+            buf[1] = static_cast<char>((v >> 16) & 0xFF);
+            buf[2] = static_cast<char>((v >> 8) & 0xFF);
+            buf[3] = static_cast<char>(v & 0xFF);
+        };
+        for (uint32_t c = 0; c <= 0x10FFFF; ++c) {
+            if (c >= 0xD800 && c <= 0xDFFF) continue;
+            put(cp, c);
+            put(mp, static_cast<uint32_t>(utf8proc_tolower(static_cast<utf8proc_int32_t>(c))));
+            hasher.update(std::string_view(cp, 4));
+            hasher.update(std::string_view(mp, 4));
+        }
+        check(hasher.hexDigest() == kLowercaseMappingDigest,
+              "mapping digest matches the linked table");
     }
 
     std::printf("\nengine checks: %d, failures: %d\n", g_checks, g_failures);

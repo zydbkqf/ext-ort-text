@@ -1,7 +1,6 @@
 #include "base/asset_path.h"
 
 #include <fstream>
-#include <sstream>
 #include <string>
 
 #include "text_error.h"
@@ -13,6 +12,10 @@ namespace {
 bool isSupportedBase(std::string_view base) {
     return base == "absolute";
 }
+
+// Caller-supplied dictionary/rule bytes are external input: cap the file size
+// so a malformed or oversized path cannot drive an unbounded read.
+constexpr std::size_t kMaxAssetBytes = 16 * 1024 * 1024;
 
 }  // namespace
 
@@ -58,12 +61,26 @@ std::string readAssetBytes(const ModelPath &mp, const char *what) {
     if (!stream.is_open()) {
         throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot open '" + mp.path + "'");
     }
-    std::ostringstream buffer;
-    buffer << stream.rdbuf();
-    if (stream.bad()) {
-        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
+    stream.seekg(0, std::ios::end);
+    const std::streamoff total = stream.tellg();
+    if (total < 0) {
+        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot size '" + mp.path + "'");
     }
-    return buffer.str();
+    if (static_cast<std::size_t>(total) > kMaxAssetBytes) {
+        throw TextError(TextErrorCode::MemoryLimitExceeded,
+                        std::string(what) + " exceeds the " + std::to_string(kMaxAssetBytes) +
+                            " byte limit");
+    }
+    stream.seekg(0, std::ios::beg);
+
+    std::string bytes(static_cast<std::size_t>(total), '\0');
+    if (total > 0) {
+        stream.read(bytes.data(), total);
+        if (!stream) {
+            throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
+        }
+    }
+    return bytes;
 }
 
 }  // namespace ortt

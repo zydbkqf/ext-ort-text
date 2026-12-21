@@ -19,12 +19,15 @@ namespace ortt {
 struct CompletionEntry {
     std::string text;
     double frequency = 0.0;
+    /* Position in the source dictionary, kept for a stable tie-break. */
+    size_t ordinal = 0;
 };
 
 struct CompletionHit {
     std::string text;
     double score = 0.0;
     double frequency = 0.0;
+    size_t ordinal = 0;
 };
 
 enum class CompleterStatus {
@@ -36,13 +39,21 @@ enum class CompleterStatus {
 class TrieCompleter {
 public:
     /* Parses the dictionary in place.  Blank lines and `#` comments are skipped;
-     * a line whose word is not valid UTF-8 is InvalidLine. */
+     * a line whose word is not valid UTF-8, whose frequency is not a finite
+     * non-negative decimal, or that breaches a size bound is InvalidLine. */
     CompleterStatus build(std::string_view dictionary);
 
     std::vector<CompletionHit> complete(std::string_view prefix, size_t limit) const;
 
     size_t size() const { return entries_.size(); }
     bool empty() const { return entries_.empty(); }
+
+    /* Hard bounds for an external dictionary: the trie is built from caller
+     * bytes, so a malformed or oversized file must fail load instead of
+     * driving allocation by itself. */
+    static constexpr size_t kMaxEntries = 100'000;
+    static constexpr size_t kMaxWordCodePoints = 64;
+    static constexpr size_t kMaxDictionaryBytes = 16 * 1024 * 1024;
 
 private:
     struct Node {
@@ -52,7 +63,7 @@ private:
 
     static constexpr size_t kNoEntry = static_cast<size_t>(-1);
 
-    void collect(uint32_t node, std::vector<CompletionHit> &hits) const;
+    void collect(uint32_t root, std::vector<CompletionHit> &hits) const;
     CompletionHit makeHit(size_t entryIndex) const;
 
     std::vector<Node> nodes_;

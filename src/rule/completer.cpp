@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 
 namespace ortt {
@@ -50,19 +51,40 @@ bool isSpace(char character) {
     return character == ' ' || character == '\t' || character == '\r';
 }
 
-bool isNumericField(const std::string &field) {
+/*
+ * Frequency is a non-negative finite decimal: digits with at most one decimal
+ * point.  Scientific notation, a leading/trailing dot, a sign, NaN and Inf are
+ * all rejected.  `endptr` must reach the end, so `1.2.3` cannot slip through as
+ * `1.2`, and an overflowing magnitude cannot become Inf and divide into NaN.
+ */
+bool parseFrequency(const std::string &field, double &out) {
     if (field.empty()) return false;
+    int dots = 0;
     for (char character : field) {
-        if (!std::isdigit(static_cast<unsigned char>(character)) && character != '.') return false;
+        if (character == '.') {
+            ++dots;
+            if (dots > 1) return false;
+        } else if (!std::isdigit(static_cast<unsigned char>(character))) {
+            return false;
+        }
     }
+    if (field.front() == '.' || field.back() == '.') return false;
+
+    char *end = nullptr;
+    const double value = std::strtod(field.c_str(), &end);
+    if (end != field.c_str() + field.size()) return false;
+    if (!std::isfinite(value) || value < 0.0) return false;
+    out = value;
     return true;
 }
 
+enum class LineParse { Skip, Ok, Invalid };
+
 /* One dictionary line: `word [freq [tag]]`; only the first two fields matter. */
-bool parseLine(std::string_view line, std::string &word, double &frequency) {
+LineParse parseLine(std::string_view line, std::string &word, double &frequency) {
     size_t start = 0;
     while (start < line.size() && isSpace(line[start])) start++;
-    if (start >= line.size() || line[start] == '#') return false;
+    if (start >= line.size() || line[start] == '#') return LineParse::Skip;
 
     size_t wordEnd = start;
     while (wordEnd < line.size() && !isSpace(line[wordEnd])) wordEnd++;
@@ -71,12 +93,12 @@ bool parseLine(std::string_view line, std::string &word, double &frequency) {
     frequency = 0.0;
     size_t fieldStart = wordEnd;
     while (fieldStart < line.size() && isSpace(line[fieldStart])) fieldStart++;
-    if (fieldStart >= line.size()) return true;
+    if (fieldStart >= line.size()) return LineParse::Ok;
     size_t fieldEnd = fieldStart;
     while (fieldEnd < line.size() && !isSpace(line[fieldEnd])) fieldEnd++;
     const std::string field(line.substr(fieldStart, fieldEnd - fieldStart));
-    if (isNumericField(field)) frequency = std::strtod(field.c_str(), nullptr);
-    return true;
+    if (!parseFrequency(field, frequency)) return LineParse::Invalid;
+    return LineParse::Ok;
 }
 
 }  // namespace
@@ -87,6 +109,8 @@ CompleterStatus TrieCompleter::build(std::string_view dictionary) {
     maxFrequency_ = 0.0;
     nodes_.emplace_back();
 
+    if (dictionary.size() > kMaxDictionaryBytes) return CompleterStatus::InvalidLine;
+
     size_t lineStart = 0;
     while (lineStart < dictionary.size()) {
         size_t lineEnd = dictionary.find('\n', lineStart);
@@ -96,13 +120,17 @@ CompleterStatus TrieCompleter::build(std::string_view dictionary) {
 
         std::string word;
         double frequency = 0.0;
-        if (!parseLine(line, word, frequency)) continue;
+        const LineParse parsed = parseLine(line, word, frequency);
+        if (parsed == LineParse::Skip) continue;
+        if (parsed == LineParse::Invalid) return CompleterStatus::InvalidLine;
 
         size_t offset = 0;
         uint32_t node = 0;
+        size_t wordCodePoints = 0;
         while (offset < word.size()) {
             char32_t codePoint = 0;
             if (!decodeCodePoint(word, offset, codePoint)) return CompleterStatus::InvalidLine;
+            if (++wordCodePoints > kMaxWordCodePoints) return CompleterStatus::InvalidLine;
             const auto &next = nodes_[node].next;
             const auto found = next.find(codePoint);
             if (found == next.end()) {
@@ -119,7 +147,12 @@ CompleterStatus TrieCompleter::build(std::string_view dictionary) {
             entries_[nodes_[node].terminal].frequency =
                 std::max(entries_[nodes_[node].terminal].frequency, frequency);
         } else {
-            entries_.push_back(CompletionEntry{word, frequency});
+            if (entries_.size() >= kMaxEntries) return CompleterStatus::InvalidLine;
+            CompletionEntry entry;
+            entry.text = word;
+            entry.frequency = frequency;
+            entry.ordinal = entries_.size();
+            entries_.push_back(std::move(entry));
             nodes_[node].terminal = entries_.size() - 1;
         }
         maxFrequency_ = std::max(maxFrequency_, frequency);
@@ -134,14 +167,23 @@ CompletionHit TrieCompleter::makeHit(size_t entryIndex) const {
     CompletionHit hit;
     hit.text = entry.text;
     hit.frequency = entry.frequency;
+    hit.ordinal = entry.ordinal;
     hit.score = maxFrequency_ > 0.0 ? entry.frequency / maxFrequency_ : 0.0;
     return hit;
 }
 
-void TrieCompleter::collect(uint32_t node, std::vector<CompletionHit> &hits) const {
-    const Node &current = nodes_[node];
-    if (current.terminal != kNoEntry) hits.push_back(makeHit(current.terminal));
-    for (const auto &child : current.next) collect(child.second, hits);
+void TrieCompleter::collect(uint32_t root, std::vector<CompletionHit> &hits) const {
+    // Explicit stack instead of recursion: trie depth follows the longest word,
+    // and an external dictionary must not drive call-stack growth.
+    std::vector<uint32_t> stack;
+    stack.push_back(root);
+    while (!stack.empty()) {
+        const uint32_t node = stack.back();
+        stack.pop_back();
+        const Node &current = nodes_[node];
+        if (current.terminal != kNoEntry) hits.push_back(makeHit(current.terminal));
+        for (const auto &child : current.next) stack.push_back(child.second);
+    }
 }
 
 std::vector<CompletionHit> TrieCompleter::complete(std::string_view prefix, size_t limit) const {
@@ -160,9 +202,11 @@ std::vector<CompletionHit> TrieCompleter::complete(std::string_view prefix, size
 
     std::vector<CompletionHit> hits;
     collect(node, hits);
+    // Frequency descending; ties break by source-dictionary position so the
+    // order is stable and does not follow container traversal.
     std::sort(hits.begin(), hits.end(), [](const CompletionHit &left, const CompletionHit &right) {
         if (left.frequency != right.frequency) return left.frequency > right.frequency;
-        return left.text < right.text;
+        return left.ordinal < right.ordinal;
     });
     if (hits.size() > limit) hits.resize(limit);
     return hits;

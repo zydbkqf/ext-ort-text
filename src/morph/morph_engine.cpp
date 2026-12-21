@@ -68,7 +68,10 @@ struct Candidate {
     Derivation derivation;
 };
 
-std::string regenerateFor(MorphSlot slot, std::string_view base) {
+// One regular rule-generated form for a slot. Shared by the analyze-time
+// surface regeneration, generate() and paradigm(), so the two public entries
+// cannot drift apart on the spelling a rule produces.
+std::string ruleFormForSlot(MorphSlot slot, std::string_view base) {
     const std::string stem(base);
     switch (slot) {
         case MorphSlot::Plural:
@@ -80,9 +83,12 @@ std::string regenerateFor(MorphSlot slot, std::string_view base) {
             return pastTense(stem);
         case MorphSlot::PresPart:
             return presentParticiple(stem);
-        default:
-            return std::string();
+        case MorphSlot::Cmp:
+            return comparative(stem);
+        case MorphSlot::Sup:
+            return superlative(stem);
     }
+    return std::string();
 }
 
 // Regenerating the surface is necessary but not sufficient: several spellings
@@ -236,7 +242,7 @@ void addRuleAnalyses(const ParadigmTable &table, const WordLexicon *lexicon, std
         if (!usableLemma(candidate.lemma)) continue;
         // A rule analysis of a slot the table already fills would contradict it.
         if (!table.forms(candidate.lemma, candidate.pos, candidate.slot).empty()) continue;
-        if (regenerateFor(candidate.slot, candidate.lemma) != surface) continue;
+        if (ruleFormForSlot(candidate.slot, candidate.lemma) != surface) continue;
         survived.push_back(candidate);
     }
 
@@ -309,7 +315,7 @@ void addRuleAnalyses(const ParadigmTable &table, const WordLexicon *lexicon, std
                 const size_t other_index = static_cast<size_t>(&other - survived.data());
                 return !dropped[other_index] && other.pos == candidate.pos &&
                        other.slot == candidate.slot && stemPenalty(other.lemma) < penalty &&
-                       regenerateFor(other.slot, other.lemma) == surface;
+                       ruleFormForSlot(other.slot, other.lemma) == surface;
             });
             if (beaten) continue;
         }
@@ -487,18 +493,13 @@ std::vector<std::string> MorphEngine::generate(std::string_view lemma, MorphPos 
 
     switch (slot) {
         case MorphSlot::Plural:
-            return {pluralize(lower)};
+        case MorphSlot::ThirdSg:
         case MorphSlot::Past:
         case MorphSlot::PastPart:
-            return {pastTense(lower)};
         case MorphSlot::PresPart:
-            return {presentParticiple(lower)};
-        case MorphSlot::ThirdSg:
-            return {thirdPerson(lower)};
         case MorphSlot::Cmp:
-            return {comparative(lower)};
         case MorphSlot::Sup:
-            return {superlative(lower)};
+            return {ruleFormForSlot(slot, lower)};
     }
     return {};
 }
@@ -556,31 +557,10 @@ std::vector<ParadigmEntry> MorphEngine::paradigm(std::string_view lemma) const {
                 }
                 continue;
             }
-            // No stored forms means the rules apply, which is exactly what generate()
-            // answers for the same slot: the two entry points must not disagree.
-            std::string generated;
-            switch (slot) {
-                case MorphSlot::Plural:
-                    generated = pluralize(lower);
-                    break;
-                case MorphSlot::Past:
-                case MorphSlot::PastPart:
-                    generated = pastTense(lower);
-                    break;
-                case MorphSlot::PresPart:
-                    generated = presentParticiple(lower);
-                    break;
-                case MorphSlot::ThirdSg:
-                    generated = thirdPerson(lower);
-                    break;
-                case MorphSlot::Cmp:
-                    generated = comparative(lower);
-                    break;
-                case MorphSlot::Sup:
-                    generated = superlative(lower);
-                    break;
-            }
-            forms.push_back({std::move(generated), featuresForSlot(slot), false});
+            // No stored forms means the rules apply, which is exactly what
+            // generate() answers for the same slot: the shared ruleFormForSlot
+            // keeps the two entry points from disagreeing.
+            forms.push_back({std::string(ruleFormForSlot(slot, lower)), featuresForSlot(slot), false});
         }
         entries.push_back({std::string(uposForPos(pos)), basis, std::move(forms)});
     }

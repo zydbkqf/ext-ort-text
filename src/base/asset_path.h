@@ -1,8 +1,10 @@
 /*
  * Runtime asset path resolution and byte reading for the dictionary/rule
- * objects.  The PHP extension has no app bundle, so the only supported base is
- * `absolute` (an explicit filesystem path); `resource`/`bundle`/`asset` are
- * rejected at parse time instead of failing inside a stream.
+ * objects.  The PHP extension has no app bundle: the only supported base is
+ * `absolute` (an explicit filesystem path).  Relative paths, bundle/asset
+ * bases and automatic directory lookup are rejected at parse time instead of
+ * failing inside a stream.  Reads are size-capped; an oversized file throws
+ * MEMORY_LIMIT_EXCEEDED rather than allocating by the file's own size.
  */
 
 #ifndef ORTT_ASSET_PATH_H

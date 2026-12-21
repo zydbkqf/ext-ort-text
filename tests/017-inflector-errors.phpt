@@ -62,6 +62,14 @@ try { $i->generate('walk', ['Xxx' => 'Yyy']); }
 catch (\OnnxRuntime\Text\TextException $t) { echo 'unknown feature: ', code($t), "\n"; }
 try { $i->generate('walk', []); }
 catch (\OnnxRuntime\Text\TextException $t) { echo 'empty features: ', code($t), "\n"; }
+try { $i->generate('walk', ['Number' => 'Plur', 'Tense' => 'Pres']); }
+catch (\OnnxRuntime\Text\TextException $t) { echo 'extra feature: ', code($t), "\n"; }
+try { $i->generate('walk', ['VerbForm' => 'Fin']); }
+catch (\OnnxRuntime\Text\TextException $t) { echo 'incomplete set: ', code($t), "\n"; }
+try { $i->generate('walk', ['Number' => 'Plur', 'VerbForm' => 'Inf']); }
+catch (\OnnxRuntime\Text\TextException $t) { echo 'mixed slots: ', code($t), "\n"; }
+try { $i->generate('beautiful', ['Degree' => 'Sup']); }
+catch (\OnnxRuntime\Text\TextException $t) { echo 'superlative outside table: ', code($t), "\n"; }
 ?>
 --EXPECT--
 no paradigm: CONFIG_INVALID
@@ -79,3 +87,7 @@ digit paradigm: CONFIG_INVALID
 adjective outside table: FEATURE_UNAVAILABLE
 unknown feature: FEATURE_UNAVAILABLE
 empty features: FEATURE_UNAVAILABLE
+extra feature: FEATURE_UNAVAILABLE
+incomplete set: FEATURE_UNAVAILABLE
+mixed slots: FEATURE_UNAVAILABLE
+superlative outside table: FEATURE_UNAVAILABLE

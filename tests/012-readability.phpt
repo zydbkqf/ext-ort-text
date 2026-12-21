@@ -23,6 +23,7 @@ echo "unloaded=", $r->isLoaded() ? "1" : "0", "\n";
 --EXPECT--
 loaded=1
 characterCount=44 characters
+letterCount=35 letters
 wordCount=9 words
 sentenceCount=1 sentences
 avgSentenceLength=9 words
@@ -30,6 +31,6 @@ avgWordLength=3.889 characters
 syllableCount=11 syllables
 fleschReadingEase=94.3 score
 fleschKincaidGrade=2.342 grade
-colemanLiauIndex=9.658 grade
+colemanLiauIndex=3.778 grade
 automatedReadabilityIndex=6.097 grade
 unloaded=0

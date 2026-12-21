@@ -11,8 +11,10 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 cxx="${CXX:-c++}"
+cc="${CC:-cc}"
 sanitize="${SANITIZE:-0}"
 out="/tmp/ort_text_engine_tests"
+utf8proc_obj="/tmp/ort_text_utf8proc.o"
 
 flags="-std=c++17 -g -O1 -fno-common"
 if [[ "$sanitize" == "1" ]]; then
@@ -20,8 +22,8 @@ if [[ "$sanitize" == "1" ]]; then
 fi
 
 # Zend-free pure sources: numeric/decode/score/match engines, the rule engines,
-# the UTF-16 offset base and the error-code table.  No core bridge, Zend parser
-# or runner source.
+# the UTF-16 offset base, the lemma-key digest base and the error-code table.
+# No core bridge, Zend parser or runner source.
 sources="src/model/engine_numeric.cpp \
 src/model/engine_decode.cpp \
 src/model/engine_score.cpp \
@@ -34,10 +36,18 @@ src/rule/sentence_segmenter.cpp \
 src/base/utf8_offset.cpp \
 src/base/word_splitter.cpp \
 src/base/sentence_break.cpp \
+src/base/sha256.cpp \
+src/base/lemma_key.cpp \
 src/text_error.cpp"
 
-"$cxx" $flags -Isrc \
-  tests/native_engine_stress.cpp $sources \
+# utf8proc is a C source: compile it with the C compiler so it never receives
+# the C++ standard flag, then link the object into the harness binary.
+"$cc" -std=gnu99 -g -O1 -fno-common -Isrc \
+  -Ithirdparty/utf8proc/include \
+  -c thirdparty/utf8proc/utf8proc.c -o "$utf8proc_obj"
+
+"$cxx" $flags -Isrc -Ithirdparty/utf8proc/include \
+  tests/native_engine_stress.cpp $sources "$utf8proc_obj" \
   -o "$out"
 
 if [[ "$sanitize" == "1" ]]; then
