@@ -101,16 +101,6 @@ size_t chunkSize(const BackendContract &contract) {
     return contract.maxBatchSize == 0 ? 1 : contract.maxBatchSize;
 }
 
-template <class Fn>
-void runInChunks(const IdBatch &batch, const BackendContract &contract, Fn &&fn) {
-    const size_t chunk = chunkSize(contract);
-    for (size_t begin = 0; begin < batch.batchSize; begin += chunk) {
-        const size_t count = std::min(chunk, batch.batchSize - begin);
-        IdBatch part = sliceBatch(batch, begin, count);
-        fn(part, begin);
-    }
-}
-
 /* A static session input dimension (>= 0) must equal the run descriptor; a
  * -1 dimension is dynamic and may vary.  Missing metadata leaves the check
  * open (legacy no-metadata path). */
@@ -128,6 +118,42 @@ void matchInputShape(const BackendContract &contract, size_t index,
                             std::string(what) + " input dimension " + std::to_string(d) +
                             " does not match the model");
         }
+    }
+}
+
+/* Validate every planned chunk's static input shape before the first Core
+ * inference.  The total request may exceed a static batch dimension as long as
+ * each chunk matches it (e.g. static batch 2, batch 4, chunk 2 runs two chunks);
+ * only the per-chunk batch shape is checked, not the request total. */
+void validateChunkShapes(const BackendContract &contract, const IdBatch &batch,
+                         size_t chunk) {
+    for (size_t begin = 0; begin < batch.batchSize; begin += chunk) {
+        const size_t count = std::min(chunk, batch.batchSize - begin);
+        const std::vector<int64_t> shape{
+            static_cast<int64_t>(count), static_cast<int64_t>(batch.seqLength)};
+        if (contract.inputIdsIndex >= 0) {
+            matchInputShape(contract, static_cast<size_t>(contract.inputIdsIndex),
+                            shape, "ids");
+        }
+        if (contract.maskIndex >= 0) {
+            matchInputShape(contract, static_cast<size_t>(contract.maskIndex),
+                            shape, "mask");
+        }
+        if (contract.typeIdsIndex >= 0) {
+            matchInputShape(contract, static_cast<size_t>(contract.typeIdsIndex),
+                            shape, "typeIds");
+        }
+    }
+}
+
+template <class Fn>
+void runInChunks(const IdBatch &batch, const BackendContract &contract, Fn &&fn) {
+    const size_t chunk = chunkSize(contract);
+    validateChunkShapes(contract, batch, chunk);
+    for (size_t begin = 0; begin < batch.batchSize; begin += chunk) {
+        const size_t count = std::min(chunk, batch.batchSize - begin);
+        IdBatch part = sliceBatch(batch, begin, count);
+        fn(part, begin);
     }
 }
 
@@ -424,6 +450,8 @@ MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
     size_t pairChunk = contract.maxBatchSize / 2;
     if (pairChunk == 0) pairChunk = 1;
     const size_t rowChunk = pairChunk * 2;
+
+    validateChunkShapes(contract, batch, rowChunk);
 
     std::vector<NliProbabilities> all;
     all.reserve(batch.batchSize);

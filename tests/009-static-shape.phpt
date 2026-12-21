@@ -64,6 +64,11 @@ $two = [$rows, $rows];
 $res = $b->encodeIds(["ids" => $two]);
 echo "batch2: count=", $res["count"], " dimension=", $res["dimension"], "\n";
 
+// Four rows split into two chunks of two; each chunk matches the static batch.
+$four = [$rows, $rows, $rows, $rows];
+$res = $b->encodeIds(["ids" => $four]);
+echo "batch4: count=", $res["count"], " dimension=", $res["dimension"], "\n";
+
 try {
     $b->encodeIds(["ids" => [$rows, $rows, $rows]]);
     echo "batch3: NO-THROW\n";
@@ -76,4 +81,5 @@ short: MODEL_CONTRACT_MISMATCH
 exact: count=1 dimension=1
 batch1: MODEL_CONTRACT_MISMATCH
 batch2: count=2 dimension=1
+batch4: count=4 dimension=1
 batch3: MODEL_CONTRACT_MISMATCH

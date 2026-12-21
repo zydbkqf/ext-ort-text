@@ -138,10 +138,13 @@ splits a forward/backward pair.
 
 Each token input resolves its own ONNX dtype from session metadata (ids, mask,
 and typeIds may differ); the packed buffer and its descriptor carry that
-per-input dtype. At run time every descriptor shape is matched against the
-session metadata: a dynamic dimension (`-1`) may vary, while a static dimension
-must equal the model's declared value, otherwise the run is rejected as
-`MODEL_CONTRACT_MISMATCH` before the core call. `maxSequenceLength` is a length
+per-input dtype. Before the first Core inference, every planned chunk's shape
+is matched against the session metadata: a dynamic dimension (`-1`) may vary,
+while a static dimension must equal the model's declared value, otherwise the
+whole call is rejected as `MODEL_CONTRACT_MISMATCH` before any chunk runs. The
+request total may exceed a static batch dimension as long as each chunk matches
+it (e.g. static batch 2, batch 4, chunk 2 runs two chunks); only the per-chunk
+batch shape is checked, not the request total. `maxSequenceLength` is a length
 cap only and does not substitute for this static-shape check.
 
 ## Load contract
