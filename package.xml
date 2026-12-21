@@ -65,6 +65,12 @@
    <file name="src/base/word_splitter.cpp" role="src"/>
    <file name="src/base/sentence_break.h" role="src"/>
    <file name="src/base/sentence_break.cpp" role="src"/>
+   <file name="src/base/asset_path.h" role="src"/>
+   <file name="src/base/asset_path.cpp" role="src"/>
+   <file name="src/base/sha256.h" role="src"/>
+   <file name="src/base/sha256.cpp" role="src"/>
+   <file name="src/base/lemma_key.h" role="src"/>
+   <file name="src/base/lemma_key.cpp" role="src"/>
    <file name="src/rule/graph_rank.h" role="src"/>
    <file name="src/rule/graph_rank.cpp" role="src"/>
    <file name="src/rule/text_rank_engine.h" role="src"/>
@@ -73,6 +79,25 @@
    <file name="src/rule/sentence_segmenter.cpp" role="src"/>
    <file name="src/rule/keyword_extractor.h" role="src"/>
    <file name="src/rule/keyword_extractor.cpp" role="src"/>
+   <file name="src/rule/completer.h" role="src"/>
+   <file name="src/rule/completer.cpp" role="src"/>
+   <file name="src/rule/readability.h" role="src"/>
+   <file name="src/rule/readability.cpp" role="src"/>
+   <file name="src/rule/lemmatizer.h" role="src"/>
+   <file name="src/rule/lemmatizer.cpp" role="src"/>
+   <file name="src/morph/en_rules.h" role="src"/>
+   <file name="src/morph/en_rules.cpp" role="src"/>
+   <file name="src/morph/ud_features.h" role="src"/>
+   <file name="src/morph/ud_features.cpp" role="src"/>
+   <file name="src/morph/paradigm_table.h" role="src"/>
+   <file name="src/morph/paradigm_table.cpp" role="src"/>
+   <file name="src/morph/word_lexicon.h" role="src"/>
+   <file name="src/morph/morph_engine.h" role="src"/>
+   <file name="src/morph/morph_engine.cpp" role="src"/>
+   <file name="thirdparty/utf8proc/include/utf8proc.h" role="src"/>
+   <file name="thirdparty/utf8proc/utf8proc.c" role="src"/>
+   <file name="thirdparty/utf8proc/utf8proc_data.c" role="src"/>
+   <file name="thirdparty/utf8proc/LICENSE.md" role="doc"/>
    <file name="tests/001-rule-segment.phpt" role="test"/>
    <file name="tests/002-keyword-extractor.phpt" role="test"/>
    <file name="tests/003-summarizer.phpt" role="test"/>
@@ -82,15 +107,28 @@
    <file name="tests/007-load-session.phpt" role="test"/>
    <file name="tests/008-mixed-input-dtype.phpt" role="test"/>
    <file name="tests/009-static-shape.phpt" role="test"/>
+   <file name="tests/010-completer.phpt" role="test"/>
+   <file name="tests/011-completer-errors.phpt" role="test"/>
+   <file name="tests/012-readability.phpt" role="test"/>
+   <file name="tests/013-readability-errors.phpt" role="test"/>
+   <file name="tests/014-lemmatizer.phpt" role="test"/>
+   <file name="tests/015-lemmatizer-errors.phpt" role="test"/>
+   <file name="tests/016-inflector.phpt" role="test"/>
+   <file name="tests/017-inflector-errors.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
    <file name="tests/native_engine_stress.cpp" role="test"/>
    <file name="tests/fixtures/gen_text_contract.py" role="test"/>
+   <file name="tests/fixtures/gen_paradigm.py" role="test"/>
    <file name="tests/fixtures/text_contract.onnx" role="test"/>
    <file name="tests/fixtures/text_multi_input.onnx" role="test"/>
    <file name="tests/fixtures/text_static_seq.onnx" role="test"/>
    <file name="tests/fixtures/text_static_batch.onnx" role="test"/>
+   <file name="tests/fixtures/completer_dict.txt" role="test"/>
+   <file name="tests/fixtures/syllable_dict.txt" role="test"/>
+   <file name="tests/fixtures/lemma_dict.txt" role="test"/>
+   <file name="tests/fixtures/paradigm.bin" role="test"/>
   </dir>
  </contents>
  <dependencies>

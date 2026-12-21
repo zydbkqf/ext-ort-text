@@ -12,8 +12,18 @@ resolves the versioned core ABI entry at runtime through the core module
 registry / dlsym / global symbol fallback. The core extension must be loaded
 before any model runner is called.
 
-P0 ships no bundled third-party dictionaries or language resources. Model
+This extension bundles no third-party dictionaries or language resources. Model
 weights, tokenizer vocabularies and rule dictionaries are supplied by the
 caller at runtime; optional components (segmentation dictionaries, spelling
 dictionaries, language-ID models, jieba tables) are feature-flagged additions
 wired in later slices.
+
+Vendored library
+-----------------
+
+`thirdparty/utf8proc/` contains the utf8proc Unicode normalization and
+character-property library, distributed under the MIT ("expat") license.
+Copyright (c) 2014-2021 Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas
+Fonseca, and other contributors; original work Copyright (c) 2009, 2013 Public
+Software Group e. V., Berlin, Germany. The full license text is in
+`thirdparty/utf8proc/LICENSE.md`.

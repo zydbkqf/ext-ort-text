@@ -1,0 +1,5 @@
+apple 5 n
+app 3 v
+application 2
+apply 1
+banana 4

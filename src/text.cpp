@@ -30,8 +30,20 @@ extern "C" {
 #include "rule/text_rank_engine.h"
 #include "rule/sentence_segmenter.h"
 #include "rule/keyword_extractor.h"
+#include "rule/completer.h"
+#include "rule/readability.h"
+#include "rule/lemmatizer.h"
+#include "morph/morph_engine.h"
+#include "morph/ud_features.h"
+#include "morph/en_rules.h"
+#include "base/asset_path.h"
+#include "base/sha256.h"
+#include "base/word_splitter.h"
+#include "base/sentence_break.h"
 
 namespace {
+
+namespace morph = ortt::morph;
 
 zend_class_entry *text_exception_ce = nullptr;
 
@@ -45,6 +57,10 @@ zend_class_entry *matcher_ce = nullptr;
 zend_class_entry *segmenter_ce = nullptr;
 zend_class_entry *keyword_ce = nullptr;
 zend_class_entry *summarizer_ce = nullptr;
+zend_class_entry *completer_ce = nullptr;
+zend_class_entry *readability_ce = nullptr;
+zend_class_entry *lemmatizer_ce = nullptr;
+zend_class_entry *inflector_ce = nullptr;
 
 zend_object_handlers model_handlers;
 zend_object_handlers rule_handlers;
@@ -548,6 +564,868 @@ static void zendSummarize(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
+/* ---- Completer ---------------------------------------------------------- */
+
+struct CompleterState {
+    std::shared_ptr<ortt::TrieCompleter> completer;
+    size_t maxCandidates = 10;
+    size_t contextWindow = 0;
+};
+
+static std::shared_ptr<CompleterState> completerState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<CompleterState>(engine);
+}
+
+static long completerNonNegative(zval *v, const char *what, bool requirePositive) {
+    if (Z_TYPE_P(v) != IS_LONG) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, std::string(what) + " must be an integer");
+    }
+    const long n = Z_LVAL_P(v);
+    if (requirePositive ? n < 1 : n < 0) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                              std::string(what) + (requirePositive ? " must be a positive integer" : " must be non-negative"));
+    }
+    return n;
+}
+
+static void zendCompleterLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        bool wantsNgram = false;
+        zval *scorerZ = zend_hash_str_find(ht, "scorer", sizeof("scorer") - 1);
+        if (scorerZ != nullptr && Z_TYPE_P(scorerZ) == IS_STRING) {
+            std::string_view scorer(Z_STRVAL_P(scorerZ), Z_STRLEN_P(scorerZ));
+            if (scorer == "ngram") {
+                wantsNgram = true;
+            } else if (scorer != "frequency") {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "scorer must be 'frequency' or 'ngram'");
+            }
+        }
+
+        const bool hasNgram = zend_hash_str_find(ht, "ngram", sizeof("ngram") - 1) != nullptr;
+        const bool hasJieba = zend_hash_str_find(ht, "jieba", sizeof("jieba") - 1) != nullptr;
+        if (!wantsNgram && (hasNgram || hasJieba)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "ngram/jieba only apply to scorer 'ngram'; pass scorer: 'ngram'");
+        }
+        if (wantsNgram) {
+            throw ortt::TextError(ortt::TextErrorCode::FeatureUnavailable, "this build has no ngram component");
+        }
+
+        size_t maxCandidates = 10;
+        size_t contextWindow = 0;
+        if (zval *v = zend_hash_str_find(ht, "maxCandidates", sizeof("maxCandidates") - 1);
+            v != nullptr && !Z_ISUNDEF_P(v)) {
+            maxCandidates = static_cast<size_t>(completerNonNegative(v, "maxCandidates", true));
+        }
+        if (zval *v = zend_hash_str_find(ht, "contextWindow", sizeof("contextWindow") - 1);
+            v != nullptr && !Z_ISUNDEF_P(v)) {
+            contextWindow = static_cast<size_t>(completerNonNegative(v, "contextWindow", false));
+        }
+
+        zval *dictZ = zend_hash_str_find(ht, "dictionary", sizeof("dictionary") - 1);
+        if (dictZ == nullptr || Z_ISUNDEF_P(dictZ)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "dictionary is required");
+        }
+        const ortt::ModelPath mp = ortt::parseModelPath(dictZ, "dictionary");
+        const std::string bytes = ortt::readAssetBytes(mp, "dictionary");
+
+        auto trie = std::make_unique<ortt::TrieCompleter>();
+        switch (trie->build(bytes)) {
+            case ortt::CompleterStatus::Ok:
+                break;
+            case ortt::CompleterStatus::EmptyDictionary:
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed, "dictionary holds no usable entries");
+            case ortt::CompleterStatus::InvalidLine:
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
+                                      "dictionary line is not valid UTF-8 or has no word");
+        }
+
+        auto state = std::make_shared<CompleterState>();
+        state->completer = std::shared_ptr<ortt::TrieCompleter>(trie.release());
+        state->maxCandidates = maxCandidates;
+        state->contextWindow = contextWindow;
+        backend->setEngine(state);
+        backend->state().finishLoad();
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
+
+static void zendCompleterComplete(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *prefix;
+    zval *options = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
+        Z_PARAM_ZVAL(prefix)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(options)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = completerState(backend);
+        if (state == nullptr || state->completer == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "complete() needs a loaded dictionary");
+        }
+        if (Z_TYPE_P(prefix) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "prefix must be a string");
+        }
+        std::string prefixStr(Z_STRVAL_P(prefix), Z_STRLEN_P(prefix));
+
+        size_t limit = state->maxCandidates;
+        if (options != nullptr) {
+            if (zval *v = zend_hash_str_find(Z_ARRVAL_P(options), "limit", sizeof("limit") - 1);
+                v != nullptr && !Z_ISUNDEF_P(v)) {
+                limit = static_cast<size_t>(completerNonNegative(v, "limit", false));
+            }
+            zval *ctx = zend_hash_str_find(Z_ARRVAL_P(options), "context", sizeof("context") - 1);
+            if (ctx != nullptr && !Z_ISUNDEF_P(ctx)) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "context only applies to scorer 'ngram'");
+            }
+        }
+
+        if (ortt::validateUtf8(prefixStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "prefix is not well-formed UTF-8");
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+        const auto hits = state->completer->complete(prefixStr, limit);
+        array_init(return_value);
+        for (const ortt::CompletionHit &hit : hits) {
+            zval row;
+            array_init(&row);
+            add_assoc_stringl_ex(&row, "text", 4, hit.text.c_str(), hit.text.size());
+            add_assoc_double_ex(&row, "score", 5, hit.score);
+            add_next_index_zval(return_value, &row);
+        }
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void zendCompleterUnload(INTERNAL_FUNCTION_PARAMETERS) {
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    if (backend == nullptr) return;
+    try {
+        if (backend->state().beginUnload()) {
+            backend->clearEngine();
+            backend->state().finishUnload();
+        }
+    } catch (...) {
+        backend->state().rollbackUnload();
+        convertCppException();
+    }
+}
+
+/* ---- ReadabilityAnalyzer ------------------------------------------------ */
+
+struct ReadabilityState {
+    ortt::SyllableCounter syllables;
+};
+
+static std::shared_ptr<ReadabilityState> readabilityState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<ReadabilityState>(engine);
+}
+
+static std::string readabilityConfigString(HashTable *ht, const char *key, const char *what,
+                                           bool required) {
+    zval *v = zend_hash_str_find(ht, key, strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v)) {
+        if (required) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, std::string(what) + " is required");
+        }
+        return "";
+    }
+    if (Z_TYPE_P(v) != IS_STRING) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, std::string(what) + " must be a string");
+    }
+    return std::string(Z_STRVAL_P(v), Z_STRLEN_P(v));
+}
+
+static bool readabilityWhitespaceOnly(std::string_view text) {
+    for (char c : text) {
+        if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v') return false;
+    }
+    return true;
+}
+
+static void zendReadabilityLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        const std::string language = readabilityConfigString(ht, "language", "language", true);
+        if (language == "zh") {
+            throw ortt::TextError(ortt::TextErrorCode::LanguageUnavailable,
+                                  "Chinese readability needs jieba segmentation, not built in this slice");
+        }
+        if (language == "auto") {
+            throw ortt::TextError(ortt::TextErrorCode::LanguageUnavailable,
+                                  "auto language detection needs fastText LID, not built in this slice");
+        }
+        if (language != "en") {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "language must be 'en'");
+        }
+
+        const std::string segmentation =
+            readabilityConfigString(ht, "wordSegmentation", "wordSegmentation", false);
+        if (segmentation == "jieba") {
+            throw ortt::TextError(ortt::TextErrorCode::FeatureUnavailable,
+                                  "jieba segmentation is not compiled in this slice");
+        }
+        if (!segmentation.empty() && segmentation != "none") {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "wordSegmentation must be 'none' or 'jieba'");
+        }
+
+        auto state = std::make_shared<ReadabilityState>();
+        zval *syl = zend_hash_str_find(ht, "syllableDictionary", sizeof("syllableDictionary") - 1);
+        if (syl != nullptr && !Z_ISUNDEF_P(syl)) {
+            const ortt::ModelPath mp = ortt::parseModelPath(syl, "syllableDictionary");
+            const std::string bytes = ortt::readAssetBytes(mp, "syllable dictionary");
+            if (state->syllables.loadDictionary(bytes) != ortt::SyllableDictStatus::Ok) {
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
+                                      "syllable dictionary could not be loaded");
+            }
+        }
+
+        backend->setEngine(state);
+        backend->state().finishLoad();
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
+
+static void zendReadabilityAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(text)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = readabilityState(backend);
+        if (state == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "analyze() needs a loaded object");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        const std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+        if (textStr.empty() || readabilityWhitespaceOnly(textStr)) {
+            throw ortt::TextError(ortt::TextErrorCode::EmptyText, "analyze() needs some text");
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+
+        const auto words = ortt::splitWords(textStr);
+        if (words.status != ortt::WordSplitStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+        std::vector<std::string> wordList;
+        wordList.reserve(words.tokens.size());
+        for (const auto &token : words.tokens) wordList.push_back(token.text);
+
+        const auto sentences = ortt::splitSentences(textStr);
+        if (sentences.status != ortt::SentenceBreakStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+
+        const auto metrics =
+            ortt::computeReadability(textStr, wordList, static_cast<int32_t>(sentences.spans.size()),
+                                     state->syllables);
+
+        array_init(return_value);
+        zval metricsZ;
+        array_init(&metricsZ);
+        for (const auto &entry : metrics) {
+            zval row;
+            array_init(&row);
+            if (entry.second.value.has_value()) {
+                add_assoc_double_ex(&row, "value", 5, *entry.second.value);
+            } else {
+                add_assoc_null_ex(&row, "value", 5);
+            }
+            add_assoc_stringl_ex(&row, "unit", 4, entry.second.unit.c_str(), entry.second.unit.size());
+            add_assoc_zval_ex(&metricsZ, entry.first.c_str(), entry.first.size(), &row);
+        }
+        add_assoc_zval_ex(return_value, "metrics", 7, &metricsZ);
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void zendReadabilityUnload(INTERNAL_FUNCTION_PARAMETERS) {
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    if (backend == nullptr) return;
+    try {
+        if (backend->state().beginUnload()) {
+            backend->clearEngine();
+            backend->state().finishUnload();
+        }
+    } catch (...) {
+        backend->state().rollbackUnload();
+        convertCppException();
+    }
+}
+
+/* ---- Lemmatizer ---------------------------------------------------------- */
+
+struct LemmatizerState {
+    std::shared_ptr<ortt::LemmaDictionary> dictionary;
+};
+
+static std::shared_ptr<LemmatizerState> lemmatizerState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<LemmatizerState>(engine);
+}
+
+static const char *lemmaSourceName(ortt::LemmaSource source) {
+    switch (source) {
+        case ortt::LemmaSource::Dict: return "dict";
+        case ortt::LemmaSource::Rule: return "rule";
+        case ortt::LemmaSource::Identity: return "identity";
+    }
+    return "identity";
+}
+
+static void zendLemmatizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        zval *langZ = zend_hash_str_find(ht, "language", sizeof("language") - 1);
+        if (langZ == nullptr || Z_ISUNDEF_P(langZ) || Z_TYPE_P(langZ) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "language is required");
+        }
+        const std::string language(Z_STRVAL_P(langZ), Z_STRLEN_P(langZ));
+        if (language != "en") {
+            throw ortt::TextError(ortt::TextErrorCode::LanguageUnavailable,
+                                  "this build only supports lemmatizer language 'en'");
+        }
+
+        zval *dictZ = zend_hash_str_find(ht, "dictionary", sizeof("dictionary") - 1);
+        if (dictZ == nullptr || Z_ISUNDEF_P(dictZ)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "dictionary is required");
+        }
+        const ortt::ModelPath mp = ortt::parseModelPath(dictZ, "dictionary");
+        const std::string bytes = ortt::readAssetBytes(mp, "dictionary");
+
+        auto dictionary = std::make_shared<ortt::LemmaDictionary>();
+        switch (dictionary->load(bytes)) {
+            case ortt::LemmaDictionaryStatus::Ok:
+                break;
+            case ortt::LemmaDictionaryStatus::InvalidUtf8:
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
+                                      "dictionary is not well-formed UTF-8");
+            case ortt::LemmaDictionaryStatus::InvalidLine:
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
+                                      "dictionary line must be `word<TAB>lemma`");
+            case ortt::LemmaDictionaryStatus::DuplicateEntry:
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
+                                      "dictionary lists the same word twice");
+        }
+
+        auto state = std::make_shared<LemmatizerState>();
+        state->dictionary = dictionary;
+        backend->setEngine(state);
+        backend->state().finishLoad();
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
+
+static void zendLemmatizerLemmatize(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(text)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = lemmatizerState(backend);
+        if (state == nullptr || state->dictionary == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "lemmatize() needs a loaded dictionary");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        const std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+
+        const auto result = ortt::lemmatize(*state->dictionary, textStr);
+        if (result.status == ortt::LemmaStatus::InvalidUtf8) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+        if (result.status == ortt::LemmaStatus::OffsetOverflow) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text exceeds offset range");
+        }
+
+        array_init(return_value);
+        for (const ortt::LemmaToken &token : result.tokens) {
+            zval row;
+            array_init(&row);
+            add_assoc_stringl_ex(&row, "text", 4, token.text.c_str(), token.text.size());
+            add_assoc_stringl_ex(&row, "lemma", 5, token.lemma.c_str(), token.lemma.size());
+            add_assoc_long_ex(&row, "start", 5, token.start);
+            add_assoc_long_ex(&row, "end", 3, token.end);
+            add_assoc_stringl_ex(&row, "source", 6, lemmaSourceName(token.source),
+                                 std::strlen(lemmaSourceName(token.source)));
+            add_next_index_zval(return_value, &row);
+        }
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void zendLemmatizerIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    auto state = backend == nullptr ? nullptr : lemmatizerState(backend);
+    if (state == nullptr || state->dictionary == nullptr) {
+        RETURN_NULL();
+    }
+    const auto info = ortt::describeLemmaIndex(*state->dictionary);
+    if (!info.has_value()) {
+        RETURN_NULL();
+    }
+    array_init(return_value);
+    add_assoc_stringl_ex(return_value, "normalizationOrder", 18, info->normalizationOrder.c_str(),
+                         info->normalizationOrder.size());
+    add_assoc_stringl_ex(return_value, "unicodeVersion", 14, info->unicodeVersion.c_str(),
+                         info->unicodeVersion.size());
+    add_assoc_stringl_ex(return_value, "lowercaseMappingDigest", 22,
+                         info->lowercaseMappingDigest.c_str(), info->lowercaseMappingDigest.size());
+    add_assoc_stringl_ex(return_value, "dictionaryDigest", 16, info->dictionaryDigest.c_str(),
+                         info->dictionaryDigest.size());
+    add_assoc_stringl_ex(return_value, "indexRevision", 13, info->indexRevision.c_str(),
+                         info->indexRevision.size());
+    add_assoc_bool_ex(return_value, "headwordList", 12, info->headwordList);
+}
+
+static void zendLemmatizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    if (backend == nullptr) return;
+    try {
+        if (backend->state().beginUnload()) {
+            backend->clearEngine();
+            backend->state().finishUnload();
+        }
+    } catch (...) {
+        backend->state().rollbackUnload();
+        convertCppException();
+    }
+}
+
+/* ---- Inflector ----------------------------------------------------------- */
+
+struct InflectorState {
+    std::shared_ptr<morph::MorphEngine> engine;
+    morph::InflectorIndexIdentity index;
+};
+
+static std::shared_ptr<InflectorState> inflectorState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<InflectorState>(engine);
+}
+
+static const char *morphSourceName(bool fromDictionary) {
+    return fromDictionary ? "dict" : "rule";
+}
+
+static morph::UdFeatureSet inflectorParseFeatures(zval *featuresZ) {
+    if (featuresZ == nullptr || Z_ISUNDEF_P(featuresZ)) return {};
+    if (Z_TYPE_P(featuresZ) != IS_ARRAY) {
+        throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "features must be an array");
+    }
+    HashTable *ht = Z_ARRVAL_P(featuresZ);
+    morph::UdFeatureSet out;
+    zend_string *key = nullptr;
+    zval *val = nullptr;
+    ZEND_HASH_FOREACH_STR_KEY_VAL(ht, key, val) {
+        if (key == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "feature name must be a string");
+        }
+        const std::string_view name(ZSTR_VAL(key), ZSTR_LEN(key));
+        if (!morph::isUdFeatureName(name)) {
+            throw ortt::TextError(ortt::TextErrorCode::FeatureUnavailable,
+                                  std::string("unknown UD feature: ") + std::string(name));
+        }
+        if (Z_TYPE_P(val) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "feature value must be a string");
+        }
+        out.emplace_back(std::string(name),
+                         morph::canonicalFeatureValue(std::string(Z_STRVAL_P(val), Z_STRLEN_P(val))));
+    }
+    ZEND_HASH_FOREACH_END();
+    return out;
+}
+
+static void fillFeatures(zval *out, const std::vector<std::pair<std::string, std::string>> &features) {
+    array_init(out);
+    for (const auto &[name, value] : features) {
+        add_assoc_stringl_ex(out, name.c_str(), static_cast<int>(name.size()), value.c_str(),
+                             static_cast<int>(value.size()));
+    }
+}
+
+static void zendInflectorLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        zval *langZ = zend_hash_str_find(ht, "language", sizeof("language") - 1);
+        std::string language = "en";
+        if (langZ != nullptr && !Z_ISUNDEF_P(langZ)) {
+            if (Z_TYPE_P(langZ) != IS_STRING) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "language must be a string");
+            }
+            language.assign(Z_STRVAL_P(langZ), Z_STRLEN_P(langZ));
+        }
+        if (language != "en") {
+            throw ortt::TextError(ortt::TextErrorCode::LanguageUnavailable,
+                                  "this build only supports inflector language 'en'");
+        }
+
+        zval *tableZ = zend_hash_str_find(ht, "paradigm", sizeof("paradigm") - 1);
+        if (tableZ == nullptr || Z_ISUNDEF_P(tableZ)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "paradigm table path is required for this build");
+        }
+        const ortt::ModelPath mp = ortt::parseModelPath(tableZ, "paradigm");
+        const std::string bytes = ortt::readAssetBytes(mp, "paradigm table");
+
+        const std::string tableDigest = ortt::sha256Hex(bytes);
+        auto table = morph::ParadigmTable::parse(bytes, "paradigm.bin");
+        auto engine = std::make_shared<morph::MorphEngine>(std::move(table), nullptr);
+        const auto index = morph::describeInflectorIndex(tableDigest, "");
+
+        auto state = std::make_shared<InflectorState>();
+        state->engine = engine;
+        state->index = index;
+        backend->setEngine(state);
+        backend->state().finishLoad();
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
+
+static void zendInflectorIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    auto state = backend == nullptr ? nullptr : inflectorState(backend);
+    if (state == nullptr || state->engine == nullptr) {
+        RETURN_NULL();
+    }
+    const auto &info = state->index;
+    array_init(return_value);
+    add_assoc_stringl_ex(return_value, "normalizationOrder", 18, info.normalizationOrder.c_str(),
+                         static_cast<int>(info.normalizationOrder.size()));
+    add_assoc_stringl_ex(return_value, "unicodeVersion", 14, info.unicodeVersion.c_str(),
+                         static_cast<int>(info.unicodeVersion.size()));
+    add_assoc_stringl_ex(return_value, "lowercaseMappingDigest", 22,
+                         info.lowercaseMappingDigest.c_str(),
+                         static_cast<int>(info.lowercaseMappingDigest.size()));
+    add_assoc_stringl_ex(return_value, "dictionaryDigest", 16, info.dictionaryDigest.c_str(),
+                         static_cast<int>(info.dictionaryDigest.size()));
+    add_assoc_stringl_ex(return_value, "indexRevision", 13, info.indexRevision.c_str(),
+                         static_cast<int>(info.indexRevision.size()));
+    add_assoc_bool_ex(return_value, "headwordList", 12, info.headwordList);
+}
+
+static void zendInflectorAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(text)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = inflectorState(backend);
+        if (state == nullptr || state->engine == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "analyze() needs a loaded object");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        const std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+        if (textStr.empty() || readabilityWhitespaceOnly(textStr)) {
+            throw ortt::TextError(ortt::TextErrorCode::EmptyText, "analyze() needs some text");
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+
+        const auto split = ortt::splitWords(textStr);
+        if (split.status == ortt::WordSplitStatus::InvalidUtf8) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+        if (split.status == ortt::WordSplitStatus::OffsetOverflow) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "the text is too long");
+        }
+
+        array_init(return_value);
+        for (const ortt::WordToken &token : split.tokens) {
+            const auto analyses = state->engine->analyzeWord(token.text);
+            zval row;
+            array_init(&row);
+            add_assoc_stringl_ex(&row, "text", 4, token.text.c_str(), static_cast<int>(token.text.size()));
+            add_assoc_long_ex(&row, "start", 5, token.start);
+            add_assoc_long_ex(&row, "end", 3, token.end);
+
+            zval analysesZ;
+            array_init(&analysesZ);
+            for (const morph::MorphAnalysis &analysis : analyses) {
+                zval a;
+                array_init(&a);
+                add_assoc_stringl_ex(&a, "lemma", 5, analysis.lemma.c_str(),
+                                     static_cast<int>(analysis.lemma.size()));
+                add_assoc_stringl_ex(&a, "upos", 4, analysis.upos.c_str(),
+                                     static_cast<int>(analysis.upos.size()));
+                zval featuresZ;
+                fillFeatures(&featuresZ, analysis.features);
+                add_assoc_zval_ex(&a, "features", 8, &featuresZ);
+                add_assoc_stringl_ex(&a, "source", 6, morphSourceName(analysis.fromDictionary),
+                                     static_cast<int>(std::strlen(morphSourceName(analysis.fromDictionary))));
+                add_next_index_zval(&analysesZ, &a);
+            }
+            add_assoc_zval_ex(&row, "analyses", 8, &analysesZ);
+            add_next_index_zval(return_value, &row);
+        }
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void zendInflectorGenerate(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *lemmaZ;
+    zval *featuresZ = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
+        Z_PARAM_ZVAL(lemmaZ)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ZVAL(featuresZ)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = inflectorState(backend);
+        if (state == nullptr || state->engine == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "generate() needs a loaded object");
+        }
+        if (Z_TYPE_P(lemmaZ) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "lemma must be a string");
+        }
+        const std::string lemmaStr(Z_STRVAL_P(lemmaZ), Z_STRLEN_P(lemmaZ));
+        if (ortt::validateUtf8(lemmaStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "lemma is not well-formed UTF-8");
+        }
+
+        const auto features = inflectorParseFeatures(featuresZ);
+        const auto request = morph::requestForFeatures(features);
+        if (!request.has_value()) {
+            throw ortt::TextError(
+                ortt::TextErrorCode::FeatureUnavailable,
+                features.empty() ? "generate() needs a feature set that names an English slot"
+                                 : "the feature combination names no English slot");
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+
+        std::vector<std::string> forms;
+        if (request->identity) {
+            if (!morph::isRegularAlphabet(morph::asciiLower(lemmaStr))) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                      "lemma must be ASCII letters with optional internal hyphens, got \"" +
+                                          lemmaStr + "\"");
+            }
+            forms.push_back(lemmaStr);
+        } else {
+            forms = state->engine->generate(lemmaStr, request->pos, request->slot);
+        }
+
+        array_init(return_value);
+        for (const std::string &form : forms) {
+            add_next_index_stringl(return_value, form.c_str(), static_cast<int>(form.size()));
+        }
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void zendInflectorParadigm(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *lemmaZ;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(lemmaZ)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = inflectorState(backend);
+        if (state == nullptr || state->engine == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "paradigm() needs a loaded object");
+        }
+        if (Z_TYPE_P(lemmaZ) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "lemma must be a string");
+        }
+        const std::string lemmaStr(Z_STRVAL_P(lemmaZ), Z_STRLEN_P(lemmaZ));
+        if (ortt::validateUtf8(lemmaStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "lemma is not well-formed UTF-8");
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+
+        const auto entries = state->engine->paradigm(lemmaStr);
+        array_init(return_value);
+        for (const morph::ParadigmEntry &entry : entries) {
+            zval e;
+            array_init(&e);
+            add_assoc_stringl_ex(&e, "pos", 3, entry.upos.c_str(), static_cast<int>(entry.upos.size()));
+            add_assoc_stringl_ex(&e, "basis", 5, morphSourceName(entry.fromDictionary),
+                                 static_cast<int>(std::strlen(morphSourceName(entry.fromDictionary))));
+
+            zval forms;
+            array_init(&forms);
+            for (const morph::ParadigmForm &form : entry.forms) {
+                zval f;
+                array_init(&f);
+                add_assoc_stringl_ex(&f, "form", 4, form.form.c_str(),
+                                     static_cast<int>(form.form.size()));
+                zval featuresZ;
+                fillFeatures(&featuresZ, form.features);
+                add_assoc_zval_ex(&f, "features", 8, &featuresZ);
+                add_assoc_stringl_ex(&f, "source", 6, morphSourceName(form.fromDictionary),
+                                     static_cast<int>(std::strlen(morphSourceName(form.fromDictionary))));
+                add_next_index_zval(&forms, &f);
+            }
+            add_assoc_zval_ex(&e, "forms", 5, &forms);
+            add_next_index_zval(return_value, &e);
+        }
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void zendInflectorUnload(INTERNAL_FUNCTION_PARAMETERS) {
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    if (backend == nullptr) return;
+    try {
+        if (backend->state().beginUnload()) {
+            backend->clearEngine();
+            backend->state().finishUnload();
+        }
+    } catch (...) {
+        backend->state().rollbackUnload();
+        convertCppException();
+    }
+}
+
 /* ---- Model *Ids() entry points ----------------------------------------
  * The batch is parsed and validated here (strict §6 contract), then handed to
  * the per-task runner.  Admission and release stay in this shared path so
@@ -967,6 +1845,15 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_text_options, 0, 0, 1)
     ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO_EX(arginfo_text, 0, 0, 1)
+    ZEND_ARG_INFO(0, text)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_generate, 0, 0, 2)
+    ZEND_ARG_INFO(0, lemma)
+    ZEND_ARG_INFO(0, features)
+ZEND_END_ARG_INFO()
+
 /* ---- Method tables ----------------------------------------------------- */
 
 #define MODEL_METHODS(load_handler, ids_handler, ids_name)                \
@@ -1027,6 +1914,39 @@ const zend_function_entry summarizer_methods[] = {
     {"summarize", zendSummarize, arginfo_text_options, 0, 0},
     PHP_FE_END
 };
+const zend_function_entry completer_methods[] = {
+    {"load", zendCompleterLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendCompleterUnload, arginfo_noargs, 0, 0},
+    {"complete", zendCompleterComplete, arginfo_text_options, 0, 0},
+    PHP_FE_END
+};
+const zend_function_entry readability_methods[] = {
+    {"load", zendReadabilityLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendReadabilityUnload, arginfo_noargs, 0, 0},
+    {"analyze", zendReadabilityAnalyze, arginfo_text, 0, 0},
+    PHP_FE_END
+};
+const zend_function_entry lemmatizer_methods[] = {
+    {"load", zendLemmatizerLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendLemmatizerUnload, arginfo_noargs, 0, 0},
+    {"lemmatize", zendLemmatizerLemmatize, arginfo_text, 0, 0},
+    {"indexInfo", zendLemmatizerIndexInfo, arginfo_noargs, 0, 0},
+    PHP_FE_END
+};
+
+const zend_function_entry inflector_methods[] = {
+    {"load", zendInflectorLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendInflectorUnload, arginfo_noargs, 0, 0},
+    {"indexInfo", zendInflectorIndexInfo, arginfo_noargs, 0, 0},
+    {"analyze", zendInflectorAnalyze, arginfo_text, 0, 0},
+    {"generate", zendInflectorGenerate, arginfo_generate, 0, 0},
+    {"paradigm", zendInflectorParadigm, arginfo_text, 0, 0},
+    PHP_FE_END
+};
 
 PHP_MINIT_FUNCTION(ort_text) {
     zend_class_entry ce;
@@ -1064,6 +1984,18 @@ PHP_MINIT_FUNCTION(ort_text) {
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Summarizer", summarizer_methods);
     summarizer_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Completer", completer_methods);
+    completer_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "ReadabilityAnalyzer", readability_methods);
+    readability_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Lemmatizer", lemmatizer_methods);
+    lemmatizer_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Inflector", inflector_methods);
+    inflector_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
     std::memcpy(&model_handlers, zend_get_std_object_handlers(), sizeof(model_handlers));
     model_handlers.offset = offsetof(ortt::zend::ModelObject, std);
     model_handlers.free_obj = modelFreeObject;
@@ -1083,6 +2015,10 @@ PHP_MINIT_FUNCTION(ort_text) {
     segmenter_ce->create_object = ruleCreateObject;
     keyword_ce->create_object = ruleCreateObject;
     summarizer_ce->create_object = ruleCreateObject;
+    completer_ce->create_object = ruleCreateObject;
+    readability_ce->create_object = ruleCreateObject;
+    lemmatizer_ce->create_object = ruleCreateObject;
+    inflector_ce->create_object = ruleCreateObject;
 
     return SUCCESS;
 }

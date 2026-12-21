@@ -11,6 +11,7 @@
 #ifndef ORTT_MODEL_BASE_H
 #define ORTT_MODEL_BASE_H
 
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -51,6 +52,11 @@ public:
     bool hasSession() const { return hasSession_; }
     zval *sessionRef() { return hasSession_ ? &sessionRef_ : nullptr; }
 
+    /* Type-erased engine for rule/dictionary objects; the model tasks keep this empty. */
+    void setEngine(std::shared_ptr<void> engine) { engine_ = std::move(engine); }
+    std::shared_ptr<void> engine() const { return engine_; }
+    void clearEngine() { engine_.reset(); }
+
     void clearSession() {
         if (hasSession_) {
             zval_ptr_dtor(&sessionRef_);
@@ -64,6 +70,7 @@ private:
     BackendContract contract_;
     zval sessionRef_ = {};
     bool hasSession_ = false;
+    std::shared_ptr<void> engine_;
     std::string task_;
 };
 

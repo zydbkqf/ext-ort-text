@@ -65,6 +65,10 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `SentenceSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
 | `KeywordExtractor` | rule | `load`, `isLoaded`, `unload`, `extract` |
 | `Summarizer` | rule | `load`, `isLoaded`, `unload`, `summarize` |
+| `Completer` | rule | `load`, `isLoaded`, `unload`, `complete` |
+| `ReadabilityAnalyzer` | rule | `load`, `isLoaded`, `unload`, `analyze` |
+| `Lemmatizer` | rule | `load`, `isLoaded`, `unload`, `lemmatize`, `indexInfo` |
+| `Inflector` | rule | `load`, `isLoaded`, `unload`, `indexInfo`, `analyze`, `generate`, `paradigm` |
 
 ## Rule engines
 
@@ -86,6 +90,43 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   zero, `best` is set to `1.0` and all scores stay zero (no divide-by-zero).
   Results are returned in document order; ties break by document position.
   Empty or unsegmentable input returns an empty sentence list.
+- **`Completer`** ranks prefix matches from a frequency dictionary (`word [freq
+  [tag]]` per line; blank lines and `#` comments skipped) over a code-point
+  trie. Candidates are sorted by frequency descending, then dictionary order;
+  `score` normalises each frequency against the dictionary maximum to `[0, 1]`.
+  The default `frequency` scorer ignores the optional context; the `ngram`
+  scorer and its jieba tokenisation are not built in this slice and reject with
+  `FEATURE_UNAVAILABLE` / `CONFIG_INVALID`.
+- **`ReadabilityAnalyzer`** counts characters, rule-split words and sentences
+  for English, applies a frozen vowel-group syllable rule (overridable by an
+  optional `word<TAB>count` table), and reports Flesch Reading Ease,
+  Flesch–Kincaid Grade, Coleman–Liau and ARI alongside the raw counts. Chinese
+  segmentation and `auto` language detection are later slices and reject with
+  `LANGUAGE_UNAVAILABLE`; `wordSegmentation: "jieba"` rejects with
+  `FEATURE_UNAVAILABLE`.
+- **`Lemmatizer`** lemmatizes English words through a fixed chain: dictionary
+  lookup first, then a conservative suffix-restoration rule, then identity. The
+  dictionary is a UTF-8 `word<TAB>lemma` list (`#` comments and blank lines
+  skipped); irregular forms are ordinary entries (`went → go`). Lookup keys are
+  normalized NFC then simple lowercase, so the surface casing never leaks into a
+  lemma. `indexInfo()` reports the normalization order, Unicode version, mapping
+  digest, dictionary-byte digest and a 16-character revision; it is `null`
+  before a successful load. Only `language: "en"` is accepted; any other value
+  rejects with `LANGUAGE_UNAVAILABLE`. No POS tag and no full stemming promise:
+  `running → run` is a target, `runner → runn` is not.
+- **`Inflector`** does English morphology over a binary paradigm table
+  (`paradigm.bin`, NPD1) plus the regular suffix rules. `analyze()` returns zero
+  or more readings per word (lemma, UPOS, UD features, `dict`/`rule` source);
+  `generate(lemma, features)` produces one slot's forms from a whole-set feature
+  request (`VerbForm=Inf` echoes the lemma); `paradigm(lemma)` merges stored and
+  rule forms per POS. With no headword list the tie-break runs table-only: a plain
+  regular word has no analysis, and an inflected regular form gets a rule reading.
+  Adjective comparative/superlative outside the table rejects with
+  `FEATURE_UNAVAILABLE` (they need syllable and stress data the spelling does
+  not carry). Non-word input (digits, non-ASCII, leading/trailing hyphen) rejects
+  with `CONFIG_INVALID`; only `language: "en"` is accepted. `indexInfo()` shares
+  the lemmatizer's six-field identity, with `headwordList: false` for the
+  table-only build.
 
 ### Rule language boundary
 
@@ -223,7 +264,9 @@ the text layer does not assume them.
 ## Assets
 
 All model weights, tokenizer vocabularies and rule dictionaries are supplied by
-the caller at runtime; the source package bundles no data files. A missing
+the caller at runtime; the source package bundles no data files. A dictionary
+entry may be a bare absolute path or a `{path, base}` map; this slice accepts
+only `base: "absolute"` (app-bundle/asset bases are rejected at load). A missing
 asset resolves to the corresponding unavailable/asset error through the
 internal capability registry, which keeps compile-time, runtime-asset,
 session, core-capability and contract dimensions separate instead of collapsing

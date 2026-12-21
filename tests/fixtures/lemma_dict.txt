@@ -1,0 +1,4 @@
+# irregular and dictionary forms
+went	go
+studies	study
+bigger	big

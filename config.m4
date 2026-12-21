@@ -1,6 +1,12 @@
 PHP_REQUIRE_CXX()
 
 PHP_ADD_INCLUDE([$abs_srcdir/src])
+PHP_ADD_INCLUDE([$abs_srcdir/thirdparty/utf8proc/include])
+
+dnl The C++ standard applies to the C++ translation units only; the vendored
+dnl utf8proc C source is compiled by the C compiler and must not receive a
+dnl `-std=c++17` flag.
+CXXFLAGS="$CXXFLAGS -std=c++17"
 
 dnl This self-contained build always ships the extension as a dynamic module.
 ext_shared=yes
@@ -57,9 +63,12 @@ PHP_SUBST([ORT_TEXT_SHARED_LIBADD])
 
 PHP_NEW_EXTENSION([ort_text],
   [src/text.cpp src/text_error.cpp src/core_bridge.cpp src/id_batch.cpp src/zval_parse.cpp \
-   src/base/utf8_offset.cpp src/base/word_splitter.cpp src/base/sentence_break.cpp \
-   src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp \
+   src/base/utf8_offset.cpp src/base/word_splitter.cpp src/base/sentence_break.cpp src/base/asset_path.cpp \
+   src/base/sha256.cpp src/base/lemma_key.cpp \
+   src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp src/rule/completer.cpp src/rule/readability.cpp src/rule/lemmatizer.cpp \
+   src/morph/en_rules.cpp src/morph/ud_features.cpp src/morph/paradigm_table.cpp src/morph/morph_engine.cpp \
+   thirdparty/utf8proc/utf8proc.c \
    src/model/backend_contract.cpp src/model/engine_numeric.cpp src/model/engine_decode.cpp \
    src/model/engine_score.cpp src/model/engine_match.cpp src/model/model_runner.cpp],
   [$ext_shared],,
-  [-std=c++17 -DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])
+  [-DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])
