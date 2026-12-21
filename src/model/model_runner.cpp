@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 
@@ -112,27 +113,45 @@ void runInChunks(const IdBatch &batch, const BackendContract &contract, Fn &&fn)
     }
 }
 
-/* Run one chunk; the slice already respects maxBatchSize. */
+/* Run one chunk; the slice already respects maxBatchSize.  Descriptors are laid
+ * out in model input order: when the session metadata resolved the slots, each
+ * descriptor sits at the index its mapped name holds in the model; otherwise
+ * fall back to the declared config order. */
 CoreRunResult runChunk(zval *sessionZ, const BackendContract &contract, const IdBatch &batch) {
-    std::vector<RunInputDesc> descs;
     std::vector<uint8_t> idsBuf = packIds(batch.ids, contract.inputIdsDtype);
     std::vector<int64_t> idsShape{static_cast<int64_t>(batch.batchSize),
                                   static_cast<int64_t>(batch.seqLength)};
-    descs.push_back({idsBuf.data(), idsBuf.size(), idsShape, contract.inputIdsDtype});
 
-    if (!contract.attentionMask.empty()) {
-        std::vector<uint8_t> maskBuf = packMask(batch.mask, contract.maskDtype);
-        descs.push_back({maskBuf.data(), maskBuf.size(), idsShape, contract.maskDtype});
-    }
-    if (!contract.typeIds.empty()) {
+    const bool hasMask = !contract.attentionMask.empty();
+    const bool hasType = !contract.typeIds.empty();
+    std::vector<uint8_t> maskBuf, typeBuf;
+    if (hasMask) maskBuf = packMask(batch.mask, contract.maskDtype);
+    if (hasType) {
         const size_t cells = checkedProduct(batch.batchSize, batch.seqLength, "typeIds");
-        std::vector<uint8_t> typeBuf;
         if (contract.inputIdsDtype == PHP_ORT_TENSOR_INT32) {
             typeBuf.assign(cells * sizeof(int32_t), 0);
         } else {
             typeBuf.assign(cells * sizeof(int64_t), 0);
         }
-        descs.push_back({typeBuf.data(), typeBuf.size(), idsShape, contract.inputIdsDtype});
+    }
+
+    std::vector<RunInputDesc> descs;
+    if (contract.inputCount == 0) {
+        descs.push_back({idsBuf.data(), idsBuf.size(), idsShape, contract.inputIdsDtype});
+        if (hasMask) descs.push_back({maskBuf.data(), maskBuf.size(), idsShape, contract.maskDtype});
+        if (hasType) descs.push_back({typeBuf.data(), typeBuf.size(), idsShape, contract.inputIdsDtype});
+    } else {
+        descs.resize(contract.inputCount);
+        auto place = [&](int index, const std::vector<uint8_t> &buf,
+                         const std::vector<int64_t> &shape, int32_t dtype) {
+            if (index < 0 || static_cast<size_t>(index) >= descs.size()) {
+                throw TextError(TextErrorCode::ModelContractMismatch, "input slot not resolved");
+            }
+            descs[static_cast<size_t>(index)] = {buf.data(), buf.size(), shape, dtype};
+        };
+        place(contract.inputIdsIndex, idsBuf, idsShape, contract.inputIdsDtype);
+        if (hasMask) place(contract.maskIndex, maskBuf, idsShape, contract.maskDtype);
+        if (hasType) place(contract.typeIdsIndex, typeBuf, idsShape, contract.inputIdsDtype);
     }
 
     CoreRunResult result = runDescs(sessionZ, descs);
@@ -154,7 +173,30 @@ const CoreOutput &pickOutput(const CoreRunResult &result, const std::string &nam
     return result.outputs[static_cast<size_t>(index)];
 }
 
-const float *readFloat(const CoreOutput &out, size_t expectedElements, const char *what) {
+/* Checked element count over an output shape: reject negative/zero dimensions
+ * and multiplication/byte-size overflow before any element count is trusted. */
+size_t checkedTensorElements(const CoreOutput &out, const char *what) {
+    size_t elements = 1;
+    for (int64_t d : out.shape) {
+        if (d < 0) {
+            throw TextError(TextErrorCode::InferenceFailed, std::string(what) + " has a negative dimension");
+        }
+        if (d == 0) {
+            throw TextError(TextErrorCode::InferenceFailed, std::string(what) + " has a zero dimension");
+        }
+        const size_t ud = static_cast<size_t>(d);
+        if (elements > SIZE_MAX / ud) {
+            throw TextError(TextErrorCode::InferenceFailed, std::string(what) + " element count overflows");
+        }
+        elements *= ud;
+    }
+    if (elements > SIZE_MAX / sizeof(float)) {
+        throw TextError(TextErrorCode::InferenceFailed, std::string(what) + " byte size overflows");
+    }
+    return elements;
+}
+
+const float *readFloat(const CoreOutput &out, const char *what) {
     if (!out.valid) {
         throw TextError(TextErrorCode::InferenceFailed, std::string(what) + " output unreadable");
     }
@@ -162,7 +204,8 @@ const float *readFloat(const CoreOutput &out, size_t expectedElements, const cha
         throw TextError(TextErrorCode::ModelContractMismatch,
                         std::string(what) + " output dtype must be float");
     }
-    if (out.bytes.size() != expectedElements * sizeof(float)) {
+    const size_t elements = checkedTensorElements(out, what);
+    if (out.bytes.size() != elements * sizeof(float)) {
         throw TextError(TextErrorCode::InferenceFailed,
                         std::string(what) + " output size disagrees with its shape");
     }
@@ -187,7 +230,7 @@ EmbeddingResult runEncoder(zval *sessionZ, const BackendContract &contract, cons
             const size_t rows = static_cast<size_t>(hidden.shape[0]);
             const size_t sequence = static_cast<size_t>(hidden.shape[1]);
             const size_t dim = static_cast<size_t>(hidden.shape[2]);
-            const float *data = readFloat(hidden, rows * sequence * dim, "token embeddings");
+            const float *data = readFloat(hidden, "token embeddings");
             if (rows != part.batchSize || sequence != part.seqLength) {
                 throw TextError(TextErrorCode::InferenceFailed, "token embeddings do not match the batch rectangle");
             }
@@ -207,7 +250,7 @@ EmbeddingResult runEncoder(zval *sessionZ, const BackendContract &contract, cons
             }
             const size_t rows = static_cast<size_t>(pooled.shape[0]);
             const size_t dim = static_cast<size_t>(pooled.shape[1]);
-            const float *data = readFloat(pooled, rows * dim, "pooled embedding");
+            const float *data = readFloat(pooled, "pooled embedding");
             if (rows != part.batchSize) {
                 throw TextError(TextErrorCode::InferenceFailed, "pooled embedding does not match the batch");
             }
@@ -237,7 +280,7 @@ std::vector<ClassifyRow> runClassifier(zval *sessionZ, const BackendContract &co
         }
         const size_t rows = static_cast<size_t>(logits.shape[0]);
         const size_t classes = static_cast<size_t>(logits.shape[1]);
-        const float *data = readFloat(logits, rows * classes, "classification logits");
+        const float *data = readFloat(logits, "classification logits");
         if (rows != part.batchSize) {
             throw TextError(TextErrorCode::InferenceFailed,
                             "classification logits do not match the batch");
@@ -281,7 +324,7 @@ static std::vector<std::vector<WordPrediction>> runTokenClassification(
         const size_t rows = static_cast<size_t>(logits.shape[0]);
         const size_t sequence = static_cast<size_t>(logits.shape[1]);
         const size_t classes = static_cast<size_t>(logits.shape[2]);
-        const float *data = readFloat(logits, rows * sequence * classes, "token logits");
+        const float *data = readFloat(logits, "token logits");
         if (rows != part.batchSize || sequence != part.seqLength) {
             throw TextError(TextErrorCode::InferenceFailed, "token logits do not match the batch rectangle");
         }
@@ -330,7 +373,7 @@ std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &cont
         }
         const size_t rows = static_cast<size_t>(logits.shape[0]);
         const size_t classes = static_cast<size_t>(logits.shape[1]);
-        const float *data = readFloat(logits, rows * classes, "rerank logits");
+        const float *data = readFloat(logits, "rerank logits");
         if (rows != part.batchSize) {
             throw TextError(TextErrorCode::InferenceFailed,
                             "rerank logits do not match the batch");
@@ -374,7 +417,7 @@ MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
         }
         const size_t rows = static_cast<size_t>(logits.shape[0]);
         const size_t classes = static_cast<size_t>(logits.shape[1]);
-        const float *data = readFloat(logits, rows * classes, "nli logits");
+        const float *data = readFloat(logits, "nli logits");
         if (rows != part.batchSize) {
             throw TextError(TextErrorCode::InferenceFailed, "nli logits do not match the batch");
         }

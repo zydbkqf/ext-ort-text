@@ -21,6 +21,7 @@
 #include "rule/keyword_extractor.h"
 #include "rule/sentence_segmenter.h"
 #include "base/word_splitter.h"
+#include "base/sentence_break.h"
 
 namespace {
 
@@ -273,6 +274,28 @@ int main() {
                   "CJK ideographs are single-character tokens");
         }
 
+        // Strict UTF-8: overlong encoding, UTF-16 surrogate and out-of-range
+        // code point are all rejected, not silently decoded.
+        const std::string overlong = "\xC0\x80";
+        const std::string surrogate = "\xED\xA0\x80";
+        const std::string outOfRange = "\xF4\x90\x80\x80";
+        check(splitWords(overlong).status == WordSplitStatus::InvalidUtf8,
+              "splitter rejects an overlong encoding");
+        check(splitWords(surrogate).status == WordSplitStatus::InvalidUtf8,
+              "splitter rejects a UTF-16 surrogate");
+        check(splitSentences(overlong).status == SentenceBreakStatus::InvalidUtf8,
+              "breaker rejects an overlong encoding");
+        check(splitSentences(outOfRange).status == SentenceBreakStatus::InvalidUtf8,
+              "breaker rejects an out-of-range code point");
+
+        // Common Unicode spaces are inter-sentence whitespace, dropped from spans.
+        auto ws = segmentText("Hello.　World.");
+        check(ws.size() == 2, "ideographic space splits as inter-sentence whitespace");
+        if (ws.size() == 2) {
+            check(ws[1].text.find("World") != std::string::npos,
+                  "second span drops the ideographic space");
+        }
+
         KeywordOptions kopt;
         kopt.topK = 3;
         auto kws = extractKeywords("the cat sat on the mat the cat ran", kopt);
@@ -307,6 +330,18 @@ int main() {
         check(rankSentences("", ropt).empty(), "empty input returns an empty sentence list");
         auto punct = rankSentences("!!! ???", ropt);
         check(!punct.empty(), "term-less sentences do not crash the ranker");
+
+        // maxLength is a strict upper bound: a supplementary character at the
+        // boundary needs two UTF-16 units, so a one-unit budget drops it whole
+        // instead of emitting a two-unit span.
+        TextRankOptions oneUnit;
+        oneUnit.maxSentences = 10;
+        oneUnit.maxLength = 1;
+        auto supp = rankSentences("\xF0\x9F\x98\x80.", oneUnit);  // U+1F600
+        check(supp.empty(), "maxLength drops a supplementary char that does not fit");
+        auto ascii = rankSentences("Ab.", oneUnit);
+        check(ascii.size() == 1 && ascii[0].end - ascii[0].start == 1,
+              "maxLength keeps a whole ASCII char inside the budget");
     }
 
     std::printf("\nengine checks: %d, failures: %d\n", g_checks, g_failures);

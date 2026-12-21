@@ -1,7 +1,9 @@
 #include "model/backend_contract.h"
 
 #include <cstring>
+#include <set>
 #include <unordered_map>
+#include <vector>
 
 #include "core_bridge.h"
 #include "text_error.h"
@@ -287,27 +289,106 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
     return c;
 }
 
-void resolveContractDtypes(BackendContract &contract, zval *sessionZ) {
+namespace {
+
+// Token inputs are integer tensors; accept either int32 or int64 layout.
+int32_t resolveIntTokenDtype(int32_t dtype) {
+    if (dtype == PHP_ORT_TENSOR_INT32 || dtype == PHP_ORT_TENSOR_INT64) return dtype;
+    return -1;
+}
+
+}  // namespace
+
+void resolveContractInputs(BackendContract &contract, zval *sessionZ) {
     if (sessionZ == nullptr) return;
+
     std::string error;
     const size_t count = sessionInputCount(sessionZ, error);
-    if (count == 0) return;  // leave the default when metadata is unavailable
+    if (count == 0) return;  // metadata unavailable: keep pinned/default dtypes
 
-    // The id input is model order 0; the mask follows when declared.
-    CoreInputInfo idsInfo = sessionInputInfo(sessionZ, 0);
-    if (idsInfo.valid && idsInfo.dtype == PHP_ORT_TENSOR_INT32) {
-        contract.inputIdsDtype = PHP_ORT_TENSOR_INT32;
-    } else if (idsInfo.valid && idsInfo.dtype == PHP_ORT_TENSOR_INT64) {
-        contract.inputIdsDtype = PHP_ORT_TENSOR_INT64;
+    std::vector<CoreInputInfo> infos;
+    infos.reserve(count);
+    std::unordered_map<std::string, size_t> byName;
+    for (size_t i = 0; i < count; ++i) {
+        CoreInputInfo info = sessionInputInfo(sessionZ, i);
+        if (!info.valid) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "session input metadata unavailable: " + info.error);
+        }
+        byName[info.name] = i;
+        infos.push_back(std::move(info));
     }
-    if (!contract.attentionMask.empty() && count > 1) {
-        CoreInputInfo maskInfo = sessionInputInfo(sessionZ, 1);
-        if (maskInfo.valid && maskInfo.dtype == PHP_ORT_TENSOR_INT32) {
-            contract.maskDtype = PHP_ORT_TENSOR_INT32;
-        } else if (maskInfo.valid && maskInfo.dtype == PHP_ORT_TENSOR_INT64) {
-            contract.maskDtype = PHP_ORT_TENSOR_INT64;
+
+    auto find = [&](const std::string &name) -> int {
+        auto it = byName.find(name);
+        return it == byName.end() ? -1 : static_cast<int>(it->second);
+    };
+
+    contract.inputIdsIndex = find(contract.inputIds);
+    if (contract.inputIdsIndex < 0) {
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        "model has no input '" + contract.inputIds + "'");
+    }
+    contract.maskIndex = contract.attentionMask.empty() ? -1 : find(contract.attentionMask);
+    if (!contract.attentionMask.empty() && contract.maskIndex < 0) {
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        "model has no input '" + contract.attentionMask + "'");
+    }
+    contract.typeIdsIndex = contract.typeIds.empty() ? -1 : find(contract.typeIds);
+    if (!contract.typeIds.empty() && contract.typeIdsIndex < 0) {
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        "model has no input '" + contract.typeIds + "'");
+    }
+
+    std::set<int> occupied;
+    auto occupy = [&](int idx, const std::string &what) {
+        if (idx < 0) return;
+        if (!occupied.insert(idx).second) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "configured inputs map to the same slot (" + what + ")");
+        }
+    };
+    occupy(contract.inputIdsIndex, "inputIds");
+    occupy(contract.maskIndex, "attentionMask");
+    occupy(contract.typeIdsIndex, "typeIds");
+
+    for (size_t i = 0; i < infos.size(); ++i) {
+        if (occupied.find(static_cast<int>(i)) == occupied.end()) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "model input '" + infos[i].name + "' is not covered by the config");
         }
     }
+
+    int32_t idsDtype = resolveIntTokenDtype(infos[contract.inputIdsIndex].dtype);
+    if (idsDtype < 0) {
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        "input '" + contract.inputIds + "' dtype must be int32/int64");
+    }
+    contract.inputIdsDtype = idsDtype;
+    if (contract.maskIndex >= 0) {
+        int32_t maskDtype = resolveIntTokenDtype(infos[contract.maskIndex].dtype);
+        if (maskDtype < 0) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "input '" + contract.attentionMask + "' dtype must be int32/int64");
+        }
+        contract.maskDtype = maskDtype;
+    }
+    if (contract.typeIdsIndex >= 0) {
+        int32_t typeDtype = resolveIntTokenDtype(infos[contract.typeIdsIndex].dtype);
+        if (typeDtype < 0) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "input '" + contract.typeIds + "' dtype must be int32/int64");
+        }
+    }
+    if (contract.maxSequenceLength != 0) {
+        const auto &idsShape = infos[contract.inputIdsIndex].shape;
+        if (idsShape.size() >= 2 && idsShape[1] > 0 &&
+            static_cast<int64_t>(contract.maxSequenceLength) > idsShape[1]) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "maxSequenceLength exceeds the model's static sequence dimension");
+        }
+    }
+    contract.inputCount = count;
 }
 
 }  // namespace ortt

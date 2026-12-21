@@ -2,80 +2,64 @@
 
 #include <limits>
 
+#include "base/utf8_offset.h"
+
 namespace ortt {
 
 namespace {
-
-struct CodePoint {
-    int32_t value = 0;
-    size_t byteStart = 0;
-    size_t byteEnd = 0;
-    int32_t utf16Start = 0;
-    int32_t utf16End = 0;
-};
 
 bool isSentenceTerminator(int32_t cp) {
     return cp == '.' || cp == '!' || cp == '?' ||
            cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F;
 }
 
+// P0 whitespace subset: ASCII separators plus the common Unicode spaces.  Full
+// Unicode White_Space property handling (utf8proc) is a P1 addition; other
+// space separators are treated as ordinary characters.
 bool isWhitespace(int32_t cp) {
-    return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' ||
-           cp == '\f' || cp == '\v';
+    switch (cp) {
+        case ' ':
+        case '\t':
+        case '\n':
+        case '\r':
+        case '\f':
+        case '\v':
+        case 0x00A0:  // NBSP
+        case 0x202F:  // narrow no-break space
+        case 0x205F:  // medium mathematical space
+        case 0x3000:  // ideographic space
+        case 0xFEFF:  // BOM / zero-width no-break space
+            return true;
+        default:
+            return cp >= 0x2000 && cp <= 0x200A;  // en quad .. hair space
+    }
 }
 
 }  // namespace
 
 SentenceBreakResult splitSentences(std::string_view utf8) {
     SentenceBreakResult result;
-    std::vector<CodePoint> points;
+    std::vector<Utf8CodePoint> points;
     points.reserve(utf8.size());
 
     size_t byte = 0;
     int32_t utf16 = 0;
+    size_t errorByte = 0;
     while (byte < utf8.size()) {
-        const unsigned char lead = static_cast<unsigned char>(utf8[byte]);
-        int len;
-        if (lead < 0x80) len = 1;
-        else if (lead < 0xE0) len = 2;
-        else if (lead < 0xF0) len = 3;
-        else if (lead < 0xF5) len = 4;
-        else {
+        Utf8CodePoint cp;
+        if (!nextUtf8CodePoint(utf8, byte, cp, utf16, &errorByte)) {
             result.status = SentenceBreakStatus::InvalidUtf8;
-            result.errorByte = byte;
+            result.errorByte = errorByte;
             return result;
         }
-        if (byte + static_cast<size_t>(len) > utf8.size()) {
-            result.status = SentenceBreakStatus::InvalidUtf8;
-            result.errorByte = byte;
-            return result;
-        }
-        for (int i = 1; i < len; ++i) {
-            if ((static_cast<unsigned char>(utf8[byte + i]) & 0xC0) != 0x80) {
-                result.status = SentenceBreakStatus::InvalidUtf8;
-                result.errorByte = byte;
-                return result;
-            }
-        }
-        int32_t cp = 0;
-        if (len == 1) {
-            cp = lead;
-        } else {
-            cp = lead & static_cast<unsigned char>(len == 2 ? 0x1F : len == 3 ? 0x0F : 0x07);
-            for (int i = 1; i < len; ++i) {
-                cp = (cp << 6) | (static_cast<unsigned char>(utf8[byte + i]) & 0x3F);
-            }
-        }
-
-        const int32_t width = cp > 0xFFFF ? 2 : 1;
+        const int32_t width = cp.utf16End - cp.utf16Start;
         if (utf16 > std::numeric_limits<int32_t>::max() - width) {
             result.status = SentenceBreakStatus::OffsetOverflow;
-            result.errorByte = byte;
+            result.errorByte = cp.byteStart;
             return result;
         }
-        points.push_back(CodePoint{cp, byte, byte + static_cast<size_t>(len), utf16, utf16 + width});
-        byte += static_cast<size_t>(len);
-        utf16 += width;
+        points.push_back(cp);
+        utf16 = cp.utf16End;
     }
 
     size_t i = 0;

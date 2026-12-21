@@ -276,7 +276,7 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
         ZVAL_ARR(&configZv, config);
         ortt::BackendContract contract = ortt::parseBackendContract(&configZv, task);
         if (backend->hasSession()) {
-            ortt::resolveContractDtypes(contract, backend->sessionRef());
+            ortt::resolveContractInputs(contract, backend->sessionRef());
         }
         backend->setContract(std::move(contract));
 
@@ -736,6 +736,11 @@ void admitModelRun(zval *object, zval *batch, bool requireWordLevel,
     backend->state().admitRun();
     admitted = true;
     outBatch = parseBatch(batch, requireWordLevel);
+    const auto &cap = backend->contract();
+    if (cap.maxSequenceLength != 0 && outBatch.seqLength > cap.maxSequenceLength) {
+        throw ortt::TextError(ortt::TextErrorCode::InputTooLong,
+                              "sequence length exceeds maxSequenceLength");
+    }
 }
 
 }  // namespace

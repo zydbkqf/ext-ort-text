@@ -58,6 +58,39 @@ OffsetMapStatus validateUtf8(std::string_view utf8, size_t *errorByte) {
     return OffsetMapStatus::Ok;
 }
 
+bool nextUtf8CodePoint(std::string_view utf8, size_t &pos, Utf8CodePoint &out,
+                       int32_t utf16Offset, size_t *errorByte) {
+    size_t local = 0;
+    size_t *err = errorByte ? errorByte : &local;
+    if (pos >= utf8.size()) return false;
+
+    const int len = sequenceLength(static_cast<unsigned char>(utf8[pos]));
+    if (len == 0) {
+        *err = pos;
+        return false;
+    }
+    if (validateAt(utf8, pos, len, err) != OffsetMapStatus::Ok) return false;
+
+    int32_t cp = 0;
+    if (len == 1) {
+        cp = static_cast<unsigned char>(utf8[pos]);
+    } else {
+        cp = static_cast<unsigned char>(utf8[pos]) &
+             static_cast<unsigned char>(len == 2 ? 0x1F : len == 3 ? 0x0F : 0x07);
+        for (int i = 1; i < len; ++i) {
+            cp = (cp << 6) | (static_cast<unsigned char>(utf8[pos + i]) & 0x3F);
+        }
+    }
+    const int32_t width = cp > 0xFFFF ? 2 : 1;
+    out.value = cp;
+    out.byteStart = pos;
+    out.byteEnd = pos + static_cast<size_t>(len);
+    out.utf16Start = utf16Offset;
+    out.utf16End = utf16Offset + width;
+    pos += static_cast<size_t>(len);
+    return true;
+}
+
 int64_t utf16Length(std::string_view utf8) {
     if (validateUtf8(utf8) != OffsetMapStatus::Ok) return -1;
     int64_t units = 0;

@@ -9,6 +9,7 @@
 #include "base/sentence_break.h"
 #include "base/utf8_offset.h"
 #include "rule/graph_rank.h"
+#include "text_error.h"
 
 namespace ortt {
 
@@ -85,7 +86,13 @@ double similarity(const std::unordered_set<std::string> &a,
 
 std::vector<RankedSentence> rankSentences(const std::string &text, const TextRankOptions &options) {
     const SentenceBreakResult split = splitSentences(text);
-    if (split.status != SentenceBreakStatus::Ok || split.spans.empty()) return {};
+    if (split.status == SentenceBreakStatus::InvalidUtf8) {
+        throw TextError(TextErrorCode::InvalidUnicodeInput, "text contains invalid UTF-8");
+    }
+    if (split.status == SentenceBreakStatus::OffsetOverflow) {
+        throw TextError(TextErrorCode::InvalidInput, "text offset overflow");
+    }
+    if (split.spans.empty()) return {};
 
     const Utf16ByteIndex units(text);
 
@@ -146,7 +153,7 @@ std::vector<RankedSentence> rankSentences(const std::string &text, const TextRan
     std::vector<RankedSentence> budgeted;
     size_t used = 0;
     for (auto &sentence : out) {
-        const size_t length = static_cast<size_t>(sentence.end - sentence.start);
+        const size_t length = sentence.end - sentence.start;
         if (used + length <= options.maxLength) {
             budgeted.push_back(sentence);
             used += length;
@@ -154,14 +161,13 @@ std::vector<RankedSentence> rankSentences(const std::string &text, const TextRan
         }
         const size_t remaining = options.maxLength - used;
         if (remaining == 0) break;
-        std::string_view trimmed =
-            units.slice(sentence.start, sentence.start + static_cast<int32_t>(remaining));
-        size_t trimmedUnits = utf16Units(trimmed);
-        if (trimmedUnits > remaining && remaining > 1) {
-            trimmed = units.slice(sentence.start, sentence.start + static_cast<int32_t>(remaining - 1));
-            trimmedUnits = utf16Units(trimmed);
-        }
-        if (trimmed.empty() || trimmedUnits == 0) break;
+        // Keep only whole code points that fit the remaining budget.  When the
+        // first code point needs more UTF-16 units than the budget left (a
+        // supplementary character at the boundary), stop rather than emit a
+        // span past maxLength; maxLength is a strict upper bound.
+        std::string_view trimmed = units.slice(sentence.start, sentence.start + static_cast<int32_t>(remaining));
+        const size_t trimmedUnits = utf16Units(trimmed);
+        if (trimmed.empty() || trimmedUnits == 0 || trimmedUnits > remaining) break;
         sentence.text = std::string(trimmed);
         sentence.end = sentence.start + static_cast<int32_t>(trimmedUnits);
         budgeted.push_back(std::move(sentence));

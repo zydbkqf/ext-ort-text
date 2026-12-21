@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "base/word_splitter.h"
+#include "text_error.h"
 
 namespace ortt {
 
@@ -23,7 +24,12 @@ std::string normalize(std::string_view term) {
 
 std::vector<KeywordCandidate> extractKeywords(const std::string &text, const KeywordOptions &options) {
     const WordSplitResult split = splitWords(text);
-    if (split.status != WordSplitStatus::Ok) return {};
+    if (split.status == WordSplitStatus::InvalidUtf8) {
+        throw TextError(TextErrorCode::InvalidUnicodeInput, "text contains invalid UTF-8");
+    }
+    if (split.status == WordSplitStatus::OffsetOverflow) {
+        throw TextError(TextErrorCode::InvalidInput, "text offset overflow");
+    }
 
     struct Aggregate {
         std::string original;

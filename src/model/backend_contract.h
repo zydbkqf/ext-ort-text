@@ -43,6 +43,14 @@ struct BackendContract {
     std::string typeIds;
     TypeIdsMode typeIdsMode = TypeIdsMode::None;
 
+    // Input slots resolved against the session metadata at load time, indexed by
+    // model order; -1 until the lookup succeeds.  The run descriptors are laid
+    // out in this model order, not in the order the config lists them.
+    int inputIdsIndex = -1;
+    int maskIndex = -1;
+    int typeIdsIndex = -1;
+    size_t inputCount = 0;
+
     // Output tensor names; the legal subset depends on the task.
     std::string tokenEmbeddings;
     std::string pooledEmbedding;
@@ -79,9 +87,11 @@ struct BackendContract {
  * (§3.4 / §8.6) against the supplied task. */
 BackendContract parseBackendContract(zval *config, TaskKind task);
 
-/* Resolve the declared id/mask dtypes against the session input metadata when
- * the config did not pin them; called at load once. */
-void resolveContractDtypes(BackendContract &contract, zval *sessionZ);
+/* Resolve the declared inputs against the session metadata at load once:
+ * look each configured name up by model input name, record its slot index and
+ * dtype, and verify full coverage, no duplicate mapping and an allowed dtype.
+ * No-op when the session metadata is unavailable (caller-pinned/default kept). */
+void resolveContractInputs(BackendContract &contract, zval *sessionZ);
 
 }  // namespace ortt
 

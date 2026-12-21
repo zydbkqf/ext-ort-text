@@ -2,12 +2,18 @@
 
 #include "base/sentence_break.h"
 #include "base/utf8_offset.h"
+#include "text_error.h"
 
 namespace ortt {
 
 std::vector<Segment> segmentText(const std::string &text) {
     const SentenceBreakResult split = splitSentences(text);
-    if (split.status != SentenceBreakStatus::Ok) return {};
+    if (split.status == SentenceBreakStatus::InvalidUtf8) {
+        throw TextError(TextErrorCode::InvalidUnicodeInput, "text contains invalid UTF-8");
+    }
+    if (split.status == SentenceBreakStatus::OffsetOverflow) {
+        throw TextError(TextErrorCode::InvalidInput, "text offset overflow");
+    }
 
     const Utf16ByteIndex units(text);
     std::vector<Segment> out;

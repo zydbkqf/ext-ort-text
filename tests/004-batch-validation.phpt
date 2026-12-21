@@ -56,6 +56,24 @@ try {
         "offsets" => [[[0, 1], [1, 5]]],
     ]);
 } catch (\OnnxRuntime\Text\TextException $t) { echo 'offset overflow: ', explode(':', $t->getMessage())[0], "\n"; }
+
+try {
+    $n->extractEntitiesIds([
+        "ids" => [[1, 2]],
+        "wordIds" => [[0, 1]],
+        "texts" => ["ab"],
+        "offsets" => [[[2147483648, 1], [1, 2]]],
+    ]);
+} catch (\OnnxRuntime\Text\TextException $t) { echo 'offset start int32 overflow: ', explode(':', $t->getMessage())[0], "\n"; }
+
+try {
+    $n->extractEntitiesIds([
+        "ids" => [[1, 2]],
+        "wordIds" => [[0, 1]],
+        "texts" => ["ab"],
+        "offsets" => [[[0, 1], [1, 2147483648]]],
+    ]);
+} catch (\OnnxRuntime\Text\TextException $t) { echo 'offset end int32 overflow: ', explode(':', $t->getMessage())[0], "\n"; }
 ?>
 --EXPECT--
 missing ids: INVALID_INPUT
@@ -67,3 +85,5 @@ associative row: INVALID_INPUT
 ner missing wordIds: INVALID_INPUT
 wordIds gap: INVALID_INPUT
 offset overflow: INVALID_INPUT
+offset start int32 overflow: INVALID_INPUT
+offset end int32 overflow: INVALID_INPUT

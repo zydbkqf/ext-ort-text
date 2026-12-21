@@ -23,8 +23,26 @@ struct Utf16Span {
 
 enum class OffsetMapStatus { Ok, InvalidUtf8 };
 
+/* One decoded code point with its byte span and UTF-16 unit span. */
+struct Utf8CodePoint {
+    int32_t value = 0;
+    size_t byteStart = 0;
+    size_t byteEnd = 0;
+    int32_t utf16Start = 0;
+    int32_t utf16End = 0;
+};
+
 /* Strict UTF-8 validation; returns the failing byte index when invalid. */
 OffsetMapStatus validateUtf8(std::string_view utf8, size_t *errorByte = nullptr);
+
+/*
+ * Decode one code point at `pos` under the same strict rules as validateUtf8
+ * (overlong encodings, UTF-16 surrogates and out-of-range code points rejected).
+ * On success advances `pos` past the code point and fills `out`; returns false
+ * on invalid UTF-8 and sets `*errorByte` to the failing byte.
+ */
+bool nextUtf8CodePoint(std::string_view utf8, size_t &pos, Utf8CodePoint &out,
+                       int32_t utf16Offset, size_t *errorByte = nullptr);
 
 /* UTF-16 length of a valid UTF-8 string; -1 when invalid. */
 int64_t utf16Length(std::string_view utf8);

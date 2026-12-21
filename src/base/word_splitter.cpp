@@ -2,17 +2,11 @@
 
 #include <limits>
 
+#include "base/utf8_offset.h"
+
 namespace ortt {
 
 namespace {
-
-struct CodePoint {
-    int32_t value = 0;
-    size_t byteStart = 0;
-    size_t byteEnd = 0;
-    int32_t utf16Start = 0;
-    int32_t utf16End = 0;
-};
 
 bool isAsciiWord(int32_t cp) {
     return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') ||
@@ -27,60 +21,31 @@ bool isWordCodePoint(int32_t cp) { return isAsciiWord(cp) || isCjkIdeograph(cp);
 
 bool isApostrophe(int32_t cp) { return cp == 0x0027 || cp == 0x2019; }
 
-int32_t utf16Width(int32_t cp) { return cp > 0xFFFF ? 2 : 1; }
-
 }  // namespace
 
 WordSplitResult splitWords(std::string_view utf8) {
     WordSplitResult result;
-    std::vector<CodePoint> points;
+    std::vector<Utf8CodePoint> points;
     points.reserve(utf8.size());
 
     size_t byte = 0;
     int32_t utf16 = 0;
+    size_t errorByte = 0;
     while (byte < utf8.size()) {
-        const unsigned char lead = static_cast<unsigned char>(utf8[byte]);
-        int len;
-        if (lead < 0x80) len = 1;
-        else if (lead < 0xE0) len = 2;
-        else if (lead < 0xF0) len = 3;
-        else if (lead < 0xF5) len = 4;
-        else {
+        Utf8CodePoint cp;
+        if (!nextUtf8CodePoint(utf8, byte, cp, utf16, &errorByte)) {
             result.status = WordSplitStatus::InvalidUtf8;
-            result.errorByte = byte;
+            result.errorByte = errorByte;
             return result;
         }
-        if (byte + static_cast<size_t>(len) > utf8.size()) {
-            result.status = WordSplitStatus::InvalidUtf8;
-            result.errorByte = byte;
-            return result;
-        }
-        int32_t cp = 0;
-        for (int i = 1; i < len; ++i) {
-            if ((static_cast<unsigned char>(utf8[byte + i]) & 0xC0) != 0x80) {
-                result.status = WordSplitStatus::InvalidUtf8;
-                result.errorByte = byte;
-                return result;
-            }
-        }
-        if (len == 1) {
-            cp = lead;
-        } else {
-            cp = lead & static_cast<unsigned char>(len == 2 ? 0x1F : len == 3 ? 0x0F : 0x07);
-            for (int i = 1; i < len; ++i) {
-                cp = (cp << 6) | (static_cast<unsigned char>(utf8[byte + i]) & 0x3F);
-            }
-        }
-
-        const int32_t width = utf16Width(cp);
+        const int32_t width = cp.utf16End - cp.utf16Start;
         if (utf16 > std::numeric_limits<int32_t>::max() - width) {
             result.status = WordSplitStatus::OffsetOverflow;
-            result.errorByte = byte;
+            result.errorByte = cp.byteStart;
             return result;
         }
-        points.push_back(CodePoint{cp, byte, byte + static_cast<size_t>(len), utf16, utf16 + width});
-        byte += static_cast<size_t>(len);
-        utf16 += width;
+        points.push_back(cp);
+        utf16 = cp.utf16End;
     }
 
     size_t index = 0;
@@ -92,7 +57,7 @@ WordSplitResult splitWords(std::string_view utf8) {
         size_t start = index;
         size_t end = index;
         while (end + 1 < points.size()) {
-            const CodePoint &next = points[end + 1];
+            const Utf8CodePoint &next = points[end + 1];
             if (isWordCodePoint(next.value)) {
                 ++end;
                 continue;
@@ -107,15 +72,15 @@ WordSplitResult splitWords(std::string_view utf8) {
         }
         // CJK ideographs are single-character tokens in P0.
         if (isCjkIdeograph(points[start].value)) {
-            const CodePoint &p = points[start];
+            const Utf8CodePoint &p = points[start];
             result.tokens.push_back(WordToken{
                 std::string(utf8.substr(p.byteStart, p.byteEnd - p.byteStart)),
                 p.utf16Start, p.utf16End});
             index = start + 1;
             continue;
         }
-        const CodePoint &first = points[start];
-        const CodePoint &last = points[end];
+        const Utf8CodePoint &first = points[start];
+        const Utf8CodePoint &last = points[end];
         result.tokens.push_back(WordToken{
             std::string(utf8.substr(first.byteStart, last.byteEnd - first.byteStart)),
             first.utf16Start, last.utf16End});

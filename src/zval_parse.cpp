@@ -1,5 +1,7 @@
 #include "zval_parse.h"
 
+#include <cstdint>
+
 #include "text_error.h"
 
 namespace ortt {
@@ -74,8 +76,8 @@ std::vector<std::vector<Utf16Span>> parseOffsetMatrix(zval *zv) {
             zval *end = zend_hash_index_find(Z_ARRVAL_P(pair), 1);
             const int64_t s = requireLong(start, "offsets start");
             const int64_t e = requireLong(end, "offsets end");
-            if (s < 0 || e < s) {
-                throw TextError(TextErrorCode::InvalidInput, "offsets must be increasing [start,end) ranges");
+            if (s < 0 || e < s || s > INT32_MAX || e > INT32_MAX) {
+                throw TextError(TextErrorCode::InvalidInput, "offsets must be increasing [start,end) ranges within int32");
             }
             row.push_back(Utf16Span{static_cast<int32_t>(s), static_cast<int32_t>(e)});
         }

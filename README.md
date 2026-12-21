@@ -70,10 +70,15 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 
 - **`SentenceSegmenter`** splits on sentence-ending punctuation (ASCII and
   full-width). Spans are UTF-16 code-unit half-open ranges against the original
-  text; inter-sentence whitespace is excluded from every span.
+  text; inter-sentence whitespace is excluded from every span. The P0 whitespace
+  set is ASCII separators (`space`, `tab`, `LF`, `CR`, `FF`, `VT`) plus the common
+  Unicode spaces (NBSP, narrow no-break, medium mathematical, ideographic,
+  BOM/zero-width no-break, and En Quad through Hair Space); the full Unicode
+  `White_Space` property (utf8proc) is a P1 addition.
 - **`KeywordExtractor`** ranks rule-split words within one document by
-  normalised within-call frequency. Cross-document TF-IDF and stopword bundles
-  are P1 additions.
+  normalised within-call frequency. It recognises ASCII alphanumeric words and
+  single CJK ideographs; there is no stopword list and no cross-document TF-IDF
+  (both are P1 additions).
 - **`Summarizer`** runs TextRank over sentence-to-sentence term overlap. The
   algorithm is frozen to the reference implementation: uniform teleport,
   damping `0.85`, `30` fixed iterations (no convergence threshold), initial
@@ -85,9 +90,12 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 ### Rule language boundary
 
 P0 has no jieba or tokenizer. The splitter treats ASCII letters/digits as one
-word and CJK ideographs as single-character tokens. Latin/English word-level
-extraction is covered; Chinese word-level extraction is not a complete jieba
-segmentation, and other languages are not claimed as fully supported.
+word and CJK ideographs as single-character tokens. This is ASCII/English
+basic word-level extraction; Chinese word-level extraction is not a complete
+jieba segmentation, and other languages are not claimed as fully supported.
+Rule-engine text that is not valid UTF-8 (overlong encodings, surrogates,
+out-of-range code points) is rejected as `INVALID_UNICODE_INPUT`; an empty text
+and an encoding error are not conflated.
 
 ## Model backends
 
@@ -122,8 +130,11 @@ No ABI handle or borrowed pointer survives the call.
   satisfy `partial <= equivalent`.
 
 Batches are chunked to `maxBatchSize` inside each runner; `BATCH_TOO_LARGE` does
-not escape the method. The NLI pair chunk keeps both directions in one inference
-so a chunk boundary never splits a forward/backward pair.
+not escape the method. A declared `maxSequenceLength` rejects rows whose
+sequence length exceeds it as `INPUT_TOO_LONG`; when the session exposes a static
+sequence dimension, a configured cap above it is refused at load. The NLI pair
+chunk keeps both directions in one inference so a chunk boundary never splits a
+forward/backward pair.
 
 ## Execution provider boundary
 
@@ -159,9 +170,10 @@ does not build or rebuild one.
   silently treated as a word.
 - Offsets are UTF-16 code-unit `[start, end)` ranges against the row's original
   text: one pair per token, `0 <= start <= end <=` the UTF-16 length of the
-  text. A `wordIds = -1` position carries an empty span. Byte-level BPE prefixes
-  and nested/overlapping spans are not rejected on their own; only invalid or
-  out-of-range ranges are.
+  text. `start` and `end` must fit `int32`; out-of-range values are rejected
+  rather than truncated. A `wordIds = -1` position carries an empty span.
+  Byte-level BPE prefixes and nested/overlapping spans are not rejected on their
+  own; only invalid or out-of-range ranges are.
 - `wordIds` reset per row; real words number from `0`, subwords of one word
   share its id, non-negative ids are consecutive without gaps, and an id never
   reappears after a larger one.
