@@ -12,11 +12,12 @@ resolves the versioned core ABI entry at runtime through the core module
 registry / dlsym / global symbol fallback. The core extension must be loaded
 before any model runner is called.
 
-This extension bundles no third-party dictionaries or language resources. Model
-weights, tokenizer vocabularies and rule dictionaries are supplied by the
-caller at runtime; optional components (segmentation dictionaries, spelling
-dictionaries, language-ID models, jieba tables) are feature-flagged additions
-wired in later slices.
+This extension bundles no dictionaries or language models: model weights,
+tokenizer vocabularies, the fastText language-ID model, the cppjieba dictionaries
+and rule dictionaries are supplied by the caller at runtime through absolute
+paths. The fastText and cppjieba source trees are vendored under `thirdparty/`
+and compiled into the module; Hunspell is deferred (system package or backlog)
+and its shell rejects with FEATURE_UNAVAILABLE until then.
 
 Vendored library
 -----------------
@@ -27,6 +28,15 @@ Copyright (c) 2014-2021 Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas
 Fonseca, and other contributors; original work Copyright (c) 2009, 2013 Public
 Software Group e. V., Berlin, Germany. The full license text is in
 `thirdparty/utf8proc/LICENSE.md`.
+
+`thirdparty/fasttext/` contains the fastText 0.9.2 supervised classifier,
+distributed under the MIT license. Copyright (c) 2016-present, Facebook, Inc.
+The license text is in `thirdparty/fasttext/LICENSE`.
+
+`thirdparty/cppjieba/` contains cppjieba 5.4.1 (header-only), distributed under
+the MIT license. It also vendors the limonp header library (upstream head,
+MIT). The license texts are in `thirdparty/cppjieba/LICENSE` and
+`thirdparty/cppjieba/LICENSE-limonp`.
 
 Compiled Rust tokenizer
 -----------------------

@@ -1,5 +1,5 @@
 --TEST--
-External shells: hunspell / fastText / cppjieba validate config paths and degrade to FEATURE_UNAVAILABLE
+External shells: fastText/cppjieba validate config paths; hunspell degrades to FEATURE_UNAVAILABLE
 --SKIPIF--
 <?php
 if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
@@ -17,7 +17,7 @@ $absFtz = sys_get_temp_dir() . '/ortt_shell.ftz';
 $absDict = sys_get_temp_dir() . '/ortt_shell.dict';
 $absHmm = sys_get_temp_dir() . '/ortt_shell.hmm';
 
-// SpellChecker (hunspell)
+// SpellChecker (hunspell, deferred: shell only)
 try { (new SpellChecker())->load([]); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'spell no key: ', code($x), "\n"; }
 
@@ -31,7 +31,7 @@ $spell = new SpellChecker();
 try { $spell->check('word'); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'spell before load: ', code($x), "\n"; }
 
-// LanguageDetector (fastText)
+// LanguageDetector (fastText, compiled in; model file external)
 try { (new LanguageDetector())->load([]); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'lid no key: ', code($x), "\n"; }
 
@@ -39,13 +39,13 @@ try { (new LanguageDetector())->load(['model' => './rel.ftz']); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'lid relative: ', code($x), "\n"; }
 
 try { (new LanguageDetector())->load(['model' => $absFtz]); }
-catch (\OnnxRuntime\Text\TextException $x) { echo 'lid unavailable: ', code($x), "\n"; }
+catch (\OnnxRuntime\Text\TextException $x) { echo 'lid missing file: ', code($x), "\n"; }
 
 $lid = new LanguageDetector();
 try { $lid->detect('text'); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'lid before load: ', code($x), "\n"; }
 
-// CjkSegmenter (cppjieba)
+// CjkSegmenter (cppjieba, compiled in; dictionaries external)
 try { (new CjkSegmenter())->load([]); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'cjk no key: ', code($x), "\n"; }
 
@@ -53,7 +53,7 @@ try { (new CjkSegmenter())->load(['dict' => $absDict, 'hmm' => './rel.hmm']); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'cjk relative: ', code($x), "\n"; }
 
 try { (new CjkSegmenter())->load(['dict' => $absDict, 'hmm' => $absHmm]); }
-catch (\OnnxRuntime\Text\TextException $x) { echo 'cjk unavailable: ', code($x), "\n"; }
+catch (\OnnxRuntime\Text\TextException $x) { echo 'cjk missing file: ', code($x), "\n"; }
 
 $cjk = new CjkSegmenter();
 try { $cjk->segment('中文分词'); }
@@ -66,9 +66,9 @@ spell unavailable: FEATURE_UNAVAILABLE
 spell before load: NOT_LOADED
 lid no key: CONFIG_INVALID
 lid relative: CONFIG_INVALID
-lid unavailable: FEATURE_UNAVAILABLE
+lid missing file: ASSET_NOT_FOUND
 lid before load: NOT_LOADED
 cjk no key: CONFIG_INVALID
 cjk relative: CONFIG_INVALID
-cjk unavailable: FEATURE_UNAVAILABLE
+cjk missing file: MODEL_LOAD_FAILED
 cjk before load: NOT_LOADED

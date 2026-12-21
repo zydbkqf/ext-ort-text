@@ -34,6 +34,8 @@ extern "C" {
 #include "rule/readability.h"
 #include "rule/lemmatizer.h"
 #include "tokenizer/tokenizer_adapter.hpp"
+#include "engine/fasttext_lid_adapter.hpp"
+#include "engine/jieba_adapter.hpp"
 #include "morph/morph_engine.h"
 #include "morph/ud_features.h"
 #include "morph/en_rules.h"
@@ -1336,12 +1338,30 @@ static void zendTokenizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
 
 /* ---- External-component shells (hunspell / fastText / cppjieba) ---------- */
 
-// These three native components are not compiled into this build. Their
-// dictionaries and models stay external (resolved by absolute path at load),
-// and linking their native libraries is a later slice. The shells validate the
-// external asset paths up front so a bad configuration fails with
-// CONFIG_INVALID / ASSET_NOT_FOUND, while a call that reaches the component
-// itself rejects with FEATURE_UNAVAILABLE.
+// fastText and cppjieba are vendored and compiled into this build; only their
+// dictionaries and models stay external (resolved by absolute path at load).
+// Hunspell is deferred (system package or backlog): its shell validates the
+// external paths up front and rejects with FEATURE_UNAVAILABLE.
+
+struct LidState {
+    std::shared_ptr<ortt::FasttextLidAdapter> adapter;
+};
+
+static std::shared_ptr<LidState> lidState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<LidState>(engine);
+}
+
+struct CjkState {
+    std::shared_ptr<ortt::JiebaSegmenter> segmenter;
+};
+
+static std::shared_ptr<CjkState> cjkState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<CjkState>(engine);
+}
 
 static ortt::ModelPath shellRequirePath(HashTable *ht, const char *key, const char *what) {
     zval *v = zend_hash_str_find(ht, key, std::strlen(key));
@@ -1434,8 +1454,14 @@ static void zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->state().claimLoad();
 
         HashTable *ht = Z_ARRVAL_P(config);
-        shellRequirePath(ht, "model", "model");
-        shellFeatureUnavailable("fastText");
+        const ortt::ModelPath model = shellRequirePath(ht, "model", "model");
+        const std::string bytes = ortt::readAssetBytes(model, "model");
+
+        auto adapter = ortt::FasttextLidAdapter::create(bytes);
+        auto state = std::make_shared<LidState>();
+        state->adapter = std::move(adapter);
+        backend->setEngine(state);
+        backend->state().finishLoad();
     } catch (...) {
         if (backend != nullptr) {
             backend->state().failLoad();
@@ -1447,15 +1473,63 @@ static void zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
 
 static void zendLidDetect(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
-    ZEND_PARSE_PARAMETERS_START(1, 1)
+    zval *options = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
         Z_PARAM_ZVAL(text)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(options)
     ZEND_PARSE_PARAMETERS_END();
 
-    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
     try {
+        backend = ruleBackend(getThis(), false);
         shellCheckNotLoaded(backend);
-        shellFeatureUnavailable("fastText");
+        auto state = lidState(backend);
+        if (state == nullptr || state->adapter == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "detect() needs a loaded model");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+
+        size_t topK = 1;
+        if (options != nullptr) {
+            if (zval *v = zend_hash_str_find(Z_ARRVAL_P(options), "topK", sizeof("topK") - 1);
+                v != nullptr && !Z_ISUNDEF_P(v)) {
+                if (Z_TYPE_P(v) != IS_LONG) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "topK must be an integer");
+                }
+                if (Z_LVAL_P(v) < 0) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "topK must be non-negative");
+                }
+                topK = static_cast<size_t>(Z_LVAL_P(v));
+            }
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+        const auto predictions = state->adapter->predict(textStr, topK);
+        backend->state().releaseRun();
+        admitted = false;
+
+        array_init(return_value);
+        zval results;
+        array_init(&results);
+        for (const ortt::LanguagePrediction &prediction : predictions) {
+            zval row;
+            array_init(&row);
+            add_assoc_stringl_ex(&row, "code", 4, prediction.code.c_str(), prediction.code.size());
+            add_assoc_double_ex(&row, "score", 5, prediction.score);
+            add_next_index_zval(&results, &row);
+        }
+        add_assoc_zval(return_value, "results", &results);
     } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
         convertCppException();
     }
 }
@@ -1474,13 +1548,35 @@ static void zendCjkLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->state().claimLoad();
 
         HashTable *ht = Z_ARRVAL_P(config);
-        shellRequirePath(ht, "dict", "dict");
-        shellRequirePath(ht, "hmm", "hmm");
+        const ortt::ModelPath dict = shellRequirePath(ht, "dict", "dict");
+        const ortt::ModelPath hmm = shellRequirePath(ht, "hmm", "hmm");
+        std::string userDict;
         if (zval *user = zend_hash_str_find(ht, "userDict", sizeof("userDict") - 1);
             user != nullptr && !Z_ISUNDEF_P(user)) {
-            ortt::parseModelPath(user, "userDict");
+            userDict = ortt::parseModelPath(user, "userDict").path;
         }
-        shellFeatureUnavailable("cppjieba");
+
+        auto segmenter = std::make_shared<ortt::JiebaSegmenter>();
+        ortt::JiebaResult loaded = segmenter->load(dict.path, hmm.path, userDict);
+        switch (loaded.status) {
+            case ortt::JiebaStatus::Ok:
+                break;
+            case ortt::JiebaStatus::DictLoadFailed:
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed, "jieba main dictionary is not readable");
+            case ortt::JiebaStatus::HmmLoadFailed:
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed, "jieba HMM model is not readable");
+            case ortt::JiebaStatus::UserDictLoadFailed:
+                throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed, "jieba user dictionary is not readable");
+            case ortt::JiebaStatus::InvalidUtf8Input:
+                throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "jieba dictionary is not well-formed UTF-8");
+            case ortt::JiebaStatus::OffsetMismatch:
+                throw ortt::TextError(ortt::TextErrorCode::InferenceFailed, "jieba dictionary span mapping failed");
+        }
+
+        auto state = std::make_shared<CjkState>();
+        state->segmenter = std::move(segmenter);
+        backend->setEngine(state);
+        backend->state().finishLoad();
     } catch (...) {
         if (backend != nullptr) {
             backend->state().failLoad();
@@ -1492,15 +1588,73 @@ static void zendCjkLoad(INTERNAL_FUNCTION_PARAMETERS) {
 
 static void zendCjkSegment(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
-    ZEND_PARSE_PARAMETERS_START(1, 1)
+    zval *options = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
         Z_PARAM_ZVAL(text)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(options)
     ZEND_PARSE_PARAMETERS_END();
 
-    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
     try {
+        backend = ruleBackend(getThis(), false);
         shellCheckNotLoaded(backend);
-        shellFeatureUnavailable("cppjieba");
+        auto state = cjkState(backend);
+        if (state == nullptr || state->segmenter == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "segment() needs a loaded dictionary");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+
+        bool hmm = true;
+        if (options != nullptr) {
+            if (zval *v = zend_hash_str_find(Z_ARRVAL_P(options), "hmm", sizeof("hmm") - 1);
+                v != nullptr && !Z_ISUNDEF_P(v)) {
+                if (Z_TYPE_P(v) != IS_TRUE && Z_TYPE_P(v) != IS_FALSE) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "hmm must be a boolean");
+                }
+                hmm = Z_TYPE_P(v) == IS_TRUE;
+            }
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+        ortt::JiebaResult result = state->segmenter->segment(textStr, hmm);
+        backend->state().releaseRun();
+        admitted = false;
+
+        switch (result.status) {
+            case ortt::JiebaStatus::Ok:
+                break;
+            case ortt::JiebaStatus::InvalidUtf8Input:
+                throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+            case ortt::JiebaStatus::OffsetMismatch:
+                throw ortt::TextError(ortt::TextErrorCode::InferenceFailed, "jieba span mapping failed");
+            default:
+                throw ortt::TextError(ortt::TextErrorCode::InferenceFailed, "jieba segmentation failed");
+        }
+
+        array_init(return_value);
+        for (const ortt::SegToken &token : result.tokens) {
+            zval row;
+            array_init(&row);
+            add_assoc_stringl_ex(&row, "text", 4, token.text.c_str(), token.text.size());
+            zval span;
+            array_init(&span);
+            add_assoc_long_ex(&span, "start", 5, token.span.start);
+            add_assoc_long_ex(&span, "end", 3, token.span.end);
+            add_assoc_zval(&row, "span", &span);
+            add_assoc_stringl_ex(&row, "tag", 3, token.tag.c_str(), token.tag.size());
+            add_next_index_zval(return_value, &row);
+        }
     } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
         convertCppException();
     }
 }

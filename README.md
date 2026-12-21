@@ -37,10 +37,10 @@ error instead of failing at load time.
   the same PHP process. The text module consumes its public ABI header at build
   time but does not link its binary. Older core releases without the C table are
   rejected by the runtime ABI check.
-- The rule engines need no third-party system library. utf8proc is vendored under
-  `thirdparty/`; optional components (segmentation dictionaries, spelling
-  dictionaries, language-ID models, jieba tables) are feature-flagged additions
-  wired in later slices.
+- The rule engines need no third-party system library. utf8proc, fastText and
+  cppjieba are vendored under `thirdparty/` and compiled into the module; their
+  dictionaries and models stay external (resolved by absolute path at load).
+  Hunspell is deferred (system package or backlog).
 
 ## Build
 
@@ -154,19 +154,18 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 - **`SpellChecker`** wraps a Hunspell spelling checker. `load` accepts one or more
   dictionaries, each an absolute `.aff`/`.dic` pair: either a single `{dic, aff}`
   map at the top level, or a `dictionaries: [{dic, aff}]` list. `check(word)`
-  returns candidates with `word`, `distance` and `score`. The native Hunspell
-  backend is not compiled into this build: `load` validates the supplied paths
+  returns candidates with `word`, `distance` and `score`. The Hunspell backend is
+  deferred (system package or backlog); its shell validates the supplied paths
   then rejects with `FEATURE_UNAVAILABLE`.
 - **`LanguageDetector`** wraps a fastText supervised language model. `load`
-  takes an absolute `.ftz` (or `.bin`) `model` path; `detect(text)` returns
-  predictions as `{code, score}`. The native fastText backend is not compiled
-  into this build: `load` validates the path then rejects with
-  `FEATURE_UNAVAILABLE`.
+  takes an absolute `.ftz` (or `.bin`) `model` path; `detect(text, options?)`
+  returns `{results: [{code, score}]}` (`options.topK` defaults to 1). The
+  fastText backend is compiled into the module; only the model file is external.
 - **`CjkSegmenter`** wraps a cppjieba Chinese segmenter. `load` takes an absolute
   main dictionary `dict` and HMM model `hmm`, with an optional `userDict`;
-  `segment(text)` returns tokens with `text`, a UTF-16 `span`, and a `tag`. The
-  native cppjieba backend is not compiled into this build: `load` validates the
-  paths then rejects with `FEATURE_UNAVAILABLE`.
+  `segment(text, options?)` returns tokens with `text`, a UTF-16 `span`
+  (`{start, end}`) and a `tag`. The cppjieba backend is compiled into the module;
+  only the dictionaries are external.
 
 ### Rule language boundary
 
@@ -327,7 +326,7 @@ does not redistribute their source or data.
 
 | Shell | Backend | Upstream | Backend license | External asset |
 | --- | --- | --- | --- | --- |
-| `SpellChecker` | Hunspell | [hunspell/hunspell](https://github.com/hunspell/hunspell) | GPL-2.0-or-later | `.aff` / `.dic` dictionary pair |
+| `SpellChecker` | Hunspell | [hunspell/hunspell](https://github.com/hunspell/hunspell) | MPL-1.1 / GPL-2.0 / LGPL-2.1 | `.aff` / `.dic` dictionary pair |
 | `LanguageDetector` | fastText | [facebookresearch/fastText](https://github.com/facebookresearch/fastText) | MIT | `.ftz` / `.bin` supervised model (e.g. `lid.176.ftz`) |
 | `CjkSegmenter` | cppjieba | [yanyiwu/cppjieba](https://github.com/yanyiwu/cppjieba) | MIT (limonp MIT) | main dict, HMM model, optional user dict |
 | `Tokenizer` | HF `tokenizers` | [huggingface/tokenizers](https://github.com/huggingface/tokenizers) | Apache-2.0 (compiled in; see `NOTICE`) | `tokenizer.json` |
@@ -335,8 +334,9 @@ does not redistribute their source or data.
 The dictionary/model assets carry their own licenses, which are independent of
 the backend library license. Confirm redistribution terms before shipping a
 specific `.aff`/`.dic` pair, language model or jieba dictionary with an
-application. Linking the native Hunspell, fastText and cppjieba backends is a
-later slice; until then their shells reject with `FEATURE_UNAVAILABLE`.
+application. fastText and cppjieba are compiled into the module; only the
+Hunspell backend is deferred, and its shell rejects with `FEATURE_UNAVAILABLE`
+until then.
 
 ## Tests
 

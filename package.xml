@@ -89,6 +89,10 @@
    <file name="src/tokenizer/nitro_tokenizers_abi.h" role="src"/>
    <file name="src/tokenizer/tokenizer_adapter.hpp" role="src"/>
    <file name="src/tokenizer/tokenizer_adapter.cpp" role="src"/>
+   <file name="src/engine/fasttext_lid_adapter.hpp" role="src"/>
+   <file name="src/engine/fasttext_lid_adapter.cpp" role="src"/>
+   <file name="src/engine/jieba_adapter.hpp" role="src"/>
+   <file name="src/engine/jieba_adapter.cpp" role="src"/>
    <file name="src/morph/en_rules.h" role="src"/>
    <file name="src/morph/en_rules.cpp" role="src"/>
    <file name="src/morph/ud_features.h" role="src"/>
@@ -102,6 +106,63 @@
    <file name="thirdparty/utf8proc/utf8proc.c" role="src"/>
    <file name="thirdparty/utf8proc/utf8proc_data.c" role="src"/>
    <file name="thirdparty/utf8proc/LICENSE.md" role="doc"/>
+   <file name="thirdparty/fasttext/LICENSE" role="doc"/>
+   <file name="thirdparty/fasttext/src/args.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/autotune.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/densematrix.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/dictionary.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/fasttext.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/loss.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/matrix.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/meter.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/model.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/productquantizer.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/quantmatrix.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/utils.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/vector.cc" role="src"/>
+   <file name="thirdparty/fasttext/src/args.h" role="src"/>
+   <file name="thirdparty/fasttext/src/autotune.h" role="src"/>
+   <file name="thirdparty/fasttext/src/densematrix.h" role="src"/>
+   <file name="thirdparty/fasttext/src/dictionary.h" role="src"/>
+   <file name="thirdparty/fasttext/src/fasttext.h" role="src"/>
+   <file name="thirdparty/fasttext/src/loss.h" role="src"/>
+   <file name="thirdparty/fasttext/src/matrix.h" role="src"/>
+   <file name="thirdparty/fasttext/src/meter.h" role="src"/>
+   <file name="thirdparty/fasttext/src/model.h" role="src"/>
+   <file name="thirdparty/fasttext/src/productquantizer.h" role="src"/>
+   <file name="thirdparty/fasttext/src/quantmatrix.h" role="src"/>
+   <file name="thirdparty/fasttext/src/real.h" role="src"/>
+   <file name="thirdparty/fasttext/src/utils.h" role="src"/>
+   <file name="thirdparty/fasttext/src/vector.h" role="src"/>
+   <file name="thirdparty/cppjieba/LICENSE" role="doc"/>
+   <file name="thirdparty/cppjieba/LICENSE-limonp" role="doc"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/DictTrie.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/FullSegment.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/HMMModel.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/HMMSegment.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/Jieba.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/KeywordExtractor.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/MixSegment.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/MPSegment.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/PosTagger.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/PreFilter.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/QuerySegment.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/SegmentBase.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/SegmentTagged.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/TextRankExtractor.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/Trie.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/cppjieba/Unicode.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/ArgvContext.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/Closure.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/Colors.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/Condition.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/Config.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/ForcePublic.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/LocalVector.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/Logging.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/NonCopyable.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/StdExtension.hpp" role="src"/>
+   <file name="thirdparty/cppjieba/include/limonp/StringUtil.hpp" role="src"/>
    <file name="thirdparty/rust-licenses/aho-corasick-1.1.5-LICENSE-MIT" role="doc"/>
    <file name="thirdparty/rust-licenses/bit-set-0.8.0-LICENSE-APACHE" role="doc"/>
    <file name="thirdparty/rust-licenses/bit-set-0.8.0-LICENSE-MIT" role="doc"/>
