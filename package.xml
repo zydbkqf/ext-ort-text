@@ -90,6 +90,7 @@
    <file name="tests/fixtures/text_contract.onnx" role="test"/>
    <file name="tests/fixtures/text_multi_input.onnx" role="test"/>
    <file name="tests/fixtures/text_static_seq.onnx" role="test"/>
+   <file name="tests/fixtures/text_static_batch.onnx" role="test"/>
   </dir>
  </contents>
  <dependencies>

@@ -185,6 +185,11 @@ ortt::IdBatch parseBatch(zval *batch, bool requireWordLevel) {
     auto maskRows = hasMask ? ortt::parseInt64Matrix(mask, "attentionMask")
                             : std::vector<std::vector<int64_t>>{};
 
+    zval *typeIds = zend_hash_str_find(ht, "typeIds", sizeof("typeIds") - 1);
+    const bool hasTypeIds = typeIds != nullptr && !Z_ISUNDEF_P(typeIds);
+    auto typeRows = hasTypeIds ? ortt::parseInt64Matrix(typeIds, "typeIds")
+                               : std::vector<std::vector<int64_t>>{};
+
     zval *wordIds = zend_hash_str_find(ht, "wordIds", sizeof("wordIds") - 1);
     const bool hasWordIds = wordIds != nullptr && !Z_ISUNDEF_P(wordIds);
     if (requireWordLevel && !hasWordIds) {
@@ -204,6 +209,7 @@ ortt::IdBatch parseBatch(zval *batch, bool requireWordLevel) {
     ortt::IdBatch batchOut;
     ortt::validateIds(idsRows, batchOut);
     ortt::validateMask(maskRows, batchOut, hasMask);
+    ortt::validateTypeIds(typeRows, batchOut, hasTypeIds);
     ortt::validateWordIds(wordRows, batchOut, hasWordIds);
     batchOut.texts = std::move(textList);
     batchOut.hasTexts = hasTexts;

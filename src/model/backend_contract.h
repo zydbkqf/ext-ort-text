@@ -81,8 +81,9 @@ struct BackendContract {
     size_t maxBatchSize = 1;
     size_t maxSequenceLength = 0;  // 0 = no declared cap
 
-    // ONNX dtype for the packed id / mask / typeIds buffers; resolved from the
-    // session metadata at load, defaulting to INT64 (BERT-style graphs).
+    // Per-input ONNX dtype, resolved from session metadata at load. The int64
+    // initializers are parser defaults only; a successfully loaded model always
+    // carries the metadata-resolved dtype, and metadata unavailable rejects load.
     int32_t inputIdsDtype = 7;  // PHP_ORT_TENSOR_INT64
     int32_t maskDtype = 7;
     int32_t typeIdsDtype = 7;
@@ -94,9 +95,10 @@ struct BackendContract {
 BackendContract parseBackendContract(zval *config, TaskKind task);
 
 /* Resolve the declared inputs against the session metadata at load once:
- * look each configured name up by model input name, record its slot index and
- * dtype, and verify full coverage, no duplicate mapping and an allowed dtype.
- * No-op when the session metadata is unavailable (caller-pinned/default kept). */
+ * look each configured name up by model input name, record its slot index,
+ * dtype and static shape, and verify full coverage, no duplicate mapping and
+ * an allowed dtype.  Throws MODEL_CONTRACT_MISMATCH when the session metadata
+ * is unavailable or does not match the contract. */
 void resolveContractInputs(BackendContract &contract, zval *sessionZ);
 
 }  // namespace ortt

@@ -75,6 +75,7 @@ IdBatch sliceBatch(const IdBatch &src, size_t begin, size_t count) {
     out.batchSize = count;
     out.seqLength = src.seqLength;
     out.hasMask = src.hasMask;
+    out.hasTypeIds = src.hasTypeIds;
     out.hasWordIds = src.hasWordIds;
     out.hasOffsets = src.hasOffsets;
     out.hasTexts = src.hasTexts;
@@ -87,6 +88,7 @@ IdBatch sliceBatch(const IdBatch &src, size_t begin, size_t count) {
     };
     out.ids = sliceRows(src.ids);
     out.mask = sliceRows(src.mask);
+    if (src.hasTypeIds) out.typeIds = sliceRows(src.typeIds);
     if (src.hasWordIds) out.wordIds = sliceRows(src.wordIds);
     if (src.hasOffsets) out.offsets = sliceRows(src.offsets);
     if (src.hasTexts) out.texts = sliceRows(src.texts);
@@ -143,10 +145,14 @@ CoreRunResult runChunk(zval *sessionZ, const BackendContract &contract, const Id
     std::vector<uint8_t> maskBuf, typeBuf;
     if (hasMask) maskBuf = packMask(batch.mask, contract.maskDtype);
     if (hasType) {
-        const size_t cells = checkedProduct(batch.batchSize, batch.seqLength, "typeIds");
-        const size_t esize = contract.typeIdsDtype == PHP_ORT_TENSOR_INT32
-                                 ? sizeof(int32_t) : sizeof(int64_t);
-        typeBuf.assign(checkedByteCount(cells, esize, "typeIds"), 0);
+        if (batch.hasTypeIds) {
+            typeBuf = packIds(batch.typeIds, contract.typeIdsDtype);
+        } else {
+            const size_t cells = checkedProduct(batch.batchSize, batch.seqLength, "typeIds");
+            const size_t esize = contract.typeIdsDtype == PHP_ORT_TENSOR_INT32
+                                     ? sizeof(int32_t) : sizeof(int64_t);
+            typeBuf.assign(checkedByteCount(cells, esize, "typeIds"), 0);
+        }
     }
 
     std::vector<RunInputDesc> descs;

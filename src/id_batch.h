@@ -24,12 +24,14 @@ namespace ortt {
 struct IdBatch {
     std::vector<std::vector<int32_t>> ids;
     std::vector<std::vector<uint8_t>> mask;
+    std::vector<std::vector<int32_t>> typeIds;    // empty when not supplied
     std::vector<std::vector<int32_t>> wordIds;   // empty when not supplied
     std::vector<std::vector<Utf16Span>> offsets;  // empty when not supplied
     std::vector<std::string> texts;                // empty when not supplied
     size_t batchSize = 0;
     size_t seqLength = 0;
     bool hasMask = false;
+    bool hasTypeIds = false;
     bool hasWordIds = false;
     bool hasOffsets = false;
     bool hasTexts = false;
@@ -47,6 +49,9 @@ void validateIds(const std::vector<std::vector<int64_t>> &rows, IdBatch &batch);
 
 /* mask: present only if supplied; every entry is 0 or 1; shape matches ids. */
 void validateMask(const std::vector<std::vector<int64_t>> &rows, IdBatch &batch, bool supplied);
+
+/* typeIds: present only if supplied; every entry is 0 or 1; shape matches ids. */
+void validateTypeIds(const std::vector<std::vector<int64_t>> &rows, IdBatch &batch, bool supplied);
 
 /* wordIds: -1 or a non-negative per-row number; ids reset per row, non-negative
  * ids are consecutive, no gap, and never reappear after a larger one. */

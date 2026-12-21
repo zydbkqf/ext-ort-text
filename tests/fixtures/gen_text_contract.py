@@ -3,16 +3,20 @@
 These are weight-free Cast / ReduceMean / Add graphs that mirror a pooled encoder
 head. They let the model load/state-machine/batch-validation PHPTs run a real
 core ABI session round-trip without trained weights; the tests do not rely on a
-meaningful inference result.
+meaningful trained-model result, but the multi-input graph uses distinct per-input
+weights so its output reveals whether each buffer reached its correct slot.
 
   - `text_contract.onnx`: two inputs, `input_ids` int64 `[batch, sequence]`,
     output `pooler_output` float `[batch, 1]`.
   - `text_multi_input.onnx`: three inputs with mixed dtypes, declared in an order
     that differs from the PHP config order: `token_type_ids` int32, `input_ids`
-    int64, `attention_mask` int64. Verifies name-based slot lookup, model-order
-    descriptor layout, and per-input dtype at run time.
+    int64, `attention_mask` int64. The output is the per-sequence mean of
+    `input_ids + 10*attention_mask + 100*token_type_ids`, so a swapped or
+    zeroed buffer changes the reported value.
   - `text_static_seq.onnx`: `input_ids` int64 `[batch, 128]` with a static
-    sequence dimension; run-time shapes must match that static dimension.
+    sequence dimension; run-time sequence lengths must match it.
+  - `text_static_batch.onnx`: `input_ids` int64 `[2, 128]` with a static batch
+    dimension; run-time batch sizes must match it.
 
 Regenerate with:  python3 tests/fixtures/gen_text_contract.py
 """
@@ -36,47 +40,48 @@ def _pooled_head(ids, inputs, name):
 
 
 # 1. Two-input contract fixture (unchanged baseline).
-ids = helper.make_tensor_value_info(
-    "input_ids", TensorProto.INT64, [-1, -1]
-)
+ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [-1, -1])
 onnx.save(_pooled_head("input_ids", [ids], "text_contract"),
           "tests/fixtures/text_contract.onnx")
 
 # 2. Three-input mixed-dtype fixture; model order is token_type_ids,
 #    input_ids, attention_mask, which differs from the config spelling order.
-type_ids = helper.make_tensor_value_info(
-    "token_type_ids", TensorProto.INT32, [-1, -1]
-)
-multi_ids = helper.make_tensor_value_info(
-    "input_ids", TensorProto.INT64, [-1, -1]
-)
-mask = helper.make_tensor_value_info(
-    "attention_mask", TensorProto.INT64, [-1, -1]
-)
+type_ids = helper.make_tensor_value_info("token_type_ids", TensorProto.INT32, [-1, -1])
+multi_ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [-1, -1])
+mask = helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [-1, -1])
+
 cast_ids = helper.make_node("Cast", ["input_ids"], ["cast_ids"], to=TensorProto.FLOAT)
 cast_mask = helper.make_node("Cast", ["attention_mask"], ["cast_mask"], to=TensorProto.FLOAT)
 cast_type = helper.make_node("Cast", ["token_type_ids"], ["cast_type"], to=TensorProto.FLOAT)
-add_a = helper.make_node("Add", ["cast_ids", "cast_mask"], ["add_a"])
-add_b = helper.make_node("Add", ["add_a", "cast_type"], ["add_b"])
+
+# scale = ids + 10*mask + 100*typeIds
+scale_mask = helper.make_node("Mul", ["cast_mask", "ten"], ["scale_mask"])
+scale_type = helper.make_node("Mul", ["cast_type", "hundred"], ["scale_type"])
+add_a = helper.make_node("Add", ["cast_ids", "scale_mask"], ["add_a"])
+add_b = helper.make_node("Add", ["add_a", "scale_type"], ["add_b"])
 mean = helper.make_node(
     "ReduceMean", ["add_b"], ["pooler_output"], axes=[1], keepdims=1
 )
-output = helper.make_tensor_value_info(
-    "pooler_output", TensorProto.FLOAT, [-1, 1]
-)
+ten = helper.make_tensor("ten", TensorProto.FLOAT, [], [10.0])
+hundred = helper.make_tensor("hundred", TensorProto.FLOAT, [], [100.0])
+output = helper.make_tensor_value_info("pooler_output", TensorProto.FLOAT, [-1, 1])
 graph = helper.make_graph(
-    [cast_ids, cast_mask, cast_type, add_a, add_b, mean],
+    [cast_ids, cast_mask, cast_type, scale_mask, scale_type, add_a, add_b, mean],
     "text_multi_input", [type_ids, multi_ids, mask], [output],
+    initializer=[ten, hundred],
 )
 model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
 onnx.checker.check_model(model)
 onnx.save(model, "tests/fixtures/text_multi_input.onnx")
 
 # 3. Static sequence dimension: batch dynamic, sequence fixed at 128.
-static_ids = helper.make_tensor_value_info(
-    "input_ids", TensorProto.INT64, [-1, 128]
-)
-onnx.save(_pooled_head("input_ids", [static_ids], "text_static_seq"),
+static_seq_ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [-1, 128])
+onnx.save(_pooled_head("input_ids", [static_seq_ids], "text_static_seq"),
           "tests/fixtures/text_static_seq.onnx")
 
-print("wrote tests/fixtures/text_contract.onnx, text_multi_input.onnx, text_static_seq.onnx")
+# 4. Static batch dimension: batch fixed at 2, sequence fixed at 128.
+static_batch_ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [2, 128])
+onnx.save(_pooled_head("input_ids", [static_batch_ids], "text_static_batch"),
+          "tests/fixtures/text_static_batch.onnx")
+
+print("wrote text_contract, text_multi_input, text_static_seq, text_static_batch fixtures")

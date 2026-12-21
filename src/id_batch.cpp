@@ -80,6 +80,29 @@ void validateMask(const std::vector<std::vector<int64_t>> &rows, IdBatch &batch,
     }
 }
 
+void validateTypeIds(const std::vector<std::vector<int64_t>> &rows, IdBatch &batch, bool supplied) {
+    batch.hasTypeIds = supplied;
+    if (!supplied) return;
+    if (rows.size() != batch.batchSize) {
+        throw TextError(TextErrorCode::InvalidInput, "typeIds row count must match ids");
+    }
+    batch.typeIds.reserve(rows.size());
+    for (const auto &row : rows) {
+        if (row.size() != batch.seqLength) {
+            throw TextError(TextErrorCode::InvalidInput, "typeIds rows must match ids length");
+        }
+        std::vector<int32_t> converted;
+        converted.reserve(row.size());
+        for (int64_t v : row) {
+            if (v != 0 && v != 1) {
+                throw TextError(TextErrorCode::InvalidInput, "typeIds entries must be 0 or 1");
+            }
+            converted.push_back(static_cast<int32_t>(v));
+        }
+        batch.typeIds.push_back(std::move(converted));
+    }
+}
+
 void validateWordIds(const std::vector<std::vector<int64_t>> &rows, IdBatch &batch, bool supplied) {
     batch.hasWordIds = supplied;
     if (!supplied) return;
