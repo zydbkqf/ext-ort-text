@@ -17,55 +17,51 @@ namespace {
 /* Flatten + pack a row-major integer grid into a byte buffer of the requested
  * ONNX dtype (INT32 or INT64). The caller validates the grid already. */
 std::vector<uint8_t> packIds(const std::vector<std::vector<int32_t>> &grid, int32_t dtype) {
+    const bool asInt32 = dtype == PHP_ORT_TENSOR_INT32;
+    const size_t esize = asInt32 ? sizeof(int32_t) : sizeof(int64_t);
     size_t cells = 0;
-    for (const auto &row : grid) cells += row.size();
+    for (const auto &row : grid) cells = checkedAdd(cells, row.size(), "ids");
     std::vector<uint8_t> buf;
-    if (dtype == PHP_ORT_TENSOR_INT32) {
-        buf.resize(cells * sizeof(int32_t));
-        size_t offset = 0;
-        for (const auto &row : grid) {
+    buf.resize(checkedByteCount(cells, esize, "ids"));
+    size_t offset = 0;
+    for (const auto &row : grid) {
+        const size_t rowBytes = checkedByteCount(row.size(), esize, "ids");
+        if (asInt32) {
             std::memcpy(buf.data() + offset, row.data(), row.size() * sizeof(int32_t));
-            offset += row.size() * sizeof(int32_t);
-        }
-    } else {
-        buf.resize(cells * sizeof(int64_t));
-        size_t offset = 0;
-        for (const auto &row : grid) {
+        } else {
             auto *dst = reinterpret_cast<int64_t *>(buf.data() + offset);
             for (size_t i = 0; i < row.size(); ++i) dst[i] = static_cast<int64_t>(row[i]);
-            offset += row.size() * sizeof(int64_t);
         }
+        offset = checkedAdd(offset, rowBytes, "ids");
     }
     return buf;
 }
 
 std::vector<uint8_t> packMask(const std::vector<std::vector<uint8_t>> &grid, int32_t dtype) {
+    const bool asInt32 = dtype == PHP_ORT_TENSOR_INT32;
+    const size_t esize = asInt32 ? sizeof(int32_t) : sizeof(int64_t);
     size_t cells = 0;
-    for (const auto &row : grid) cells += row.size();
+    for (const auto &row : grid) cells = checkedAdd(cells, row.size(), "mask");
     std::vector<uint8_t> buf;
-    if (dtype == PHP_ORT_TENSOR_INT32) {
-        buf.resize(cells * sizeof(int32_t));
-        size_t offset = 0;
-        for (const auto &row : grid) {
+    buf.resize(checkedByteCount(cells, esize, "mask"));
+    size_t offset = 0;
+    for (const auto &row : grid) {
+        const size_t rowBytes = checkedByteCount(row.size(), esize, "mask");
+        if (asInt32) {
             auto *dst = reinterpret_cast<int32_t *>(buf.data() + offset);
             for (size_t i = 0; i < row.size(); ++i) dst[i] = row[i];
-            offset += row.size() * sizeof(int32_t);
-        }
-    } else {
-        buf.resize(cells * sizeof(int64_t));
-        size_t offset = 0;
-        for (const auto &row : grid) {
+        } else {
             auto *dst = reinterpret_cast<int64_t *>(buf.data() + offset);
             for (size_t i = 0; i < row.size(); ++i) dst[i] = row[i];
-            offset += row.size() * sizeof(int64_t);
         }
+        offset = checkedAdd(offset, rowBytes, "mask");
     }
     return buf;
 }
 
 std::vector<uint8_t> flattenMask(const IdBatch &batch) {
     std::vector<uint8_t> flat;
-    flat.reserve(batch.batchSize * batch.seqLength);
+    flat.reserve(checkedProduct(batch.batchSize, batch.seqLength, "mask"));
     for (const auto &row : batch.mask) {
         flat.insert(flat.end(), row.begin(), row.end());
     }
@@ -113,6 +109,26 @@ void runInChunks(const IdBatch &batch, const BackendContract &contract, Fn &&fn)
     }
 }
 
+/* A static session input dimension (>= 0) must equal the run descriptor; a
+ * -1 dimension is dynamic and may vary.  Missing metadata leaves the check
+ * open (legacy no-metadata path). */
+void matchInputShape(const BackendContract &contract, size_t index,
+                     const std::vector<int64_t> &shape, const char *what) {
+    if (index >= contract.inputShapes.size()) return;
+    const auto &expected = contract.inputShapes[index];
+    if (expected.size() != shape.size()) {
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        std::string(what) + " input rank does not match the model");
+    }
+    for (size_t d = 0; d < shape.size(); ++d) {
+        if (expected[d] >= 0 && expected[d] != shape[d]) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            std::string(what) + " input dimension " + std::to_string(d) +
+                            " does not match the model");
+        }
+    }
+}
+
 /* Run one chunk; the slice already respects maxBatchSize.  Descriptors are laid
  * out in model input order: when the session metadata resolved the slots, each
  * descriptor sits at the index its mapped name holds in the model; otherwise
@@ -128,30 +144,29 @@ CoreRunResult runChunk(zval *sessionZ, const BackendContract &contract, const Id
     if (hasMask) maskBuf = packMask(batch.mask, contract.maskDtype);
     if (hasType) {
         const size_t cells = checkedProduct(batch.batchSize, batch.seqLength, "typeIds");
-        if (contract.inputIdsDtype == PHP_ORT_TENSOR_INT32) {
-            typeBuf.assign(cells * sizeof(int32_t), 0);
-        } else {
-            typeBuf.assign(cells * sizeof(int64_t), 0);
-        }
+        const size_t esize = contract.typeIdsDtype == PHP_ORT_TENSOR_INT32
+                                 ? sizeof(int32_t) : sizeof(int64_t);
+        typeBuf.assign(checkedByteCount(cells, esize, "typeIds"), 0);
     }
 
     std::vector<RunInputDesc> descs;
     if (contract.inputCount == 0) {
         descs.push_back({idsBuf.data(), idsBuf.size(), idsShape, contract.inputIdsDtype});
         if (hasMask) descs.push_back({maskBuf.data(), maskBuf.size(), idsShape, contract.maskDtype});
-        if (hasType) descs.push_back({typeBuf.data(), typeBuf.size(), idsShape, contract.inputIdsDtype});
+        if (hasType) descs.push_back({typeBuf.data(), typeBuf.size(), idsShape, contract.typeIdsDtype});
     } else {
         descs.resize(contract.inputCount);
         auto place = [&](int index, const std::vector<uint8_t> &buf,
-                         const std::vector<int64_t> &shape, int32_t dtype) {
+                         const std::vector<int64_t> &shape, int32_t dtype, const char *what) {
             if (index < 0 || static_cast<size_t>(index) >= descs.size()) {
                 throw TextError(TextErrorCode::ModelContractMismatch, "input slot not resolved");
             }
+            matchInputShape(contract, static_cast<size_t>(index), shape, what);
             descs[static_cast<size_t>(index)] = {buf.data(), buf.size(), shape, dtype};
         };
-        place(contract.inputIdsIndex, idsBuf, idsShape, contract.inputIdsDtype);
-        if (hasMask) place(contract.maskIndex, maskBuf, idsShape, contract.maskDtype);
-        if (hasType) place(contract.typeIdsIndex, typeBuf, idsShape, contract.inputIdsDtype);
+        place(contract.inputIdsIndex, idsBuf, idsShape, contract.inputIdsDtype, "ids");
+        if (hasMask) place(contract.maskIndex, maskBuf, idsShape, contract.maskDtype, "mask");
+        if (hasType) place(contract.typeIdsIndex, typeBuf, idsShape, contract.typeIdsDtype, "typeIds");
     }
 
     CoreRunResult result = runDescs(sessionZ, descs);

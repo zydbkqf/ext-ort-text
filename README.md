@@ -131,10 +131,18 @@ No ABI handle or borrowed pointer survives the call.
 
 Batches are chunked to `maxBatchSize` inside each runner; `BATCH_TOO_LARGE` does
 not escape the method. A declared `maxSequenceLength` rejects rows whose
-sequence length exceeds it as `INPUT_TOO_LONG`; when the session exposes a static
-sequence dimension, a configured cap above it is refused at load. The NLI pair
-chunk keeps both directions in one inference so a chunk boundary never splits a
-forward/backward pair.
+sequence length exceeds it as `INPUT_TOO_LONG`; when the session exposes a
+static sequence dimension, a configured cap above it is refused at load. The
+NLI pair chunk keeps both directions in one inference so a chunk boundary never
+splits a forward/backward pair.
+
+Each token input resolves its own ONNX dtype from session metadata (ids, mask,
+and typeIds may differ); the packed buffer and its descriptor carry that
+per-input dtype. At run time every descriptor shape is matched against the
+session metadata: a dynamic dimension (`-1`) may vary, while a static dimension
+must equal the model's declared value, otherwise the run is rejected as
+`MODEL_CONTRACT_MISMATCH` before the core call. `maxSequenceLength` is a length
+cap only and does not substitute for this static-shape check.
 
 ## Load contract
 
@@ -222,8 +230,10 @@ them into one boolean.
 
 ```sh
 # Zend PHPT suite: segmenter, keyword extractor, summarizer degradation, the
-# strict batch validator and the state-machine admission paths.
-make test
+# strict batch validator, the state-machine admission paths, and the session
+# contract / mixed-dtype / static-shape round-trips. The runner loads both the
+# core extension and this module through a `-n` wrapper.
+bash tests/run-tests.sh
 
 # Zend-free engine harness: pooling/activation, L2/cosine, subword aggregation,
 # BIO merge, rerank scoring, NLI softmax, match adjudication, and the rule
@@ -231,5 +241,13 @@ make test
 bash tests/run-engine-tests.sh
 ```
 
-The PHPTs use synthetic input. Real-model end-to-end tests run as a separate
-periodic CPU-path job and skip when their fixtures are absent.
+The PHPTs use synthetic, weight-free ONNX fixtures (small Cast/ReduceMean/Add
+graphs), not trained models. They exercise the load contract, name-based input
+mapping, per-input dtype, static-shape matching and batch validation against a
+real core ABI session, but they do not validate model accuracy or a real
+text/tokenizer pipeline.
+
+This repository does not yet ship a CI workflow: the scripts and fixtures
+above are local acceptance checks, and their presence must not be read as a
+passed remote CI run. Real-model end-to-end tests and a periodic CPU-path job
+are later slices; PHPTs skip when the extension or a required asset is absent.

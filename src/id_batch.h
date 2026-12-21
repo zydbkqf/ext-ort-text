@@ -37,6 +37,10 @@ struct IdBatch {
 
 /* checked arithmetic: product of non-negative sizing factors, rejects wrap. */
 size_t checkedProduct(size_t a, size_t b, const char *what);
+/* checked addition: reject a + b wrap over non-negative counts. */
+size_t checkedAdd(size_t a, size_t b, const char *what);
+/* checked byte count: elements * elementSize, rejects wrap before allocation. */
+size_t checkedByteCount(size_t elements, size_t elementSize, const char *what);
 
 /* ids: non-empty, rectangular, non-negative, within int32 range. */
 void validateIds(const std::vector<std::vector<int64_t>> &rows, IdBatch &batch);

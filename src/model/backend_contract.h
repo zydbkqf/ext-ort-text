@@ -51,6 +51,11 @@ struct BackendContract {
     int typeIdsIndex = -1;
     size_t inputCount = 0;
 
+    // Static input shapes recorded from session metadata, indexed by model
+    // input order.  A -1 dimension is dynamic and may vary at run time; a
+    // non-negative dimension is static and the run descriptor must match it.
+    std::vector<std::vector<int64_t>> inputShapes;
+
     // Output tensor names; the legal subset depends on the task.
     std::string tokenEmbeddings;
     std::string pooledEmbedding;
@@ -76,10 +81,11 @@ struct BackendContract {
     size_t maxBatchSize = 1;
     size_t maxSequenceLength = 0;  // 0 = no declared cap
 
-    // ONNX dtype for the packed id / mask buffers; resolved from the session
-    // metadata at load, defaulting to INT64 (BERT-style graphs).
+    // ONNX dtype for the packed id / mask / typeIds buffers; resolved from the
+    // session metadata at load, defaulting to INT64 (BERT-style graphs).
     int32_t inputIdsDtype = 7;  // PHP_ORT_TENSOR_INT64
     int32_t maskDtype = 7;
+    int32_t typeIdsDtype = 7;
 };
 
 /* Parse the PHP config array into a contract.  Throws TextError(CONFIG_INVALID)

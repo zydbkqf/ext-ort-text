@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "id_batch.h"
 #include "text_error.h"
 
 namespace ortt {
@@ -41,7 +42,7 @@ std::vector<float> activate(const float *logits, size_t count, Activation kind) 
 std::vector<float> poolSequences(const float *hidden, size_t batchSize,
                                  size_t sequenceLength, size_t dimension,
                                  const uint8_t *mask, Pooling kind) {
-    std::vector<float> out(batchSize * dimension, 0.0f);
+    std::vector<float> out(checkedProduct(batchSize, dimension, "pooled"), 0.0f);
     if (kind == Pooling::Cls) {
         for (size_t b = 0; b < batchSize; ++b) {
             const float *row = hidden + (b * sequenceLength) * dimension;

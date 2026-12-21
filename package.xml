@@ -80,12 +80,16 @@
    <file name="tests/005-state-machine.phpt" role="test"/>
    <file name="tests/006-contract-checks.phpt" role="test"/>
    <file name="tests/007-load-session.phpt" role="test"/>
+   <file name="tests/008-mixed-input-dtype.phpt" role="test"/>
+   <file name="tests/009-static-shape.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
    <file name="tests/native_engine_stress.cpp" role="test"/>
    <file name="tests/fixtures/gen_text_contract.py" role="test"/>
    <file name="tests/fixtures/text_contract.onnx" role="test"/>
+   <file name="tests/fixtures/text_multi_input.onnx" role="test"/>
+   <file name="tests/fixtures/text_static_seq.onnx" role="test"/>
   </dir>
  </contents>
  <dependencies>

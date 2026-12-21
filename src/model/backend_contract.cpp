@@ -276,9 +276,11 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
         if (std::strcmp(dtype, "int32") == 0) {
             c.inputIdsDtype = PHP_ORT_TENSOR_INT32;
             c.maskDtype = PHP_ORT_TENSOR_INT32;
+            c.typeIdsDtype = PHP_ORT_TENSOR_INT32;
         } else if (std::strcmp(dtype, "int64") == 0) {
             c.inputIdsDtype = PHP_ORT_TENSOR_INT64;
             c.maskDtype = PHP_ORT_TENSOR_INT64;
+            c.typeIdsDtype = PHP_ORT_TENSOR_INT64;
         } else {
             throw TextError(TextErrorCode::ConfigInvalid,
                             "inputDtype must be 'int32' or 'int64'");
@@ -328,6 +330,8 @@ void resolveContractInputs(BackendContract &contract, zval *sessionZ) {
         byName[info.name] = i;
         infos.push_back(std::move(info));
     }
+    contract.inputShapes.clear();
+    for (const auto &info : infos) contract.inputShapes.push_back(info.shape);
 
     auto find = [&](const std::string &name) -> int {
         auto it = byName.find(name);
@@ -389,6 +393,7 @@ void resolveContractInputs(BackendContract &contract, zval *sessionZ) {
             throw TextError(TextErrorCode::ModelContractMismatch,
                             "input '" + contract.typeIds + "' dtype must be int32/int64");
         }
+        contract.typeIdsDtype = typeDtype;
     }
     if (contract.maxSequenceLength != 0) {
         const auto &idsShape = infos[contract.inputIdsIndex].shape;

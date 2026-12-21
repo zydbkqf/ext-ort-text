@@ -11,6 +11,20 @@ size_t checkedProduct(size_t a, size_t b, const char *what) {
     return a * b;
 }
 
+size_t checkedAdd(size_t a, size_t b, const char *what) {
+    if (b != 0 && a > std::numeric_limits<size_t>::max() - b) {
+        throw TextError(TextErrorCode::InvalidInput, std::string(what) + ": count overflows");
+    }
+    return a + b;
+}
+
+size_t checkedByteCount(size_t elements, size_t elementSize, const char *what) {
+    if (elementSize != 0 && elements > std::numeric_limits<size_t>::max() / elementSize) {
+        throw TextError(TextErrorCode::InvalidInput, std::string(what) + ": byte size overflows");
+    }
+    return elements * elementSize;
+}
+
 void validateIds(const std::vector<std::vector<int64_t>> &rows, IdBatch &batch) {
     if (rows.empty()) {
         throw TextError(TextErrorCode::InvalidInput, "ids must contain at least one row");
