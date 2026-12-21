@@ -370,7 +370,7 @@ static void zendModelLoadFor(INTERNAL_FUNCTION_PARAMETERS, ortt::TaskKind task) 
 }
 
 #define DEFINE_MODEL_LOAD(entry, task) \
-    static void entry(INTERNAL_FUNCTION_PARAMETERS) { \
+    static void ZEND_FASTCALL entry(INTERNAL_FUNCTION_PARAMETERS) { \
         zendModelLoadFor(INTERNAL_FUNCTION_PARAM_PASSTHRU, task); \
     }
 
@@ -382,11 +382,11 @@ DEFINE_MODEL_LOAD(zendRerankerLoad, ortt::TaskKind::Reranker)
 DEFINE_MODEL_LOAD(zendGrammarLoad, ortt::TaskKind::Grammar)
 DEFINE_MODEL_LOAD(zendMatcherLoad, ortt::TaskKind::Nli)
 
-static void zendModelIsLoaded(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendModelIsLoaded(INTERNAL_FUNCTION_PARAMETERS) {
     modelIsLoaded(getThis(), return_value);
 }
 
-static void zendModelUnload(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendModelUnload(INTERNAL_FUNCTION_PARAMETERS) {
     modelUnload(getThis());
 }
 
@@ -406,7 +406,7 @@ static zend_result ruleLoad(zval *object, HashTable *config, std::string_view ta
     return SUCCESS;
 }
 
-static void zendRuleLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendRuleLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -414,12 +414,12 @@ static void zendRuleLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ruleLoad(getThis(), Z_ARRVAL_P(config), "rule");
 }
 
-static void zendRuleIsLoaded(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendRuleIsLoaded(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     RETURN_BOOL(backend != nullptr && backend->state().isLoaded());
 }
 
-static void zendRuleUnload(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendRuleUnload(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     if (backend == nullptr) return;
     try {
@@ -432,7 +432,7 @@ static void zendRuleUnload(INTERNAL_FUNCTION_PARAMETERS) {
 
 /* ---- SentenceSegmenter::segment ---------------------------------------- */
 
-static void zendSegment(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendSegment(INTERNAL_FUNCTION_PARAMETERS) {
     zval *texts;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(texts)
@@ -471,7 +471,7 @@ static void zendSegment(INTERNAL_FUNCTION_PARAMETERS) {
 
 /* ---- KeywordExtractor::extract ------------------------------------------ */
 
-static void zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -491,7 +491,7 @@ static void zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
         if (options != nullptr) {
             zval *topK = zend_hash_str_find(Z_ARRVAL_P(options), "topK", sizeof("topK") - 1);
             if (topK != nullptr && Z_TYPE_P(topK) == IS_LONG) {
-                const long v = Z_LVAL_P(topK);
+                const zend_long v = Z_LVAL_P(topK);
                 if (v < 0) throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "topK must be non-negative");
                 opt.topK = static_cast<size_t>(v);
             }
@@ -520,7 +520,7 @@ static void zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
 
 /* ---- Summarizer::summarize -------------------------------------------- */
 
-static void zendSummarize(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendSummarize(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -541,10 +541,10 @@ static void zendSummarize(INTERNAL_FUNCTION_PARAMETERS) {
             zval *maxSentences = zend_hash_str_find(Z_ARRVAL_P(options), "maxSentences", sizeof("maxSentences") - 1);
             zval *maxLength = zend_hash_str_find(Z_ARRVAL_P(options), "maxLength", sizeof("maxLength") - 1);
             if (maxSentences != nullptr && Z_TYPE_P(maxSentences) == IS_LONG) {
-                opt.maxSentences = static_cast<size_t>(std::max<long>(0, Z_LVAL_P(maxSentences)));
+                opt.maxSentences = static_cast<size_t>(std::max<zend_long>(0, Z_LVAL_P(maxSentences)));
             }
             if (maxLength != nullptr && Z_TYPE_P(maxLength) == IS_LONG) {
-                opt.maxLength = static_cast<size_t>(std::max<long>(0, Z_LVAL_P(maxLength)));
+                opt.maxLength = static_cast<size_t>(std::max<zend_long>(0, Z_LVAL_P(maxLength)));
             }
         }
 
@@ -585,11 +585,11 @@ static std::shared_ptr<CompleterState> completerState(ortt::ModelBackend *backen
     return std::static_pointer_cast<CompleterState>(engine);
 }
 
-static long completerNonNegative(zval *v, const char *what, bool requirePositive) {
+static zend_long completerNonNegative(zval *v, const char *what, bool requirePositive) {
     if (Z_TYPE_P(v) != IS_LONG) {
         throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, std::string(what) + " must be an integer");
     }
-    const long n = Z_LVAL_P(v);
+    const zend_long n = Z_LVAL_P(v);
     if (requirePositive ? n < 1 : n < 0) {
         throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
                               std::string(what) + (requirePositive ? " must be a positive integer" : " must be non-negative"));
@@ -597,7 +597,7 @@ static long completerNonNegative(zval *v, const char *what, bool requirePositive
     return n;
 }
 
-static void zendCompleterLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendCompleterLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -674,7 +674,7 @@ static void zendCompleterLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendCompleterComplete(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendCompleterComplete(INTERNAL_FUNCTION_PARAMETERS) {
     zval *prefix;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -733,7 +733,7 @@ static void zendCompleterComplete(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendCompleterUnload(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendCompleterUnload(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     if (backend == nullptr) return;
     try {
@@ -781,7 +781,7 @@ static bool readabilityWhitespaceOnly(std::string_view text) {
     return true;
 }
 
-static void zendReadabilityLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendReadabilityLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -839,7 +839,7 @@ static void zendReadabilityLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendReadabilityAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendReadabilityAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ZVAL(text)
@@ -909,7 +909,7 @@ static void zendReadabilityAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendReadabilityUnload(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendReadabilityUnload(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     if (backend == nullptr) return;
     try {
@@ -944,7 +944,7 @@ static const char *lemmaSourceName(ortt::LemmaSource source) {
     return "identity";
 }
 
-static void zendLemmatizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendLemmatizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -1001,7 +1001,7 @@ static void zendLemmatizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendLemmatizerLemmatize(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendLemmatizerLemmatize(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ZVAL(text)
@@ -1056,7 +1056,7 @@ static void zendLemmatizerLemmatize(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendLemmatizerIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendLemmatizerIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     auto state = backend == nullptr ? nullptr : lemmatizerState(backend);
     if (state == nullptr || state->dictionary == nullptr) {
@@ -1080,7 +1080,7 @@ static void zendLemmatizerIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
     add_assoc_bool_ex(return_value, "headwordList", 12, info->headwordList);
 }
 
-static void zendLemmatizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendLemmatizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     if (backend == nullptr) return;
     try {
@@ -1137,7 +1137,7 @@ static bool tokenizerOptionBool(HashTable *ht, const char *key, bool fallback) {
     throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, std::string(key) + " must be a boolean");
 }
 
-static void zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -1162,7 +1162,7 @@ static void zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
             if (Z_TYPE_P(v) != IS_LONG) {
                 throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "maxLength must be an integer");
             }
-            const long n = Z_LVAL_P(v);
+            const zend_long n = Z_LVAL_P(v);
             if (n < 0) {
                 throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "maxLength must be non-negative");
             }
@@ -1190,7 +1190,7 @@ static void zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendTokenizerEncode(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendTokenizerEncode(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -1259,7 +1259,7 @@ static void zendTokenizerEncode(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendTokenizerDecode(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendTokenizerDecode(INTERNAL_FUNCTION_PARAMETERS) {
     zval *ids;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -1288,8 +1288,8 @@ static void zendTokenizerDecode(INTERNAL_FUNCTION_PARAMETERS) {
             if (Z_TYPE_P(v) != IS_LONG) {
                 throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "ids must be integers");
             }
-            const long n = Z_LVAL_P(v);
-            if (n < static_cast<long>(INT32_MIN) || n > static_cast<long>(INT32_MAX)) {
+            const zend_long n = Z_LVAL_P(v);
+            if (n < static_cast<zend_long>(INT32_MIN) || n > static_cast<zend_long>(INT32_MAX)) {
                 throw ortt::TextError(ortt::TextErrorCode::InputTooLong, "id exceeds int32 range");
             }
             idList.push_back(static_cast<int32_t>(n));
@@ -1313,7 +1313,7 @@ static void zendTokenizerDecode(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendTokenizerVocabSize(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendTokenizerVocabSize(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     auto state = backend == nullptr ? nullptr : tokenizerState(backend);
     if (state == nullptr || state->adapter == nullptr) {
@@ -1322,7 +1322,7 @@ static void zendTokenizerVocabSize(INTERNAL_FUNCTION_PARAMETERS) {
     RETURN_LONG(static_cast<zend_long>(state->adapter->vocabSize()));
 }
 
-static void zendTokenizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendTokenizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     if (backend == nullptr) return;
     try {
@@ -1384,7 +1384,7 @@ static void shellCheckNotLoaded(ortt::ModelBackend *backend) {
 
 // ---- SpellChecker (hunspell) ----
 
-static void zendSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -1425,7 +1425,7 @@ static void zendSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendSpellCheck(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendSpellCheck(INTERNAL_FUNCTION_PARAMETERS) {
     zval *word;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ZVAL(word)
@@ -1442,7 +1442,7 @@ static void zendSpellCheck(INTERNAL_FUNCTION_PARAMETERS) {
 
 // ---- LanguageDetector (fastText) ----
 
-static void zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -1471,7 +1471,7 @@ static void zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendLidDetect(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendLidDetect(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -1536,7 +1536,7 @@ static void zendLidDetect(INTERNAL_FUNCTION_PARAMETERS) {
 
 // ---- CjkSegmenter (cppjieba) ----
 
-static void zendCjkLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendCjkLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -1586,7 +1586,7 @@ static void zendCjkLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendCjkSegment(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendCjkSegment(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -1712,7 +1712,7 @@ static void fillFeatures(zval *out, const std::vector<std::pair<std::string, std
     }
 }
 
-static void zendInflectorLoad(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendInflectorLoad(INTERNAL_FUNCTION_PARAMETERS) {
     zval *config;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ARRAY(config)
@@ -1764,7 +1764,7 @@ static void zendInflectorLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendInflectorIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendInflectorIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     auto state = backend == nullptr ? nullptr : inflectorState(backend);
     if (state == nullptr || state->engine == nullptr) {
@@ -1786,7 +1786,7 @@ static void zendInflectorIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
     add_assoc_bool_ex(return_value, "headwordList", 12, info.headwordList);
 }
 
-static void zendInflectorAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendInflectorAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ZVAL(text)
@@ -1860,7 +1860,7 @@ static void zendInflectorAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendInflectorGenerate(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendInflectorGenerate(INTERNAL_FUNCTION_PARAMETERS) {
     zval *lemmaZ;
     zval *featuresZ = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -1923,7 +1923,7 @@ static void zendInflectorGenerate(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendInflectorParadigm(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendInflectorParadigm(INTERNAL_FUNCTION_PARAMETERS) {
     zval *lemmaZ;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ZVAL(lemmaZ)
@@ -1984,7 +1984,7 @@ static void zendInflectorParadigm(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendInflectorUnload(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendInflectorUnload(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
     if (backend == nullptr) return;
     try {
@@ -2012,7 +2012,7 @@ size_t optionTopK(HashTable *options, size_t fallback) {
     if (Z_TYPE_P(v) != IS_LONG) {
         throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "topK must be an integer");
     }
-    long n = Z_LVAL_P(v);
+    zend_long n = Z_LVAL_P(v);
     if (n < 0) throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "topK must be non-negative");
     return static_cast<size_t>(n);
 }
@@ -2213,7 +2213,7 @@ void admitModelRun(zval *object, zval *batch, bool requireWordLevel,
 
 }  // namespace
 
-static void zendEncoderEncodeIds(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendEncoderEncodeIds(INTERNAL_FUNCTION_PARAMETERS) {
     zval *batch;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -2237,7 +2237,7 @@ static void zendEncoderEncodeIds(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendClassifierClassifyIds(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendClassifierClassifyIds(INTERNAL_FUNCTION_PARAMETERS) {
     zval *batch;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -2263,7 +2263,7 @@ static void zendClassifierClassifyIds(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendNerExtractIds(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendNerExtractIds(INTERNAL_FUNCTION_PARAMETERS) {
     zval *batch;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -2289,7 +2289,7 @@ static void zendNerExtractIds(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendPosTagIds(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendPosTagIds(INTERNAL_FUNCTION_PARAMETERS) {
     zval *batch;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -2314,7 +2314,7 @@ static void zendPosTagIds(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void zendRerankerRerankIds(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendRerankerRerankIds(INTERNAL_FUNCTION_PARAMETERS) {
     zval *batch;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -2342,7 +2342,7 @@ static void zendRerankerRerankIds(INTERNAL_FUNCTION_PARAMETERS) {
 
 /* Grammar: a classification head over already-encoded sentences; one label per
  * row. Sentence splitting and rule suggestions belong to the text entry (P1). */
-static void zendGrammarCheckIds(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendGrammarCheckIds(INTERNAL_FUNCTION_PARAMETERS) {
     zval *batch;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -2368,7 +2368,7 @@ static void zendGrammarCheckIds(INTERNAL_FUNCTION_PARAMETERS) {
 
 /* Semantic matcher: the batch holds 2N interleaved forward/backward NLI pairs;
  * the label is decided from the NLI result and thresholds, never a model head. */
-static void zendMatcherMatchIds(INTERNAL_FUNCTION_PARAMETERS) {
+static void ZEND_FASTCALL zendMatcherMatchIds(INTERNAL_FUNCTION_PARAMETERS) {
     zval *batch;
     zval *options = nullptr;
     ZEND_PARSE_PARAMETERS_START(1, 2)
