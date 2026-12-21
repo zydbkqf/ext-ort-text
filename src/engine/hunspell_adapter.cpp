@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 #ifdef HAVE_CONFIG_H
@@ -82,8 +84,15 @@ int32_t editDistance(const std::vector<char32_t> &left,
 }  // namespace
 
 struct HunspellAdapter::Impl {
-    explicit Impl(const std::string &affPath, const std::string &dicPath)
-        : hunspell(affPath.c_str(), dicPath.c_str()) {}
+    Impl(const std::string &affPath, const std::string &primaryDicPath,
+         const std::vector<std::string> &extraDicPaths)
+        : hunspell(affPath.c_str(), primaryDicPath.c_str()) {
+        for (const auto &extraDic : extraDicPaths) {
+            if (hunspell.add_dic(extraDic.c_str()) != 0) {
+                throw std::runtime_error("add_dic failed for " + extraDic);
+            }
+        }
+    }
 
     Hunspell hunspell;
 };
@@ -91,7 +100,8 @@ struct HunspellAdapter::Impl {
 HunspellAdapter::~HunspellAdapter() = default;
 
 std::unique_ptr<HunspellAdapter> HunspellAdapter::create(const std::string &affPath,
-                                                          const std::string &dicPath) {
+                                                          const std::string &primaryDicPath,
+                                                          const std::vector<std::string> &extraDicPaths) {
     const auto ensureReadable = [](const std::string &path, const char *what) {
         std::ifstream probe(path, std::ios::binary);
         if (!probe) {
@@ -100,11 +110,14 @@ std::unique_ptr<HunspellAdapter> HunspellAdapter::create(const std::string &affP
         }
     };
     ensureReadable(affPath, "aff");
-    ensureReadable(dicPath, "dic");
+    ensureReadable(primaryDicPath, "dic");
+    for (const auto &extraDic : extraDicPaths) {
+        ensureReadable(extraDic, "extra dic");
+    }
 
     auto adapter = std::unique_ptr<HunspellAdapter>(new HunspellAdapter());
     try {
-        adapter->impl_ = std::make_unique<Impl>(affPath, dicPath);
+        adapter->impl_ = std::make_unique<Impl>(affPath, primaryDicPath, extraDicPaths);
     } catch (const std::exception &error) {
         throw TextError(TextErrorCode::ModelLoadFailed,
                         std::string("hunspell rejected the dictionary: ") + error.what());
@@ -136,8 +149,12 @@ std::vector<SpellHit> HunspellAdapter::suggest(const std::string &word, size_t l
 
     std::vector<SpellHit> hits;
     hits.reserve(candidates.size());
+    std::unordered_set<std::string> seen;
     for (const auto &candidate : candidates) {
         if (candidate.empty() || candidate == word) {
+            continue;
+        }
+        if (!seen.insert(candidate).second) {
             continue;
         }
         bool hasWhitespace = false;
@@ -182,7 +199,8 @@ struct HunspellAdapter::Impl {};
 HunspellAdapter::~HunspellAdapter() = default;
 
 std::unique_ptr<HunspellAdapter> HunspellAdapter::create(const std::string &,
-                                                          const std::string &) {
+                                                          const std::string &,
+                                                          const std::vector<std::string> &) {
     throw TextError(TextErrorCode::FeatureUnavailable,
                     "this build has no hunspell component; rebuild with --with-hunspell");
 }

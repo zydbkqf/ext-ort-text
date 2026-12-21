@@ -154,12 +154,16 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   assets: load `tokenizer.json` only from a trusted source, and verify the tokenizer
   on real hardware before deployment. A malformed `tokenizer.json` rejects with
   `MODEL_LOAD_FAILED`; an invalid-UTF-8 input rejects with `INVALID_UNICODE_INPUT`.
-- **`SpellChecker`** wraps a Hunspell spelling checker. `load` accepts one or more
-  dictionaries, each an absolute `.aff`/`.dic` pair: either a single `{dic, aff}`
-  map at the top level, or a `dictionaries: [{dic, aff}]` list (the first pair is
-  loaded in this version). `check(word, options?)` returns candidates with
-  `word`, `distance` and `score`; `options.maxCandidates` caps the list. The
-  Hunspell backend is an optional dynamic link to the system library, enabled with
+- **`SpellChecker`** wraps a Hunspell spelling checker. `load` accepts one primary
+  `.aff`/`.dic` pair plus extra `.dic` dictionaries appended to the same aff
+  rules: either a single `{dic, aff}` map at the top level, or a
+  `dictionaries: [{dic, aff}, {dic}, ...]` list. The first entry carries both
+  `dic` and `aff`; later entries carry only `dic` (an extra `aff` is rejected,
+  as multiple aff rules are not supported here). A word is correct when it
+  matches any dictionary (OR); suggestions are merged across dictionaries,
+  de-duplicated, then capped by `options.maxCandidates`. `check(word, options?)`
+  returns candidates with `word`, `distance` and `score`. The Hunspell backend
+  is an optional dynamic link to the system library, enabled with
   `--with-hunspell[=DIR]` at configure time; Hunspell source is not vendored. A
   build without it rejects with `FEATURE_UNAVAILABLE`; `ORT_TEXT_WITH_HUNSPELL`
   exposes whether the backend was compiled in.

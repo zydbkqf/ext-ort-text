@@ -28,6 +28,21 @@ catch (\OnnxRuntime\Text\TextException $x) { echo 'spell relative: ', code($x), 
 try { (new SpellChecker())->load(['dic' => $absDic, 'aff' => $absAff]); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'spell unavailable: ', code($x), "\n"; }
 
+try { (new SpellChecker())->load(['dictionaries' => [
+    ['dic' => $absDic, 'aff' => $absAff],
+    ['dic' => $absDic, 'aff' => $absAff],
+]]); }
+catch (\OnnxRuntime\Text\TextException $x) { echo 'spell extra aff: ', code($x), "\n"; }
+
+try { (new SpellChecker())->load(['dictionaries' => [
+    ['dic' => $absDic, 'aff' => $absAff],
+    ['aff' => $absAff],
+]]); }
+catch (\OnnxRuntime\Text\TextException $x) { echo 'spell extra no dic: ', code($x), "\n"; }
+
+try { (new SpellChecker())->load(['dictionaries' => 'en_US']); }
+catch (\OnnxRuntime\Text\TextException $x) { echo 'spell dicts type: ', code($x), "\n"; }
+
 $spell = new SpellChecker();
 try { $spell->check('word'); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'spell before load: ', code($x), "\n"; }
@@ -64,6 +79,9 @@ catch (\OnnxRuntime\Text\TextException $x) { echo 'cjk before load: ', code($x),
 spell no key: CONFIG_INVALID
 spell relative: CONFIG_INVALID
 spell unavailable: FEATURE_UNAVAILABLE
+spell extra aff: CONFIG_INVALID
+spell extra no dic: CONFIG_INVALID
+spell dicts type: CONFIG_INVALID
 spell before load: NOT_LOADED
 lid no key: CONFIG_INVALID
 lid relative: CONFIG_INVALID

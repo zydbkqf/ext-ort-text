@@ -24,10 +24,12 @@ struct SpellHit {
 // rejects with FEATURE_UNAVAILABLE and the shell degrades to a placeholder.
 class HunspellAdapter {
 public:
-    // Opens the dictionary pair. Throws TextError on a bad pair or when the
-    // build has no Hunspell backend.
+    // Opens the primary `.aff`/`.dic` pair and appends every extra `.dic` to
+    // the same aff rules via `add_dic`. Extra dictionaries carry no aff.
+    // Throws TextError on a bad pair or when the build has no Hunspell backend.
     static std::unique_ptr<HunspellAdapter> create(const std::string &affPath,
-                                                   const std::string &dicPath);
+                                                   const std::string &primaryDicPath,
+                                                   const std::vector<std::string> &extraDicPaths);
 
     ~HunspellAdapter();
 

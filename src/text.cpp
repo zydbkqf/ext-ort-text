@@ -1437,10 +1437,15 @@ static std::shared_ptr<SpellState> spellState(ortt::ModelBackend *backend) {
     return std::static_pointer_cast<SpellState>(engine);
 }
 
-// Resolve the first {dic, aff} pair from the config: either a top-level pair or
-// the first entry of a `dictionaries` list. Throws CONFIG_INVALID on a malformed
-// entry; parseModelPath rejects non-absolute paths.
-static void spellFirstPair(HashTable *ht, ortt::ModelPath &dic, ortt::ModelPath &aff) {
+// Resolve the primary `.aff`/`.dic` pair and any extra `.dic` dictionaries:
+// either a top-level pair, or a `dictionaries` list whose first entry carries
+// both `dic` and `aff`; later entries carry only `dic` and are appended to the
+// primary aff rules via `add_dic`. A later entry with its own `aff` is rejected
+// (multiple aff rules are not supported in this version). Throws CONFIG_INVALID
+// on a malformed entry; parseModelPath rejects non-absolute paths.
+static void spellDictionaries(HashTable *ht, ortt::ModelPath &primaryDic,
+                               ortt::ModelPath &primaryAff,
+                               std::vector<std::string> &extraDics) {
     zval *dicts = zend_hash_str_find(ht, "dictionaries", sizeof("dictionaries") - 1);
     if (dicts != nullptr && !Z_ISUNDEF_P(dicts)) {
         if (Z_TYPE_P(dicts) != IS_ARRAY) {
@@ -1448,7 +1453,7 @@ static void spellFirstPair(HashTable *ht, ortt::ModelPath &dic, ortt::ModelPath 
         }
         HashTable *dh = Z_ARRVAL_P(dicts);
         zval *entry = nullptr;
-        bool found = false;
+        bool first = true;
         ZEND_HASH_FOREACH_VAL(dh, entry) {
             if (Z_TYPE_P(entry) != IS_ARRAY) {
                 throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "each dictionary must be an array");
@@ -1456,15 +1461,25 @@ static void spellFirstPair(HashTable *ht, ortt::ModelPath &dic, ortt::ModelPath 
             HashTable *eh = Z_ARRVAL_P(entry);
             zval *dicZ = zend_hash_str_find(eh, "dic", sizeof("dic") - 1);
             zval *affZ = zend_hash_str_find(eh, "aff", sizeof("aff") - 1);
-            if (dicZ == nullptr || affZ == nullptr || Z_ISUNDEF_P(dicZ) || Z_ISUNDEF_P(affZ)) {
-                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "each dictionary needs dic and aff");
+            if (first) {
+                if (dicZ == nullptr || affZ == nullptr || Z_ISUNDEF_P(dicZ) || Z_ISUNDEF_P(affZ)) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "first dictionary needs dic and aff");
+                }
+                primaryDic = ortt::parseModelPath(dicZ, "dic");
+                primaryAff = ortt::parseModelPath(affZ, "aff");
+                first = false;
+            } else {
+                if (dicZ == nullptr || Z_ISUNDEF_P(dicZ)) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "extra dictionary needs dic");
+                }
+                if (affZ != nullptr && !Z_ISUNDEF_P(affZ)) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                          "extra dictionaries share the primary aff; aff is not supported");
+                }
+                extraDics.push_back(ortt::parseModelPath(dicZ, "dic").path);
             }
-            dic = ortt::parseModelPath(dicZ, "dic");
-            aff = ortt::parseModelPath(affZ, "aff");
-            found = true;
-            break;
         } ZEND_HASH_FOREACH_END();
-        if (!found) {
+        if (first) {
             throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "dictionaries must hold at least one pair");
         }
         return;
@@ -1474,8 +1489,8 @@ static void spellFirstPair(HashTable *ht, ortt::ModelPath &dic, ortt::ModelPath 
     if (dicZ == nullptr || affZ == nullptr || Z_ISUNDEF_P(dicZ) || Z_ISUNDEF_P(affZ)) {
         throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "dic and aff are required");
     }
-    dic = ortt::parseModelPath(dicZ, "dic");
-    aff = ortt::parseModelPath(affZ, "aff");
+    primaryDic = ortt::parseModelPath(dicZ, "dic");
+    primaryAff = ortt::parseModelPath(affZ, "aff");
 }
 
 static size_t spellOptionMaxCandidates(HashTable *ht) {
@@ -1512,11 +1527,12 @@ static void ZEND_FASTCALL zendSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
 
         HashTable *ht = Z_ARRVAL_P(config);
         ortt::ModelPath dic, aff;
-        spellFirstPair(ht, dic, aff);
+        std::vector<std::string> extraDics;
+        spellDictionaries(ht, dic, aff, extraDics);
 
         auto state = std::make_shared<SpellState>();
         state->maxCandidates = spellOptionMaxCandidates(ht);
-        auto adapter = ortt::HunspellAdapter::create(aff.path, dic.path);
+        auto adapter = ortt::HunspellAdapter::create(aff.path, dic.path, extraDics);
         state->adapter = std::move(adapter);
         backend->setEngine(state);
         backend->state().finishLoad();

@@ -231,6 +231,8 @@
    <file name="tests/fixtures/paradigm.bin" role="test"/>
    <file name="tests/fixtures/tiny_bpe_tokenizer.json" role="test"/>
    <file name="tests/fixtures/bert_ner/tokenizer.json" role="test"/>
+   <file name="tests/fixtures/hunspell/en.aff" role="test"/>
+   <file name="tests/fixtures/hunspell/en.dic" role="test"/>
   </dir>
  </contents>
  <dependencies>
