@@ -1,0 +1,84 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }} (PHP ${{ matrix.php-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            php-version: "8.6"
+          - os: macos-15
+            php-version: "8.6"
+
+    steps:
+      - name: Checkout text extension
+        uses: actions/checkout@v4
+        with:
+          path: ext-ort-text
+
+      - name: Checkout sibling core extension
+        uses: actions/checkout@v4
+        with:
+          repository: zydbkqf/ext-onnxruntime
+          path: ext-onnxruntime
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          coverage: none
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache ONNX Runtime NuGet SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ext-onnxruntime/nuget
+          key: ort-nuget-${{ runner.os }}-${{ runner.arch }}-cpu-1.32.0
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ext-ort-text/rust/nitro_tokenizers/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('ext-ort-text/rust/nitro_tokenizers/Cargo.lock') }}
+
+      - name: Verify package.xml covers the tree
+        working-directory: ext-ort-text
+        run: bash tests/check-package-contents.sh
+
+      - name: Build the sibling core extension
+        working-directory: ext-onnxruntime
+        run: |
+          phpize --clean
+          phpize
+          ./configure
+          make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)"
+
+      - name: Build the text extension
+        working-directory: ext-ort-text
+        run: |
+          phpize --clean
+          phpize
+          ./configure
+          make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)"
+
+      - name: Zend-free engine harness
+        working-directory: ext-ort-text
+        env:
+          SANITIZE: ${{ runner.os == 'Linux' && '1' || '0' }}
+        run: bash tests/run-engine-tests.sh
+
+      - name: Run PHPT suite
+        working-directory: ext-ort-text
+        run: bash tests/run-tests.sh

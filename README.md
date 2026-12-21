@@ -359,7 +359,9 @@ mapping, per-input dtype, static-shape matching and batch validation against a
 real core ABI session, but they do not validate model accuracy or a real
 text/tokenizer pipeline.
 
-This repository does not yet ship a CI workflow: the scripts and fixtures
-above are local acceptance checks, and their presence must not be read as a
-passed remote CI run. Real-model end-to-end tests and a periodic CPU-path job
-are later slices; PHPTs skip when the extension or a required asset is absent.
+CI (`.github/workflows/ci.yml`) runs a smoke matrix on Ubuntu 24.04 and macOS 15
+with PHP 8.6: it checks out the sibling `ext-onnxruntime` core, builds both the
+core and this extension, runs the Zend-free engine harness (ASan/UBSan on
+Linux), and then the PHPT suite. Real-model end-to-end tests and a periodic
+CPU-path job are later slices; PHPTs skip when the extension or a required
+asset is absent.
