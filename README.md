@@ -292,8 +292,8 @@ parsing its own `tokenizer.json`. The config also accepts:
   needs padding but declares no pad id is rejected as `CONFIG_INVALID`; the
   mask is derived internally, it is not passed by the caller here.
 - `references`: candidate reference strings for the matcher, stored at load;
-  `setReferences(references)` replaces them after load. Empty or whitespace-only
-  entries are rejected as `CONFIG_INVALID`.
+  `setReferences(references)` replaces them after load. An empty list and any
+  empty or whitespace-only entry are rejected as `CONFIG_INVALID`.
 
 The text entry pads rows to the widest encoded sequence (or the declared cap),
 so unlike the `*Ids()` contract the caller does not pad themselves.

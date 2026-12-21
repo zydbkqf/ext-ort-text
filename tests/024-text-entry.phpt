@@ -84,6 +84,33 @@ $reranker->load([
 $emptyDocs = $reranker->rerank("query", []);
 echo "empty docs: ", count($emptyDocs), "\n";
 
+// Matcher: references are rejected at load time when empty or blank.
+$loadCases = [
+    "load empty" => [],
+    "load blank" => ["", "  "],
+    "load missing" => null,
+];
+foreach ($loadCases as $label => $refs) {
+    try {
+        $m = new \OnnxRuntime\Text\SemanticMatcher();
+        $cfg = [
+            "model" => "/tmp/x.onnx",
+            "session" => $pairSession,
+            "tokenizer" => $tokenizer,
+            "id2label" => ["entailment", "neutral", "contradiction"],
+            "inputs" => ["inputIds" => "input_ids", "attentionMask" => "attention_mask", "typeIds" => "token_type_ids"],
+            "outputs" => ["logits" => "pooler_output"],
+        ];
+        if ($refs !== null) {
+            $cfg["references"] = $refs;
+        }
+        $m->load($cfg);
+        echo $label, ": NO-THROW\n";
+    } catch (\OnnxRuntime\Text\TextException $t) {
+        echo $label, ": ", explode(':', $t->getMessage())[0], "\n";
+    }
+}
+
 // Matcher: references may be replaced after load; empty/blank are rejected.
 $matcher = new \OnnxRuntime\Text\SemanticMatcher();
 $matcher->load([
@@ -111,5 +138,8 @@ empty texts: INVALID_INPUT
 non-string: INVALID_INPUT
 bad kind: CONFIG_INVALID
 empty docs: 0
+load empty: CONFIG_INVALID
+load blank: CONFIG_INVALID
+load missing: CONFIG_INVALID
 set empty: CONFIG_INVALID
 set valid: OK
