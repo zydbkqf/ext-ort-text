@@ -1,0 +1,58 @@
+/*
+ * Semantic matcher decision layer.  Pure C++, mirrors the RN MatchDecision:
+ * bidirectional NLI probabilities are aggregated per reference, then the label
+ * is computed from the resolved thresholds (never a model head output).
+ *
+ * P0 has no tokenizer, so truncation flags are not carried here; the caller
+ * supplies already-encoded bidirectional pairs.
+ */
+
+#ifndef ORTT_ENGINE_MATCH_H
+#define ORTT_ENGINE_MATCH_H
+
+#include <string>
+#include <vector>
+
+namespace ortt {
+
+struct MatchThresholds {
+    double contradiction = 0.90;
+    double equivalent = 0.75;
+    double partial = 0.40;
+    const char *source = "builtin";  // call | catalog | builtin
+};
+
+/* Raw model output for one (reference, answer) pair, both directions. */
+struct PairJudgement {
+    double fwdEntailment = 0.0;
+    double bwdEntailment = 0.0;
+    double fwdContradiction = 0.0;
+    double bwdContradiction = 0.0;
+};
+
+struct ReferenceVerdict {
+    int index = 0;
+    double entailment = 0.0;
+    double contradiction = 0.0;
+    double score = 0.0;
+};
+
+struct MatchDecision {
+    std::string label;  // equivalent | partial | contradiction | unrelated
+    double score = 0.0;
+    int bestIndex = -1;  // -1 when nothing was judged
+    std::vector<ReferenceVerdict> perReference;
+};
+
+/* `0 <= contradiction <= 1`, `0 <= partial <= equivalent <= 1`; fills the first
+ * violation into `error` and returns false when invalid. */
+bool validateMatchThresholds(const MatchThresholds &thresholds, std::string *error);
+
+/* §8.3: entailment = min(fwd, bwd), contradiction = max(fwd, bwd); argmax
+ * keeps the lowest index on ties; the contradiction gate binds to the best
+ * reference only. An empty pair list yields unrelated / score 0 / bestIndex -1. */
+MatchDecision decideMatch(const std::vector<PairJudgement> &pairs, const MatchThresholds &thresholds);
+
+}  // namespace ortt
+
+#endif  // ORTT_ENGINE_MATCH_H

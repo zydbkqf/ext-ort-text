@@ -1,0 +1,253 @@
+/*
+ * Native engine unit/stress harness for the text pure-C++ heads.  It never
+ * touches Zend, the core ABI or ORT: it exercises the numeric pooling /
+ * activation, the subword aggregation and BIO merge, the rerank scoring and the
+ * NLI softmax directly against synthetic tensors.  Build and run through
+ * tests/run-engine-tests.sh (also wired under ASan/UBSan by the sanitizer job).
+ */
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "model/engine_numeric.h"
+#include "model/engine_decode.h"
+#include "model/engine_score.h"
+#include "model/engine_match.h"
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+void check(bool ok, const char *name) {
+    ++g_checks;
+    if (!ok) {
+        ++g_failures;
+        std::printf("FAIL %s\n", name);
+    } else {
+        std::printf("ok   %s\n", name);
+    }
+}
+
+bool approx(double a, double b, double eps = 1e-5) {
+    return std::fabs(a - b) <= eps;
+}
+
+}  // namespace
+
+int main() {
+    using namespace ortt;
+
+    /* ---- Activation ---------------------------------------------------- */
+    {
+        const float raw[] = {1.0f, -2.0f, 0.0f};
+        auto none = activate(raw, 3, Activation::None);
+        check(none[0] == 1.0f && none[1] == -2.0f && none[2] == 0.0f,
+              "activation None is the identity");
+
+        auto soft = activate(raw, 3, Activation::Softmax);
+        double sum = 0.0;
+        for (float v : soft) sum += v;
+        check(approx(sum, 1.0) && approx(soft[0], 0.705, 1e-3),
+              "softmax normalises to 1 and keeps the peak");
+
+        auto sig = activate(raw, 3, Activation::Sigmoid);
+        check(approx(sig[2], 0.5) && sig[0] > sig[2] && sig[1] < sig[2],
+              "sigmoid centres at 0.5 and orders by logit");
+    }
+
+    /* ---- Pooling -------------------------------------------------------- */
+    {
+        // 1 row, 2 tokens, 2 dims.
+        const float hidden[] = {1.0f, 3.0f, 3.0f, 3.0f};
+        const uint8_t maskAll[] = {1, 1};
+        const uint8_t maskFirst[] = {1, 0};
+
+        auto mean = poolSequences(hidden, 1, 2, 2, maskAll, Pooling::Mean);
+        check(approx(mean[0], 2.0) && approx(mean[1], 3.0), "mean pools masked tokens");
+
+        auto meanMasked = poolSequences(hidden, 1, 2, 2, maskFirst, Pooling::Mean);
+        check(approx(meanMasked[0], 1.0) && approx(meanMasked[1], 3.0),
+              "mean skips padding positions");
+
+        auto max = poolSequences(hidden, 1, 2, 2, maskAll, Pooling::Max);
+        check(approx(max[0], 3.0) && approx(max[1], 3.0), "max pools elementwise");
+
+        auto cls = poolSequences(hidden, 1, 2, 2, maskAll, Pooling::Cls);
+        check(approx(cls[0], 1.0) && approx(cls[1], 3.0), "CLS takes the first token");
+
+        const uint8_t maskNone[] = {0, 0};
+        auto meanEmpty = poolSequences(hidden, 1, 2, 2, maskNone, Pooling::Mean);
+        check(meanEmpty[0] == 0.0f && meanEmpty[1] == 0.0f,
+              "a fully masked mean row degrades to zeros");
+    }
+
+    /* ---- L2 normalisation / cosine -------------------------------------- */
+    {
+        std::vector<float> v = {3.0f, 4.0f};
+        normalizeL2(v.data(), v.size());
+        double norm = 0.0;
+        for (float x : v) norm += x * x;
+        check(approx(norm, 1.0) && approx(v[0], 0.6) && approx(v[1], 0.8),
+              "L2 normalise a finite vector");
+
+        std::vector<float> zero = {0.0f, 0.0f};
+        normalizeL2(zero.data(), zero.size());
+        check(zero[0] == 0.0f && zero[1] == 0.0f, "a zero vector stays zeros");
+
+        const float a[] = {1.0f, 0.0f};
+        const float b[] = {1.0f, 0.0f};
+        const float c[] = {-1.0f, 0.0f};
+        const float d[] = {0.0f, 1.0f};
+        const float z[] = {0.0f, 0.0f};
+        check(approx(cosineSimilarity(a, b, 2), 1.0), "cosine same direction = 1");
+        check(approx(cosineSimilarity(a, c, 2), -1.0), "cosine opposite = -1");
+        check(approx(cosineSimilarity(a, d, 2), 0.0), "cosine orthogonal = 0");
+        check(approx(cosineSimilarity(z, a, 2), 0.0), "cosine with a zero vector = 0");
+    }
+
+    /* ---- Subword aggregation -------------------------------------------- */
+    {
+        // text "ab" (two UTF-16 units); two subwords share word 0, token 2 is
+        // a special -1 position.
+        const std::string text = "ab";
+        const std::vector<int32_t> wordIds = {0, 0, -1};
+        const std::vector<Utf16Span> offsets = {{0, 1}, {1, 2}, {0, 0}};
+        const std::vector<std::string> labels = {"PER", "O"};
+        // Token 0 leans class 0; token 1 leans class 1 but less strongly.
+        const float logits[] = {2.0f, 0.0f, 0.5f, 2.0f, 0.0f, 0.0f};
+
+        auto words = aggregateRow(logits, 3, 2, wordIds, offsets, text,
+                                 Activation::None, NerAggregation::Simple, labels);
+        check(words.size() == 1, "aggregate skips the -1 special position");
+        if (words.size() == 1) {
+            check(words[0].text == "ab" && words[0].start == 0 && words[0].end == 2,
+                  "aggregated word span covers the shared subwords");
+            check(words[0].labelId == 0 && words[0].label == "PER",
+                  "simple averaging keeps the winning class");
+        }
+
+        auto first = aggregateRow(logits, 3, 2, wordIds, offsets, text,
+                                  Activation::None, NerAggregation::First, labels);
+        check(first.size() == 1 && first[0].labelId == 0,
+              "first aggregation keeps the opening subword");
+    }
+
+    /* ---- BIO / BIOES entity merge ---------------------------------------- */
+    {
+        const std::string input = "abcdefg";  // 7 UTF-16 units
+        std::vector<WordPrediction> words;
+        WordPrediction w1; w1.label = "B-PER"; w1.start = 0; w1.end = 2; w1.score = 0.9f;
+        WordPrediction w2; w2.label = "I-PER"; w2.start = 2; w2.end = 4; w2.score = 0.8f;
+        WordPrediction w3; w3.label = "O"; w3.start = 4; w3.end = 5; w3.score = 0.7f;
+        WordPrediction w4; w4.label = "S-LOC"; w4.start = 6; w4.end = 7; w4.score = 0.6f;
+        words.push_back(w1); words.push_back(w2); words.push_back(w3); words.push_back(w4);
+
+        auto entities = decodeEntities(words, input, NerScheme::Bio);
+        check(entities.size() == 2, "BIO merges one PER entity and one S-LOC entity");
+        if (entities.size() == 2) {
+            check(entities[0].label == "PER" && entities[0].text == "abcd" &&
+                      entities[0].start == 0 && entities[0].end == 4,
+                  "merged entity spans the whole run");
+            check(entities[1].label == "LOC" && entities[1].text == "g",
+                  "single-tag S-LOC emits its own entity");
+        }
+    }
+
+    /* ---- Rerank score transform ----------------------------------------- */
+    {
+        const float one[] = {0.75f};
+        const float zero[] = {0.0f};
+        check(approx(combineScore(one, 1, ScoreMode::Logit), 0.75),
+              "logit mode returns the single score as-is");
+        check(approx(combineScore(zero, 1, ScoreMode::Sigmoid), 0.5),
+              "sigmoid(0) = 0.5");
+
+        const float two[] = {1.0f, 1.0f};
+        check(approx(combineScore(two, 2, ScoreMode::Softmax1), 0.5),
+              "softmax1 splits a two-column tie");
+
+        check(!std::isfinite(combineScore(two, 2, ScoreMode::Logit)),
+              "logit rejects a two-column output");
+        check(!std::isfinite(combineScore(one, 1, ScoreMode::Softmax1)),
+              "softmax1 rejects a one-column output");
+
+        std::vector<RankedScore> ranked = {{0, 0.3}, {1, 0.9}, {2, 0.9}};
+        sortAndTruncate(ranked, SIZE_MAX);
+        check(ranked.size() == 3 && ranked[0].index == 1 && ranked[1].index == 2 &&
+                  ranked[2].index == 0,
+              "descending order breaks ties by original index");
+        sortAndTruncate(ranked, 2);
+        check(ranked.size() == 2 && ranked[1].index == 2, "topK truncates the prefix");
+
+        std::vector<RankedScore> empty = {{0, 0.3}, {1, 0.9}};
+        sortAndTruncate(empty, 0);
+        check(empty.empty(), "topK 0 truncates to an empty set");
+    }
+
+    /* ---- NLI softmax ----------------------------------------------------- */
+    {
+        const float neutral[] = {0.0f, 0.0f, 0.0f};
+        std::string err;
+        auto nli = summarizeNliRow(neutral, 3, 0, 1, 2, &err);
+        check(nli.has_value() && approx(nli->entailment, 1.0 / 3) &&
+                  approx(nli->neutral, 1.0 / 3) && approx(nli->contradiction, 1.0 / 3),
+              "NLI softmax distributes a tie evenly");
+
+        const float two[] = {1.0f, 2.0f};
+        check(!summarizeNliRow(two, 2, 0, 1, 2, &err).has_value(),
+              "NLI rejects a non-three-column row");
+        check(!summarizeNliRow(neutral, 3, 0, 0, 2, &err).has_value(),
+              "NLI rejects duplicate column indices");
+    }
+
+    /* ---- Semantic matcher decision -------------------------------------- */
+    {
+        MatchThresholds builtin;  // contradiction 0.90 / equivalent 0.75 / partial 0.40
+
+        std::string terr;
+        MatchThresholds bad;
+        bad.partial = 0.8; bad.equivalent = 0.4;
+        check(!validateMatchThresholds(bad, &terr), "partial above equivalent is rejected");
+        bad.partial = 0.3; bad.equivalent = 0.4; bad.contradiction = 1.5;
+        check(!validateMatchThresholds(bad, &terr), "out-of-range contradiction is rejected");
+
+        // pair 0: entailment min(0.8,0.7)=0.7, contradiction max(0.1,0.2)=0.2
+        // pair 1: entailment min(0.9,0.85)=0.85, contradiction 0.05 -> winner, equivalent.
+        std::vector<PairJudgement> pairs = {
+            {0.8, 0.7, 0.1, 0.2},
+            {0.9, 0.85, 0.05, 0.05},
+        };
+        auto decision = decideMatch(pairs, builtin);
+        check(decision.label == "equivalent" && decision.bestIndex == 1 &&
+                  approx(decision.score, 0.85),
+              "decide picks the highest entailment reference as equivalent");
+        check(decision.perReference.size() == 2 &&
+                  approx(decision.perReference[0].entailment, 0.7) &&
+                  approx(decision.perReference[0].contradiction, 0.2),
+              "per-reference aggregates min entailment / max contradiction");
+
+        // Conflict gate: high entailment but contradiction above the gate.
+        std::vector<PairJudgement> conflict = {{0.95, 0.9, 0.95, 0.9}};
+        auto cd = decideMatch(conflict, builtin);
+        check(cd.label == "contradiction" && cd.bestIndex == 0,
+              "contradiction gate binds before the entailment bands");
+
+        // Tie keeps the lowest index.
+        std::vector<PairJudgement> tied = {{0.6, 0.6, 0.1, 0.1}, {0.6, 0.6, 0.1, 0.1}};
+        auto td = decideMatch(tied, builtin);
+        check(td.bestIndex == 0 && td.label == "partial",
+              "entailment tie keeps the earlier reference; partial band applies");
+
+        auto empty = decideMatch({}, builtin);
+        check(empty.label == "unrelated" && empty.bestIndex == -1 && empty.score == 0.0,
+              "an empty pair list yields unrelated with no best reference");
+    }
+
+    std::printf("\nengine checks: %d, failures: %d\n", g_checks, g_failures);
+    return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

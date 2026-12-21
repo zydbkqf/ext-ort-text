@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package packagerversion="1.10.13" version="2.0"
+ xmlns="http://pear.php.net/dtd/package-2.0"
+ xmlns:tasks="http://pear.php.net/dtd/tasks-1.0"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://pear.php.net/dtd/tasks-1.0 http://pear.php.net/dtd/tasks-1.0.xsd http://pear.php.net/dtd/package-2.0 http://pear.php.net/dtd/package-2.0.xsd">
+ <name>ort_text</name>
+ <channel>pecl.php.net</channel>
+ <summary>Text rule engines and model-object skeleton for the ONNX Runtime PHP extension: segmentation, keyword extraction, extractive summarization and encoder/classifier/NER/POS/reranker/NLI runners on top of ext-onnxruntime</summary>
+ <description>Zend C++ satellite extension built on the ext-onnxruntime core ABI. P0 ships the module registration, the five-dimension internal capability registry, the single-flight load/run/unload state machine, the strict *Ids() batch validator (packed arrays, PHP integers only, checked sizing, UTF-16 offset and wordId contracts), the UTF-8/UTF-16 offset base layer, three pure rule engines, and the model backends: the core run/tensor bridge plus encoder pooling, classifier activation/ranking, NER/POS subword aggregation and BIO merge, and reranker score transform/sort. GrammarChecker and SemanticMatcher are load-lifecycle shells; their text entry points and NLI two-way adjudication land in later slices.</description>
+ <lead>
+  <name>Denis Cheung</name>
+  <user>denischeung</user>
+  <email>denischeung@users.noreply.github.com</email>
+  <active>yes</active>
+ </lead>
+ <date>2026-12-21</date>
+ <version>
+  <release>0.1.0</release>
+  <api>0.1.0</api>
+ </version>
+ <stability>
+  <release>beta</release>
+  <api>beta</api>
+ </stability>
+ <license uri="https://opensource.org/licenses/MIT">MIT</license>
+<notes>P0 scaffold on top of ext-onnxruntime >= 0.5.18 (ABI v1 C table). Rule engines: rule-based sentence segmentation, within-document frequency keyword extraction, TextRank summarization (damping 0.85, 30 iterations, initial 1/n, best-normalized to 1.0 with a zero-score exception). Model backends: encoder pooling/L2, classifier activation and top-K ranking, NER/POS subword aggregation with BIO/BIOES entity merge, and reranker score transform with tie-stable ordering; the *Ids() entry point validates the batch strictly before any tensor allocation. GrammarChecker and SemanticMatcher expose load/isLoaded/unload shells only. No third-party system library or bundled dictionary is required for P0; model weights and vocabularies are supplied by the caller at runtime. PHPTs cover segmentation, keyword ranking, summarizer degradation, batch rejection and state-machine admission; a Zend-free harness covers pooling/activation, aggregation, BIO merge, rerank and NLI scoring with synthetic input.</notes>
+ <contents>
+  <dir name="/">
+   <file name="config.m4" role="src"/>
+   <file name="config.w32" role="src"/>
+   <file name="README.md" role="doc"/>
+   <file name="composer.json" role="doc"/>
+   <file name="LICENSE" role="doc"/>
+   <file name="NOTICE" role="doc"/>
+   <file name="src/php_ort_text.h" role="src"/>
+   <file name="src/text.cpp" role="src"/>
+   <file name="src/text_error.h" role="src"/>
+   <file name="src/text_error.cpp" role="src"/>
+   <file name="src/state_machine.h" role="src"/>
+   <file name="src/capability.h" role="src"/>
+   <file name="src/core_bridge.h" role="src"/>
+   <file name="src/core_bridge.cpp" role="src"/>
+   <file name="src/dl_sym.h" role="src"/>
+   <file name="src/id_batch.h" role="src"/>
+   <file name="src/id_batch.cpp" role="src"/>
+   <file name="src/zval_parse.h" role="src"/>
+   <file name="src/zval_parse.cpp" role="src"/>
+   <file name="src/model/model_base.h" role="src"/>
+   <file name="src/model/backend_contract.h" role="src"/>
+   <file name="src/model/backend_contract.cpp" role="src"/>
+   <file name="src/model/engine_numeric.h" role="src"/>
+   <file name="src/model/engine_numeric.cpp" role="src"/>
+   <file name="src/model/engine_decode.h" role="src"/>
+   <file name="src/model/engine_decode.cpp" role="src"/>
+   <file name="src/model/engine_score.h" role="src"/>
+   <file name="src/model/engine_score.cpp" role="src"/>
+   <file name="src/model/engine_match.h" role="src"/>
+   <file name="src/model/engine_match.cpp" role="src"/>
+   <file name="src/model/model_runner.h" role="src"/>
+   <file name="src/model/model_runner.cpp" role="src"/>
+   <file name="src/base/utf8_offset.h" role="src"/>
+   <file name="src/base/utf8_offset.cpp" role="src"/>
+   <file name="src/base/word_splitter.h" role="src"/>
+   <file name="src/base/word_splitter.cpp" role="src"/>
+   <file name="src/base/sentence_break.h" role="src"/>
+   <file name="src/base/sentence_break.cpp" role="src"/>
+   <file name="src/rule/graph_rank.h" role="src"/>
+   <file name="src/rule/graph_rank.cpp" role="src"/>
+   <file name="src/rule/text_rank_engine.h" role="src"/>
+   <file name="src/rule/text_rank_engine.cpp" role="src"/>
+   <file name="src/rule/sentence_segmenter.h" role="src"/>
+   <file name="src/rule/sentence_segmenter.cpp" role="src"/>
+   <file name="src/rule/keyword_extractor.h" role="src"/>
+   <file name="src/rule/keyword_extractor.cpp" role="src"/>
+   <file name="tests/001-rule-segment.phpt" role="test"/>
+   <file name="tests/002-keyword-extractor.phpt" role="test"/>
+   <file name="tests/003-summarizer.phpt" role="test"/>
+   <file name="tests/004-batch-validation.phpt" role="test"/>
+   <file name="tests/005-state-machine.phpt" role="test"/>
+   <file name="tests/006-contract-checks.phpt" role="test"/>
+   <file name="tests/check-package-contents.sh" role="test"/>
+   <file name="tests/run-engine-tests.sh" role="test"/>
+   <file name="tests/native_engine_stress.cpp" role="test"/>
+  </dir>
+ </contents>
+ <dependencies>
+  <required>
+   <php>
+    <min>8.0.0</min>
+    <max>8.6.99</max>
+   </php>
+   <pearinstaller>
+    <min>1.10.0</min>
+   </pearinstaller>
+   <extension>
+    <name>onnxruntime</name>
+    <min>0.5.18</min>
+   </extension>
+  </required>
+ </dependencies>
+ <providesextension>ort_text</providesextension>
+ <extsrcrelease/>
+</package>

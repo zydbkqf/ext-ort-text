@@ -1,0 +1,50 @@
+{
+    "name": "zydbkqf/ext-ort-text",
+    "type": "php-ext",
+    "description": "Text preprocessing and model-head adapters for the ONNX Runtime PHP extension: sentence segmentation, keyword extraction, extractive summarization, and encoder/classifier/NER/POS/reranker/NLI model runners on top of ext-onnxruntime.",
+    "keywords": [
+        "onnx",
+        "onnxruntime",
+        "text",
+        "nlp",
+        "ner",
+        "pos",
+        "summarization",
+        "keyword",
+        "reranker",
+        "nli"
+    ],
+    "license": "MIT",
+    "homepage": "https://github.com/zydbkqf/ext-ort-text",
+    "authors": [
+        {
+            "name": "Denis Cheung",
+            "email": "zydbkqf@gmail.com"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/zydbkqf/ext-ort-text/issues",
+        "source": "https://github.com/zydbkqf/ext-ort-text"
+    },
+    "require": {
+        "php": ">=8.0 <8.7",
+        "zydbkqf/ext-onnxruntime": ">=0.5.18"
+    },
+    "replace": {
+        "ext-ort_text": "*"
+    },
+    "php-ext": {
+        "extension-name": "ort_text",
+        "support-zts": true,
+        "support-nts": true,
+        "os-families": [
+            "linux",
+            "darwin",
+            "windows"
+        ],
+        "download-url-method": [
+            "pre-packaged-binary",
+            "composer-default"
+        ]
+    }
+}

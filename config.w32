@@ -1,0 +1,48 @@
+// vim:ft=javascript
+//
+// Windows build configuration for the ort_text PHP extension.
+//
+// Mirrors config.m4 for the php-sdk build system (buildconf / configure /
+// nmake).  The extension never links against the onnxruntime core or ORT; it
+// resolves the core ABI entry at runtime.  P0 has no third-party system
+// dependencies; optional components (jieba / hunspell / fastText / utf8proc)
+// are feature-flagged and wired in later slices.
+
+var build_dir = get_define("BUILD_DIR");
+if (build_dir) {
+	var abs_build_dir = FSO.GetAbsolutePathName(build_dir);
+	var build_parent = FSO.GetParentFolderName(abs_build_dir);
+	if (!FSO.FolderExists(build_parent)) {
+		FSO.CreateFolder(build_parent);
+	}
+	if (!FSO.FolderExists(abs_build_dir)) {
+		FSO.CreateFolder(abs_build_dir);
+	}
+	if (!FSO.FolderExists(abs_build_dir + "\\src")) {
+		FSO.CreateFolder(abs_build_dir + "\\src");
+	}
+}
+
+// The core ABI header is resolved at runtime, not linked.  Locate it in the
+// sibling/nested core checkout or the PHP include dir; a missing header aborts
+// the Windows build.  The loaded-core probe is runtime-only here (lazy ABI).
+var orttCoreSuspects =
+	configure_module_dirname + "\\..\\ext-onnxruntime\\include" + ";" +
+	configure_module_dirname + "\\ext-onnxruntime\\include" + ";" +
+	PHP_PHP_BUILD + "\\include;" + php_usual_include_suspects;
+if (!CHECK_HEADER_ADD_INCLUDE("php_ort_core_api.h", "CFLAGS_ORT_TEXT", orttCoreSuspects)) {
+	ERROR("core ABI header php_ort_core_api.h not found; place the sibling ext-onnxruntime checkout beside this extension, or install the onnxruntime core extension first");
+}
+
+ADD_FLAG("CFLAGS_BD_", "/Fo$(BUILD_DIR)\\src\\");
+
+EXTENSION("ort_text",
+	"src/text.cpp src/text_error.cpp src/core_bridge.cpp src/id_batch.cpp src/zval_parse.cpp " +
+	"src/base/utf8_offset.cpp src/base/word_splitter.cpp src/base/sentence_break.cpp " +
+	"src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp " +
+	"src/model/backend_contract.cpp src/model/engine_numeric.cpp src/model/engine_decode.cpp " +
+	"src/model/engine_score.cpp src/model/engine_match.cpp src/model/model_runner.cpp",
+	"yes",
+	"/std:c++17 /EHsc /DNOMINMAX /DZEND_ENABLE_STATIC_TSRMLS_CACHE=1");
+
+AC_DEFINE("HAVE_ORT_TEXT", 1, "Define to 1 if the ort_text extension is available.");

@@ -1,0 +1,226 @@
+#include "model/engine_decode.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <utility>
+
+#include "engine_numeric.h"
+#include "text_error.h"
+
+namespace ortt {
+
+namespace {
+
+struct WordRun {
+    int32_t wordId = -1;
+    size_t first = 0;
+    size_t last = 0;
+    size_t count = 0;
+};
+
+bool isWordPosition(int32_t wordId, const Utf16Span &span) {
+    return wordId >= 0 && span.start >= 0 && span.end > span.start;
+}
+
+}  // namespace
+
+std::vector<WordPrediction> aggregateRow(
+    const float *logits, size_t sequence, size_t classes,
+    const std::vector<int32_t> &wordIds,
+    const std::vector<Utf16Span> &offsets, const std::string &text,
+    Activation activation, NerAggregation aggregation,
+    const std::vector<std::string> &id2label) {
+    if (classes == 0) {
+        throw TextError(TextErrorCode::InferenceFailed, "token logits have an empty class axis");
+    }
+    std::vector<WordPrediction> words;
+    Utf16ByteIndex units(text);
+
+    WordRun run;
+    std::vector<float> aggregate(classes, 0.0f);
+
+    auto flushRun = [&]() {
+        if (run.count == 0) return;
+        if (aggregation == NerAggregation::Simple && run.count > 1) {
+            for (size_t c = 0; c < classes; ++c) aggregate[c] /= static_cast<float>(run.count);
+        }
+        const std::vector<float> scores = activate(aggregate.data(), classes, activation);
+        size_t best = 0;
+        for (size_t c = 1; c < classes; ++c) {
+            if (scores[c] > scores[best]) best = c;
+        }
+        WordPrediction word;
+        word.labelId = static_cast<int32_t>(best);
+        word.score = scores[best];
+        if (best < id2label.size()) word.label = id2label[best];
+        word.start = offsets[run.first].start;
+        word.end = offsets[run.last].end;
+        word.text = std::string(units.slice(word.start, word.end));
+        words.push_back(std::move(word));
+        run = WordRun();
+    };
+
+    for (size_t position = 0; position < sequence; ++position) {
+        const int32_t wordId = wordIds[position];
+        const Utf16Span &span = offsets[position];
+        if (!isWordPosition(wordId, span)) {
+            flushRun();
+            continue;
+        }
+        const float *tokenLogits = logits + position * classes;
+        if (run.count == 0 || run.wordId != wordId) {
+            flushRun();
+            run.wordId = wordId;
+            run.first = position;
+            run.last = position;
+            std::copy(tokenLogits, tokenLogits + classes, aggregate.begin());
+        } else if (aggregation == NerAggregation::Max) {
+            for (size_t c = 0; c < classes; ++c) aggregate[c] = std::max(aggregate[c], tokenLogits[c]);
+        } else if (aggregation == NerAggregation::Simple) {
+            for (size_t c = 0; c < classes; ++c) aggregate[c] += tokenLogits[c];
+        }
+        // First keeps the opening subword's logits untouched; fall through.
+        run.last = position;
+        ++run.count;
+    }
+    flushRun();
+    return words;
+}
+
+namespace {
+
+enum class TagKind { Outside, Begin, Inside, End, Single };
+
+struct ParsedTag {
+    TagKind kind = TagKind::Outside;
+    std::string type;
+};
+
+ParsedTag parseTag(const std::string &label) {
+    ParsedTag parsed;
+    if (label.empty() || label == "O" || label == "o") return parsed;
+    const size_t dash = label.find('-');
+    if (dash == std::string::npos) {
+        parsed.kind = TagKind::Begin;
+        parsed.type = label;
+        return parsed;
+    }
+    const std::string prefix = label.substr(0, dash);
+    parsed.type = label.substr(dash + 1);
+    if (prefix == "B") parsed.kind = TagKind::Begin;
+    else if (prefix == "I") parsed.kind = TagKind::Inside;
+    else if (prefix == "E") parsed.kind = TagKind::End;
+    else if (prefix == "S") parsed.kind = TagKind::Single;
+    else {
+        parsed.kind = TagKind::Begin;
+        parsed.type = label;
+    }
+    if (parsed.type.empty()) parsed.kind = TagKind::Outside;
+    return parsed;
+}
+
+class EntityBuilder {
+public:
+    EntityBuilder(std::vector<DecodedEntity> &out, const std::string &input)
+        : out_(out), input_(input), index_(input) {}
+
+    void begin(const WordPrediction &word, const std::string &type) {
+        flush();
+        open_ = true;
+        type_ = type;
+        push(word);
+    }
+
+    void extend(const WordPrediction &word) { push(word); }
+
+    void single(const WordPrediction &word, const std::string &type) {
+        flush();
+        open_ = true;
+        type_ = type;
+        push(word);
+        flush();
+    }
+
+    void flush() {
+        if (!open_) return;
+        DecodedEntity entity;
+        entity.label = type_;
+        entity.text = std::string(index_.slice(firstStart_, lastEnd_));
+        entity.start = firstStart_;
+        entity.end = lastEnd_;
+        entity.score = scoreSum_ / static_cast<float>(words_);
+        out_.push_back(std::move(entity));
+        open_ = false;
+        words_ = 0;
+        scoreSum_ = 0.0f;
+    }
+
+private:
+    void push(const WordPrediction &word) {
+        if (words_ == 0) firstStart_ = word.start;
+        lastEnd_ = word.end;
+        ++words_;
+        scoreSum_ += word.score;
+    }
+
+    std::vector<DecodedEntity> &out_;
+    const std::string &input_;
+    Utf16ByteIndex index_;
+    bool open_ = false;
+    std::string type_;
+    int32_t firstStart_ = 0;
+    int32_t lastEnd_ = 0;
+    size_t words_ = 0;
+    float scoreSum_ = 0.0f;
+};
+
+}  // namespace
+
+std::vector<DecodedEntity> decodeEntities(
+    const std::vector<WordPrediction> &words, const std::string &input,
+    NerScheme scheme) {
+    (void)scheme;  // bio tolerates BIOES tags as well; the parser handles both.
+    std::vector<DecodedEntity> out;
+    EntityBuilder builder{out, input};
+    std::string openType;
+
+    for (const WordPrediction &word : words) {
+        const ParsedTag tag = parseTag(word.label);
+        switch (tag.kind) {
+            case TagKind::Outside:
+                builder.flush();
+                openType.clear();
+                break;
+            case TagKind::Begin:
+                builder.begin(word, tag.type);
+                openType = tag.type;
+                break;
+            case TagKind::Inside:
+                if (!openType.empty() && openType == tag.type) {
+                    builder.extend(word);
+                } else {
+                    builder.begin(word, tag.type);
+                    openType = tag.type;
+                }
+                break;
+            case TagKind::End:
+                if (!openType.empty() && openType == tag.type) {
+                    builder.extend(word);
+                    builder.flush();
+                } else {
+                    builder.single(word, tag.type);
+                }
+                openType.clear();
+                break;
+            case TagKind::Single:
+                builder.single(word, tag.type);
+                openType.clear();
+                break;
+        }
+    }
+    builder.flush();
+    return out;
+}
+
+}  // namespace ortt

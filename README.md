@@ -1,0 +1,183 @@
+# PHP ONNX Runtime Text Extension (`ort_text`)
+
+A Zend C++ satellite extension that sits on top of the
+[`ext-onnxruntime`](https://github.com/zydbkqf/ext-onnxruntime) core extension. It
+provides text-side rule engines (sentence segmentation, keyword extraction,
+extractive summarization) and model backends for encoder, classifier, NER, POS
+and reranker tasks driven through caller-supplied token ids (`*Ids()`). It does
+not link against ORT or the core extension directly: the versioned core C ABI is
+resolved at runtime, so a missing or incompatible core degrades to a clear
+error instead of failing at load time.
+
+> **P0 status.** This slice ships the scaffold, the five-dimension capability
+> registry, the single-flight state machine, the strict `*Ids()` batch validator,
+> the UTF-8/UTF-16 offset base layer, the three pure rule engines, and the model
+> backends: the core `run`/tensor bridge plus the encoder pooling, classifier
+> activation/ranking, NER/POS subword aggregation and BIO merge, reranker score
+> transform/sort, the grammar classification head and the two-way NLI match
+> adjudication. Batches are split into `maxBatchSize` chunks internally, and the
+> load-time contract rejects task/field combinations that do not belong together.
+> The text entry points (sentence splitting, rule suggestions, text-to-pair
+> encoding) belong to later slices; real-model fixtures are not packaged, and the
+> PHPTs skip when the extension or a required asset is absent.
+
+## Requirements
+
+- PHP **8.0 – 8.6**; PHP 8.7 and newer are not claimed until their Zend ABI is
+  verified. The extension builds against both ZTS and NTS headers; its adapter
+  caches are per-thread (`thread_local`).
+- `phpize` / `php-config` from the same PHP installation that will load the
+  module.
+- A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux; MSVC on
+  Windows).
+- The `ext-onnxruntime` core extension **≥ 0.5.18** (ABI v1 C table) loaded in
+  the same PHP process. The text module consumes its public ABI header at build
+  time but does not link its binary. Older core releases without the C table are
+  rejected by the runtime ABI check.
+- **No third-party system library is required for P0.** Optional components
+  (segmentation dictionaries, spelling dictionaries, language-ID models, jieba
+  tables, utf8proc categories) are feature-flagged additions wired in later
+  slices; they must not block the P0 core build on any platform.
+
+## Build
+
+```sh
+phpize
+./configure
+make -j"$(nproc)"
+# The module lands in modules/ort_text.so (or ort_text.dll on Windows).
+```
+
+## Namespace and classes
+
+All public classes live in `OnnxRuntime\Text`; the exception is
+`OnnxRuntime\Text\TextException extends \RuntimeException`.
+
+| Class | Kind | P0 entry points |
+| --- | --- | --- |
+| `Encoder` | model | `load`, `isLoaded`, `unload`, `encodeIds` |
+| `Classifier` | model | `load`, `isLoaded`, `unload`, `classifyIds` |
+| `Ner` | model | `load`, `isLoaded`, `unload`, `extractEntitiesIds` |
+| `Pos` | model | `load`, `isLoaded`, `unload`, `tagIds` |
+| `Reranker` | model | `load`, `isLoaded`, `unload`, `rerankIds` |
+| `GrammarChecker` | model | `load`, `isLoaded`, `unload`, `checkIds` |
+| `SemanticMatcher` | model | `load`, `isLoaded`, `unload`, `matchIds` |
+| `SentenceSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
+| `KeywordExtractor` | rule | `load`, `isLoaded`, `unload`, `extract` |
+| `Summarizer` | rule | `load`, `isLoaded`, `unload`, `summarize` |
+
+## Rule engines
+
+- **`SentenceSegmenter`** splits on sentence-ending punctuation (ASCII and
+  full-width). Spans are UTF-16 code-unit half-open ranges against the original
+  text; inter-sentence whitespace is excluded from every span.
+- **`KeywordExtractor`** ranks rule-split words within one document by
+  normalised within-call frequency. Cross-document TF-IDF and stopword bundles
+  are P1 additions.
+- **`Summarizer`** runs TextRank over sentence-to-sentence term overlap. The
+  algorithm is frozen to the reference implementation: uniform teleport,
+  damping `0.85`, `30` fixed iterations (no convergence threshold), initial
+  rank `1/n`. The best sentence is normalized to `1.0`; when every node scores
+  zero, `best` is set to `1.0` and all scores stay zero (no divide-by-zero).
+  Results are returned in document order; ties break by document position.
+  Empty or unsegmentable input returns an empty sentence list.
+
+### Rule language boundary
+
+P0 has no jieba or tokenizer. The splitter treats ASCII letters/digits as one
+word and CJK ideographs as single-character tokens. Latin/English word-level
+extraction is covered; Chinese word-level extraction is not a complete jieba
+segmentation, and other languages are not claimed as fully supported.
+
+## Model backends
+
+Each `*Ids()` handler admits a single-flight run, packs the validated batch into
+core raw-buffer descriptors (int32/int64 ids and mask, resolved from session
+metadata), runs one synchronous inference through the core ABI, copies the
+output tensors out, and releases the whole output set through `outputs_release`.
+No ABI handle or borrowed pointer survives the call.
+
+- **Encoder** pools token states (`cls` / `mean` / `max`) or reads a supplied
+  pooled vector, then L2-normalises per row when the contract asks for it.
+- **Classifier** applies the contract activation (`none` / `softmax` /
+  `sigmoid`) over the `[batch, classes]` logits, ranks per row, and keeps the
+  top-`K` (or every class with `all`).
+- **NER / POS** aggregate subword logits per real word (`simple` mean, `first`
+  opening subword, `max`), then NER merges the word labels into BIO/BIOES
+  entities; POS returns one tag per real word.
+- **Reranker** turns one per-row logit into a score (`logit` / `sigmoid` /
+  `softmax1`), sorts descending with ties broken by original index, and keeps the
+  top-`K`; an absent `topK` keeps every document, an explicit `0` returns an
+  empty set.
+- **GrammarChecker** reuses the classification head over already-encoded
+  sentences: one top label per row. Sentence splitting and rule suggestions are
+  the text entry point (later slice).
+- **SemanticMatcher** runs NLI over an interleaved batch of `2N` rows (row `2i`
+  forward, row `2i+1` backward for reference `i`). Per reference, entailment is
+  `min(fwd, bwd)` and contradiction is `max(fwd, bwd)`; the label
+  (`equivalent` / `partial` / `contradiction` / `unrelated`) is decided from the
+  NLI result and the resolved thresholds, never read from a model head. Thresholds
+  are supplied in the call (`thresholds: {contradiction, equivalent, partial}`)
+  or fall back to the built-in triple; a supplied triple must be complete and
+  satisfy `partial <= equivalent`.
+
+Batches are chunked to `maxBatchSize` inside each runner; `BATCH_TOO_LARGE` does
+not escape the method. The NLI pair chunk keeps both directions in one inference
+so a chunk boundary never splits a forward/backward pair.
+
+## `*Ids()` batch contract
+
+- `ids` is required: int32 `[batch, sequence]`, all rows equal length. The
+  caller pads; the module does not pad or infer a mask from a pad token id.
+- `attentionMask` is optional and defaults to all ones; it accepts only `0`/`1`.
+  A caller that pads must pass the mask explicitly.
+- `wordIds`, `offsets`, `texts` are required for NER/POS. Missing or
+  mismatched fields are rejected as `INVALID_INPUT`; a subword is never
+  silently treated as a word.
+- Offsets are UTF-16 code-unit `[start, end)` ranges against the row's original
+  text: one pair per token, `0 <= start <= end <=` the UTF-16 length of the
+  text. A `wordIds = -1` position carries an empty span. Byte-level BPE prefixes
+  and nested/overlapping spans are not rejected on their own; only invalid or
+  out-of-range ranges are.
+- `wordIds` reset per row; real words number from `0`, subwords of one word
+  share its id, non-negative ids are consecutive without gaps, and an id never
+  reappears after a larger one.
+- PHP input is strict: only packed arrays and PHP integers are accepted.
+  Floats, numeric strings, booleans and null are rejected; out-of-range ids are
+  rejected rather than truncated. The whole structure is validated before any
+  tensor storage is allocated, and sizing products use checked arithmetic.
+
+## State machine and concurrency
+
+Each object is single-flight: one `load`/`run`/`unload` at a time. A competing
+operation gets a state error (`LOAD_IN_PROGRESS`, `RUN_IN_PROGRESS`,
+`UNLOAD_IN_FLIGHT`, `ALREADY_LOADED`, `NOT_LOADED`); operations are not queued
+implicitly. A run failure keeps the object `Loaded`; an unload failure restores
+the prior state. The destructor does not wait for an in-flight operation.
+Thread-safety of a shared core Session depends on the core's own guarantees;
+the text layer does not assume them.
+
+## Assets
+
+All model weights, tokenizer vocabularies and rule dictionaries are supplied by
+the caller at runtime; the source package bundles no data files. A missing
+asset resolves to the corresponding unavailable/asset error through the
+internal capability registry, which keeps compile-time, runtime-asset,
+session, core-capability and contract dimensions separate instead of collapsing
+them into one boolean.
+
+## Tests
+
+```sh
+# Zend PHPT suite: segmenter, keyword extractor, summarizer degradation, the
+# strict batch validator and the state-machine admission paths.
+make test
+
+# Zend-free engine harness: pooling/activation, L2/cosine, subword aggregation,
+# BIO merge, rerank scoring, NLI softmax and match adjudication against
+# synthetic tensors.
+bash tests/run-engine-tests.sh
+```
+
+The PHPTs use synthetic input. Real-model end-to-end tests run as a separate
+periodic CPU-path job and skip when their fixtures are absent.

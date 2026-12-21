@@ -1,0 +1,313 @@
+#include "model/backend_contract.h"
+
+#include <cstring>
+#include <unordered_map>
+
+#include "core_bridge.h"
+#include "text_error.h"
+#include "zend_hash.h"
+
+namespace ortt {
+
+namespace {
+
+const char *asString(zval *ht, const char *key) {
+    zval *v = zend_hash_str_find(Z_ARRVAL_P(ht), key, std::strlen(key));
+    if (v == nullptr || Z_TYPE_P(v) != IS_STRING) return nullptr;
+    return Z_STRVAL_P(v);
+}
+
+bool hasKey(zval *ht, const char *key) {
+    zval *v = zend_hash_str_find(Z_ARRVAL_P(ht), key, std::strlen(key));
+    return v != nullptr && !Z_ISUNDEF_P(v);
+}
+
+bool asBool(zval *ht, const char *key, bool fallback) {
+    zval *v = zend_hash_str_find(Z_ARRVAL_P(ht), key, std::strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v)) return fallback;
+    if (Z_TYPE_P(v) == IS_TRUE) return true;
+    if (Z_TYPE_P(v) == IS_FALSE) return false;
+    throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " must be a boolean");
+}
+
+size_t asSize(zval *ht, const char *key, size_t fallback) {
+    zval *v = zend_hash_str_find(Z_ARRVAL_P(ht), key, std::strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v)) return fallback;
+    if (Z_TYPE_P(v) != IS_LONG) {
+        throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " must be an integer");
+    }
+    long n = Z_LVAL_P(v);
+    if (n < 0) throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " must be non-negative");
+    return static_cast<size_t>(n);
+}
+
+std::string enumString(zval *ht, const char *section, const char *key) {
+    zval *sec = zend_hash_str_find(Z_ARRVAL_P(ht), section, std::strlen(section));
+    if (sec == nullptr || Z_TYPE_P(sec) != IS_ARRAY) return {};
+    const char *v = asString(sec, key);
+    return v != nullptr ? v : "";
+}
+
+template <class E>
+E parseEnum(const std::string &raw, const std::unordered_map<std::string, E> &map,
+            const char *field, E fallback) {
+    if (raw.empty()) return fallback;
+    auto it = map.find(raw);
+    if (it == map.end()) {
+        throw TextError(TextErrorCode::ConfigInvalid,
+                        std::string(field) + " has unsupported value '" + raw + "'");
+    }
+    return it->second;
+}
+
+std::vector<std::string> asLabelList(zval *ht, const char *key) {
+    std::vector<std::string> labels;
+    zval *v = zend_hash_str_find(Z_ARRVAL_P(ht), key, std::strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v)) return labels;
+    if (Z_TYPE_P(v) != IS_ARRAY) {
+        throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " must be an array");
+    }
+    zval *entry;
+    ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(v), entry) {
+        if (Z_TYPE_P(entry) != IS_STRING) {
+            throw TextError(TextErrorCode::ConfigInvalid, "id2label entries must be strings");
+        }
+        labels.emplace_back(Z_STRVAL_P(entry), Z_STRLEN_P(entry));
+    }
+    ZEND_HASH_FOREACH_END();
+    return labels;
+}
+
+int labelIndex(const std::vector<std::string> &labels, const char *wanted) {
+    for (size_t i = 0; i < labels.size(); ++i) {
+        if (labels[i] == wanted) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+const char *taskName(TaskKind task) {
+    switch (task) {
+        case TaskKind::Embedding: return "embedding";
+        case TaskKind::Classifier: return "classification";
+        case TaskKind::Ner: return "ner";
+        case TaskKind::Pos: return "pos";
+        case TaskKind::Reranker: return "rerank";
+        case TaskKind::Nli: return "nli";
+        case TaskKind::Grammar: return "grammar";
+    }
+    return "model";
+}
+
+void rejectEmbeddingOutputs(const BackendContract &c, const char *task) {
+    if (!c.tokenEmbeddings.empty() || !c.pooledEmbedding.empty()) {
+        throw TextError(TextErrorCode::ConfigInvalid,
+                        std::string("tokenEmbeddings / pooledEmbedding belong to task 'embedding' only") +
+                            std::string(" (task '") + task + "')");
+    }
+}
+
+/* §3.4 / §8.6: every task-input/output combination that the contract forbids
+ * is rejected here, not guessed at run time. */
+void validateTaskContract(BackendContract &c) {
+    if (c.maxBatchSize < 1) {
+        throw TextError(TextErrorCode::ConfigInvalid, "maxBatchSize must be at least 1");
+    }
+    if (c.inputIds.empty()) {
+        throw TextError(TextErrorCode::ConfigInvalid, "inputs.inputIds is required");
+    }
+    const char *task = taskName(c.task);
+
+    switch (c.task) {
+        case TaskKind::Reranker: {
+            if (!c.hasScoreMode) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'rerank' needs scoreMode ('logit' / 'sigmoid' / 'softmax1')");
+            }
+            if (c.typeIdsMode == TypeIdsMode::Zeros) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "typeIds 'zeros' is not allowed for pair tasks; use 'auto' or 'none'");
+            }
+            if (c.pooling != Pooling::None) {
+                throw TextError(TextErrorCode::ConfigInvalid, "pooling does not apply to task 'rerank'");
+            }
+            rejectEmbeddingOutputs(c, task);
+            break;
+        }
+        case TaskKind::Nli: {
+            if (c.typeIdsMode == TypeIdsMode::Zeros) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "typeIds 'zeros' is not allowed for pair tasks; use 'auto' or 'none'");
+            }
+            if (c.pooling != Pooling::None) {
+                throw TextError(TextErrorCode::ConfigInvalid, "pooling does not apply to task 'nli'");
+            }
+            rejectEmbeddingOutputs(c, task);
+            c.nliEntailment = labelIndex(c.id2label, "entailment");
+            c.nliNeutral = labelIndex(c.id2label, "neutral");
+            c.nliContradiction = labelIndex(c.id2label, "contradiction");
+            if (c.nliEntailment < 0 || c.nliNeutral < 0 || c.nliContradiction < 0) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'nli' needs id2label entries 'entailment', 'neutral' and 'contradiction'");
+            }
+            break;
+        }
+        case TaskKind::Embedding: {
+            const bool hasTokens = !c.tokenEmbeddings.empty();
+            const bool hasPooled = !c.pooledEmbedding.empty();
+            if (!hasTokens && !hasPooled) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'embedding' needs tokenEmbeddings or pooledEmbedding");
+            }
+            if (!hasTokens && c.pooling != Pooling::None) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "pooling '" +
+                                    std::string(c.pooling == Pooling::Cls ? "cls"
+                                                : c.pooling == Pooling::Mean ? "mean" : "max") +
+                                    "' needs tokenEmbeddings; a pooled-only model must declare pooling 'none'");
+            }
+            if (hasTokens && c.pooling == Pooling::None && !hasPooled) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "pooling must be explicit for a token-embedding model");
+            }
+            break;
+        }
+        case TaskKind::Classifier:
+        case TaskKind::Ner:
+        case TaskKind::Pos: {
+            if (c.hasScoreMode) {
+                throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
+            }
+            rejectEmbeddingOutputs(c, task);
+            break;
+        }
+        case TaskKind::Grammar: {
+            if (c.hasScoreMode) {
+                throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
+            }
+            rejectEmbeddingOutputs(c, task);
+            if (c.logits.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid, "grammar needs outputs.logits");
+            }
+            if (c.id2label.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid, "grammar needs id2label");
+            }
+            break;
+        }
+    }
+}
+
+}  // namespace
+
+BackendContract parseBackendContract(zval *config, TaskKind task) {
+    BackendContract c;
+    c.task = task;
+
+    c.inputIds = enumString(config, "inputs", "inputIds");
+    c.attentionMask = enumString(config, "inputs", "attentionMask");
+    c.typeIds = enumString(config, "inputs", "typeIds");
+
+    static const std::unordered_map<std::string, TypeIdsMode> typeIdsMap = {
+        {"none", TypeIdsMode::None}, {"zeros", TypeIdsMode::Zeros}, {"auto", TypeIdsMode::Auto},
+    };
+    const std::string typeIdsModeRaw = enumString(config, "inputs", "typeIdsMode");
+    if (!typeIdsModeRaw.empty()) {
+        c.typeIdsMode = parseEnum(typeIdsModeRaw, typeIdsMap, "typeIdsMode", TypeIdsMode::None);
+    } else if (c.typeIds.empty()) {
+        c.typeIdsMode = TypeIdsMode::None;
+    } else {
+        c.typeIdsMode = TypeIdsMode::Auto;
+    }
+    if (c.typeIdsMode != TypeIdsMode::None && c.typeIds.empty()) {
+        throw TextError(TextErrorCode::ConfigInvalid,
+                        "typeIds '" + std::string(c.typeIdsMode == TypeIdsMode::Zeros ? "zeros" : "auto") +
+                            "' requires inputs.typeIds and a model that declares it");
+    }
+
+    c.tokenEmbeddings = enumString(config, "outputs", "tokenEmbeddings");
+    c.pooledEmbedding = enumString(config, "outputs", "pooledEmbedding");
+    c.logits = enumString(config, "outputs", "logits");
+
+    static const std::unordered_map<std::string, Pooling> poolingMap = {
+        {"cls", Pooling::Cls}, {"mean", Pooling::Mean},
+        {"max", Pooling::Max}, {"none", Pooling::None},
+    };
+    static const std::unordered_map<std::string, Activation> activationMap = {
+        {"none", Activation::None}, {"softmax", Activation::Softmax},
+        {"sigmoid", Activation::Sigmoid},
+    };
+    static const std::unordered_map<std::string, ScoreMode> scoreMap = {
+        {"logit", ScoreMode::Logit}, {"sigmoid", ScoreMode::Sigmoid},
+        {"softmax1", ScoreMode::Softmax1},
+    };
+    static const std::unordered_map<std::string, NerScheme> schemeMap = {
+        {"bio", NerScheme::Bio}, {"bioes", NerScheme::Bioes},
+    };
+    static const std::unordered_map<std::string, PosScheme> tagsetMap = {
+        {"ud", PosScheme::Ud}, {"penn", PosScheme::Penn},
+    };
+    static const std::unordered_map<std::string, NerAggregation> aggMap = {
+        {"simple", NerAggregation::Simple}, {"first", NerAggregation::First},
+        {"max", NerAggregation::Max},
+    };
+
+    c.pooling = parseEnum(asString(config, "pooling") ? asString(config, "pooling") : "",
+                          poolingMap, "pooling", Pooling::None);
+    c.normalize = asBool(config, "normalize", true);
+    c.activation = parseEnum(asString(config, "activation") ? asString(config, "activation") : "",
+                             activationMap, "activation", Activation::Softmax);
+    c.hasScoreMode = hasKey(config, "scoreMode");
+    c.scoreMode = parseEnum(asString(config, "scoreMode") ? asString(config, "scoreMode") : "",
+                            scoreMap, "scoreMode", ScoreMode::Logit);
+    c.labelScheme = parseEnum(asString(config, "labelScheme") ? asString(config, "labelScheme") : "",
+                              schemeMap, "labelScheme", NerScheme::Bio);
+    c.tagset = parseEnum(asString(config, "tagset") ? asString(config, "tagset") : "",
+                         tagsetMap, "tagset", PosScheme::Ud);
+    c.aggregation = parseEnum(asString(config, "aggregation") ? asString(config, "aggregation") : "",
+                              aggMap, "aggregation", NerAggregation::Simple);
+
+    c.id2label = asLabelList(config, "id2label");
+    c.maxBatchSize = asSize(config, "maxBatchSize", 1);
+    c.maxSequenceLength = asSize(config, "maxSequenceLength", 0);
+
+    const char *dtype = asString(config, "inputDtype");
+    if (dtype != nullptr) {
+        if (std::strcmp(dtype, "int32") == 0) {
+            c.inputIdsDtype = PHP_ORT_TENSOR_INT32;
+            c.maskDtype = PHP_ORT_TENSOR_INT32;
+        } else if (std::strcmp(dtype, "int64") == 0) {
+            c.inputIdsDtype = PHP_ORT_TENSOR_INT64;
+            c.maskDtype = PHP_ORT_TENSOR_INT64;
+        } else {
+            throw TextError(TextErrorCode::ConfigInvalid,
+                            "inputDtype must be 'int32' or 'int64'");
+        }
+    }
+
+    validateTaskContract(c);
+    return c;
+}
+
+void resolveContractDtypes(BackendContract &contract, zval *sessionZ) {
+    if (sessionZ == nullptr) return;
+    std::string error;
+    const size_t count = sessionInputCount(sessionZ, error);
+    if (count == 0) return;  // leave the default when metadata is unavailable
+
+    // The id input is model order 0; the mask follows when declared.
+    CoreInputInfo idsInfo = sessionInputInfo(sessionZ, 0);
+    if (idsInfo.valid && idsInfo.dtype == PHP_ORT_TENSOR_INT32) {
+        contract.inputIdsDtype = PHP_ORT_TENSOR_INT32;
+    } else if (idsInfo.valid && idsInfo.dtype == PHP_ORT_TENSOR_INT64) {
+        contract.inputIdsDtype = PHP_ORT_TENSOR_INT64;
+    }
+    if (!contract.attentionMask.empty() && count > 1) {
+        CoreInputInfo maskInfo = sessionInputInfo(sessionZ, 1);
+        if (maskInfo.valid && maskInfo.dtype == PHP_ORT_TENSOR_INT32) {
+            contract.maskDtype = PHP_ORT_TENSOR_INT32;
+        } else if (maskInfo.valid && maskInfo.dtype == PHP_ORT_TENSOR_INT64) {
+            contract.maskDtype = PHP_ORT_TENSOR_INT64;
+        }
+    }
+}
+
+}  // namespace ortt

@@ -1,0 +1,65 @@
+PHP_REQUIRE_CXX()
+
+PHP_ADD_INCLUDE([$abs_srcdir/src])
+
+dnl This self-contained build always ships the extension as a dynamic module.
+ext_shared=yes
+
+dnl Let the platform pick its default C++ runtime, like the core extension.
+case $host_os in
+  darwin*|freebsd*|openbsd*|netbsd*)
+    PHP_ADD_LIBRARY([c++], [1], [ORT_TEXT_SHARED_LIBADD])
+    ;;
+  *)
+    PHP_ADD_LIBRARY([stdc++], [1], [ORT_TEXT_SHARED_LIBADD])
+    ;;
+esac
+
+dnl --- Core public ABI header (resolved at runtime, not linked) -------------
+dnl The text extension only consumes the versioned C ABI; it does not link
+dnl against core or ORT.  Locate the ABI header in the sibling/nested core
+dnl checkout or in an already-installed core include dir; a missing header
+dnl means the core sources/headers are not available for this build.
+ORT_TEXT_CORE_HEADER=""
+for ortt_core_cand in \
+  "$abs_srcdir/../ext-onnxruntime/include" \
+  "$abs_srcdir/ext-onnxruntime/include" \
+  "$($PHP_CONFIG --include-dir)/include" \
+  "$($PHP_CONFIG --include-dir)"; do
+  if test -f "$ortt_core_cand/php_ort_core_api.h"; then
+    ORT_TEXT_CORE_HEADER="$ortt_core_cand/php_ort_core_api.h"
+    PHP_ADD_INCLUDE([$ortt_core_cand])
+    break
+  fi
+done
+if test -z "$ORT_TEXT_CORE_HEADER"; then
+  AC_MSG_ERROR([core ABI header php_ort_core_api.h not found; place the sibling ext-onnxruntime checkout beside this extension, or install the onnxruntime core extension first])
+fi
+
+dnl Probe whether the core extension is already loaded in the target PHP.
+dnl Informational only: the module resolves the core ABI lazily at runtime,
+dnl so a build-only checkout without the loaded core is not rejected here.
+AC_MSG_CHECKING([whether the onnxruntime core extension is loaded])
+if "$PHP_EXECUTABLE" -r 'exit(extension_loaded("onnxruntime") ? 0 : 1);' 2>/dev/null; then
+  AC_MSG_RESULT([yes])
+else
+  AC_MSG_RESULT([no; the core ABI is resolved lazily at first use; load onnxruntime before calling model runners])
+fi
+
+dnl dl is required for dlsym on Linux; macOS provides it in the system runtime.
+case $host_os in
+  linux*)
+    PHP_ADD_LIBRARY([dl], [1], [ORT_TEXT_SHARED_LIBADD])
+    ;;
+esac
+
+PHP_SUBST([ORT_TEXT_SHARED_LIBADD])
+
+PHP_NEW_EXTENSION([ort_text],
+  [src/text.cpp src/text_error.cpp src/core_bridge.cpp src/id_batch.cpp src/zval_parse.cpp \
+   src/base/utf8_offset.cpp src/base/word_splitter.cpp src/base/sentence_break.cpp \
+   src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp \
+   src/model/backend_contract.cpp src/model/engine_numeric.cpp src/model/engine_decode.cpp \
+   src/model/engine_score.cpp src/model/engine_match.cpp src/model/model_runner.cpp],
+  [$ext_shared],,
+  [-std=c++17 -DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])

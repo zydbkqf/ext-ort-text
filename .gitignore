@@ -1,0 +1,67 @@
+# macOS
+.DS_Store
+
+# phpize / autoconf generated files
+/autom4te.cache/
+/build/
+/configure
+/configure.ac
+/config.h
+/config.h.in
+/config.log
+/config.nice
+/config.status
+/libtool
+/Makefile
+/Makefile.fragments
+/Makefile.objects
+/run-tests.php
+/tmp-php.ini
+
+# PHP extension build output
+/modules/
+/**/.libs/
+*.la
+*.lo
+*.o
+*.dep
+
+# PHP test runner output
+/tests/*.diff
+/tests/*.out
+/tests/*.exp
+/tests/*.log
+/tests/*.sh.log
+/php_test_results_*.txt
+
+# Windows phpize / php-sdk generated files
+/x64/
+/php-bin/
+/configure.bat
+/config.nice.bat
+/configure.js
+/*.obj
+/*.pdb
+/*.ilk
+/*.exp
+/*.lib
+/tests/[0-9][0-9][0-9]-*.php
+/tests/[0-9][0-9][0-9]-*.sh
+
+# Local tooling and coverage
+.idea/
+.vscode/
+*.dSYM/
+*.gcda
+*.gcno
+*.gcov
+
+# Editor / autoconf backup tilde files
+*~
+
+# Office lock/temp files
+~$*.docx
+
+/dev/
+/logs/
+/third_party/

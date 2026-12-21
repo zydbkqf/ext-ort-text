@@ -1,0 +1,72 @@
+/*
+ * Shared backend shell for P0 model objects.  Owns the single-flight state
+ * machine, the five-dimension capability registry, and a strong reference to
+ * the core Session zval (§3.2: while the Text object holds it, the Session
+ * stays alive; the caller releasing its own variable does not destruct it).
+ *
+ * The concrete run/head decoding lives in per-task backends; this base only
+ * exposes the admission and reference lifecycle shared by all models.
+ */
+
+#ifndef ORTT_MODEL_BASE_H
+#define ORTT_MODEL_BASE_H
+
+#include <string>
+#include <string_view>
+
+#include "capability.h"
+#include "state_machine.h"
+#include "model/backend_contract.h"
+#include "php.h"
+
+namespace ortt {
+
+class ModelBackend {
+public:
+    ModelBackend() = default;
+    ~ModelBackend() { clearSession(); }
+
+    ModelBackend(const ModelBackend &) = delete;
+    ModelBackend &operator=(const ModelBackend &) = delete;
+
+    void setTask(std::string_view task) { task_ = std::string(task); }
+    const std::string &task() const { return task_; }
+
+    StateMachine &state() { return state_; }
+    CapabilityRegistry &registry() { return registry_; }
+
+    void setContract(BackendContract contract) { contract_ = std::move(contract); }
+    BackendContract &contract() { return contract_; }
+    const BackendContract &contract() const { return contract_; }
+
+    /* Hold a strong reference to the core Session zval; replaces any prior one. */
+    void setSession(zval *sessionZ) {
+        clearSession();
+        if (sessionZ != nullptr) {
+            ZVAL_COPY(&sessionRef_, sessionZ);
+            hasSession_ = true;
+        }
+    }
+
+    bool hasSession() const { return hasSession_; }
+    zval *sessionRef() { return hasSession_ ? &sessionRef_ : nullptr; }
+
+    void clearSession() {
+        if (hasSession_) {
+            zval_ptr_dtor(&sessionRef_);
+            hasSession_ = false;
+        }
+    }
+
+private:
+    StateMachine state_;
+    CapabilityRegistry registry_;
+    BackendContract contract_;
+    zval sessionRef_ = {};
+    bool hasSession_ = false;
+    std::string task_;
+};
+
+}  // namespace ortt
+
+#endif  // ORTT_MODEL_BASE_H

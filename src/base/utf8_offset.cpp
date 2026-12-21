@@ -1,0 +1,97 @@
+#include "base/utf8_offset.h"
+
+#include <algorithm>
+
+namespace ortt {
+
+namespace {
+
+int sequenceLength(unsigned char lead) {
+    if (lead < 0x80) return 1;
+    if (lead < 0xC2) return 0;
+    if (lead < 0xE0) return 2;
+    if (lead < 0xF0) return 3;
+    if (lead < 0xF5) return 4;
+    return 0;
+}
+
+OffsetMapStatus validateAt(std::string_view utf8, size_t pos, int len, size_t *errorByte) {
+    const auto lead = static_cast<unsigned char>(utf8[pos]);
+    if (pos + static_cast<size_t>(len) > utf8.size()) {
+        *errorByte = pos;
+        return OffsetMapStatus::InvalidUtf8;
+    }
+    for (int i = 1; i < len; ++i) {
+        if ((static_cast<unsigned char>(utf8[pos + i]) & 0xC0) != 0x80) {
+            *errorByte = pos;
+            return OffsetMapStatus::InvalidUtf8;
+        }
+    }
+    if (len == 3) {
+        const auto b1 = static_cast<unsigned char>(utf8[pos + 1]);
+        if (lead == 0xE0 && b1 < 0xA0) { *errorByte = pos; return OffsetMapStatus::InvalidUtf8; }
+        if (lead == 0xED && b1 >= 0xA0) { *errorByte = pos; return OffsetMapStatus::InvalidUtf8; }
+    }
+    if (len == 4) {
+        const auto b1 = static_cast<unsigned char>(utf8[pos + 1]);
+        if (lead == 0xF0 && b1 < 0x90) { *errorByte = pos; return OffsetMapStatus::InvalidUtf8; }
+        if (lead == 0xF4 && b1 >= 0x90) { *errorByte = pos; return OffsetMapStatus::InvalidUtf8; }
+    }
+    return OffsetMapStatus::Ok;
+}
+
+}  // namespace
+
+OffsetMapStatus validateUtf8(std::string_view utf8, size_t *errorByte) {
+    size_t local = 0;
+    size_t *out = errorByte ? errorByte : &local;
+    for (size_t pos = 0; pos < utf8.size();) {
+        const int len = sequenceLength(static_cast<unsigned char>(utf8[pos]));
+        if (len == 0) {
+            *out = pos;
+            return OffsetMapStatus::InvalidUtf8;
+        }
+        if (validateAt(utf8, pos, len, out) != OffsetMapStatus::Ok) return OffsetMapStatus::InvalidUtf8;
+        pos += static_cast<size_t>(len);
+    }
+    *out = utf8.size();
+    return OffsetMapStatus::Ok;
+}
+
+int64_t utf16Length(std::string_view utf8) {
+    if (validateUtf8(utf8) != OffsetMapStatus::Ok) return -1;
+    int64_t units = 0;
+    for (size_t pos = 0; pos < utf8.size();) {
+        const int len = sequenceLength(static_cast<unsigned char>(utf8[pos]));
+        units += (len == 4) ? 2 : 1;
+        pos += static_cast<size_t>(len);
+    }
+    return units;
+}
+
+Utf16ByteIndex::Utf16ByteIndex(std::string_view utf8) : utf8_(utf8) {
+    bytes_.reserve(utf8.size() + 1);
+    bytes_.push_back(0);
+    for (size_t i = 0; i < utf8.size();) {
+        const unsigned char b = static_cast<unsigned char>(utf8[i]);
+        const size_t step = b < 0x80 ? 1 : (b < 0xE0 ? 2 : (b < 0xF0 ? 3 : 4));
+        i = std::min(i + step, utf8.size());
+        bytes_.push_back(i);
+        if (step == 4) bytes_.push_back(i);
+    }
+}
+
+std::string_view Utf16ByteIndex::slice(int32_t start, int32_t end) const {
+    if (start < 0) start = 0;
+    const size_t totalUnits = bytes_.size() - 1;
+    const size_t begin = std::min<size_t>(static_cast<size_t>(start), totalUnits);
+    const size_t finish =
+        end <= start ? begin : std::min<size_t>(static_cast<size_t>(end), totalUnits);
+    return utf8_.substr(bytes_[begin], bytes_[finish] - bytes_[begin]);
+}
+
+std::string utf8SliceUtf16(std::string_view utf8, int32_t start, int32_t end) {
+    return std::string(Utf16ByteIndex(utf8).slice(start, end));
+}
+
+}  // namespace ortt

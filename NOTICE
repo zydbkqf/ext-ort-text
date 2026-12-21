@@ -1,0 +1,19 @@
+PHP ONNX Runtime Text Extension
+Copyright (c) 2026 Denis Cheung and contributors
+
+This project is licensed under the MIT License. See LICENSE.
+
+Third-party software
+-------------------
+
+This extension is a satellite of ext-onnxruntime (the core ONNX Runtime PHP
+extension). It does not link against ONNX Runtime or bundle core sources; it
+resolves the versioned core ABI entry at runtime through the core module
+registry / dlsym / global symbol fallback. The core extension must be loaded
+before any model runner is called.
+
+P0 ships no bundled third-party dictionaries or language resources. Model
+weights, tokenizer vocabularies and rule dictionaries are supplied by the
+caller at runtime; optional components (segmentation dictionaries, spelling
+dictionaries, language-ID models, jieba tables) are feature-flagged additions
+wired in later slices.
