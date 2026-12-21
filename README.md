@@ -125,6 +125,29 @@ Batches are chunked to `maxBatchSize` inside each runner; `BATCH_TOO_LARGE` does
 not escape the method. The NLI pair chunk keeps both directions in one inference
 so a chunk boundary never splits a forward/backward pair.
 
+## Execution provider boundary
+
+The text extension receives a Session that has already been constructed; it
+does not build or rebuild one.
+
+- **EP configuration is the caller's responsibility.** The caller chooses which
+  execution providers are appended while building the `SessionOptions` /
+  `Session`. Text does not alter the EP list, remove a registered provider, or
+  rebuild the session behind the caller's back.
+- **The v1 ABI exposes neither an EP-constitution query nor an EP-list edit.**
+  Text cannot inspect which providers the Session actually uses. Any such
+  capability state is marked unverified rather than claimed: this extension does
+  not assert that XNNPACK (or any other provider) has been excluded or avoided.
+- Text transformer graphs and quantized graphs are poor fits for XNNPACK; keep
+  that in mind when the caller assembles the provider list.
+- **Non-CPU providers must be verified on a real device before deployment.** For
+  CoreML / QNN / NNAPI and similar, load a real token/model/configuration, warm
+  up once, align the output against the CPU baseline, and cycle
+  load → inference → unload repeatedly; otherwise stay on CPU. Quantized text
+  graphs can reach dynamic-shape branches that an NPU/HTP rejects as a native
+  fatal error, which cannot be surfaced as a PHP exception, so device testing is
+  mandatory rather than optional.
+
 ## `*Ids()` batch contract
 
 - `ids` is required: int32 `[batch, sequence]`, all rows equal length. The
@@ -174,8 +197,8 @@ them into one boolean.
 make test
 
 # Zend-free engine harness: pooling/activation, L2/cosine, subword aggregation,
-# BIO merge, rerank scoring, NLI softmax and match adjudication against
-# synthetic tensors.
+# BIO merge, rerank scoring, NLI softmax, match adjudication, and the rule
+# segmentation/splitting/TextRank degradation paths against synthetic inputs.
 bash tests/run-engine-tests.sh
 ```
 

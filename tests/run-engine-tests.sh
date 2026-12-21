@@ -19,13 +19,20 @@ if [[ "$sanitize" == "1" ]]; then
   flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
 fi
 
-# Zend-free pure sources: numeric/decode/score engines, the UTF-16 offset base
-# and the error-code table.  No core bridge, Zend parser or runner source.
+# Zend-free pure sources: numeric/decode/score/match engines, the rule engines,
+# the UTF-16 offset base and the error-code table.  No core bridge, Zend parser
+# or runner source.
 sources="src/model/engine_numeric.cpp \
 src/model/engine_decode.cpp \
 src/model/engine_score.cpp \
 src/model/engine_match.cpp \
+src/rule/graph_rank.cpp \
+src/rule/text_rank_engine.cpp \
+src/rule/keyword_extractor.cpp \
+src/rule/sentence_segmenter.cpp \
 src/base/utf8_offset.cpp \
+src/base/word_splitter.cpp \
+src/base/sentence_break.cpp \
 src/text_error.cpp"
 
 "$cxx" $flags -Isrc \

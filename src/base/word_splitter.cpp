@@ -63,8 +63,14 @@ WordSplitResult splitWords(std::string_view utf8) {
                 return result;
             }
         }
-        for (int i = 0; i < len; ++i) cp = (cp << 8) | static_cast<unsigned char>(utf8[byte + i]);
-        if (len == 1) cp = lead;
+        if (len == 1) {
+            cp = lead;
+        } else {
+            cp = lead & static_cast<unsigned char>(len == 2 ? 0x1F : len == 3 ? 0x0F : 0x07);
+            for (int i = 1; i < len; ++i) {
+                cp = (cp << 6) | (static_cast<unsigned char>(utf8[byte + i]) & 0x3F);
+            }
+        }
 
         const int32_t width = utf16Width(cp);
         if (utf16 > std::numeric_limits<int32_t>::max() - width) {

@@ -17,6 +17,10 @@
 #include "model/engine_decode.h"
 #include "model/engine_score.h"
 #include "model/engine_match.h"
+#include "rule/text_rank_engine.h"
+#include "rule/keyword_extractor.h"
+#include "rule/sentence_segmenter.h"
+#include "base/word_splitter.h"
 
 namespace {
 
@@ -246,6 +250,63 @@ int main() {
         auto empty = decideMatch({}, builtin);
         check(empty.label == "unrelated" && empty.bestIndex == -1 && empty.score == 0.0,
               "an empty pair list yields unrelated with no best reference");
+    }
+
+    /* ---- Rule engines: segmentation, splitting, TextRank degradation ------ */
+    {
+        auto segs = segmentText("Hello world. This is a test. 再见！");
+        check(segs.size() == 3, "segmenter splits ASCII and full-width sentences");
+        if (segs.size() == 3) {
+            check(segs[0].text.find("Hello world") != std::string::npos,
+                  "first span keeps its words; only inter-sentence whitespace is dropped");
+            check(segs[1].start > segs[0].end, "later span starts after the previous ends");
+            check(segs[2].text.find("再见") != std::string::npos,
+                  "full-width sentence keeps its CJK text");
+        }
+
+        auto split = splitWords("don't 猫 狗, cat123");
+        check(split.status == WordSplitStatus::Ok, "splitter accepts mixed input");
+        check(split.tokens.size() == 4, "ASCII word, two CJK chars and an alnum token");
+        if (split.tokens.size() == 4) {
+            check(split.tokens[0].text == "don't", "apostrophe joins letters on both sides");
+            check(split.tokens[1].text == "猫" && split.tokens[2].text == "狗",
+                  "CJK ideographs are single-character tokens");
+        }
+
+        KeywordOptions kopt;
+        kopt.topK = 3;
+        auto kws = extractKeywords("the cat sat on the mat the cat ran", kopt);
+        check(kws.size() == 3, "keyword topK truncates the candidate list");
+        if (!kws.empty()) {
+            check(kws[0].score == 1.0f, "top keyword reaches the normalised 1.0");
+        }
+
+        TextRankOptions ropt;
+        ropt.maxSentences = 10;
+
+        // No shared term: no edge. Isolated nodes keep the teleport baseline,
+        // equal ranks stay tied and ties break by document position.
+        auto iso = rankSentences("Alpha walks. Beta runs. Gamma jumps.", ropt);
+        check(iso.size() == 3, "unrelated sentences all remain as nodes");
+        if (iso.size() == 3) {
+            check(iso[0].score > 0.0f && iso[1].score > 0.0f && iso[2].score > 0.0f,
+                  "isolated nodes keep the teleport baseline, not zero");
+            check(approx(iso[0].score, iso[1].score) && approx(iso[1].score, iso[2].score),
+                  "equal isolated ranks stay tied");
+            check(iso[0].start < iso[1].start && iso[1].start < iso[2].start,
+                  "tie breaks by document position");
+        }
+
+        // Repeated sentences are preserved, never de-duplicated.
+        auto dup = rankSentences("The cat sits. The cat sits.", ropt);
+        check(dup.size() == 2, "repeated sentences are kept, not de-duplicated");
+        if (dup.size() == 2) {
+            check(dup[0].text == dup[1].text, "duplicate sentence text is preserved");
+        }
+
+        check(rankSentences("", ropt).empty(), "empty input returns an empty sentence list");
+        auto punct = rankSentences("!!! ???", ropt);
+        check(!punct.empty(), "term-less sentences do not crash the ranker");
     }
 
     std::printf("\nengine checks: %d, failures: %d\n", g_checks, g_failures);

@@ -18,9 +18,23 @@ echo 'capped=', count($top['sentences']), "\n";
 foreach ($top['sentences'] as $s) {
     echo $s['start'], '-', $s['end'], "\n";
 }
+
+// Repeated sentences are kept, never de-duplicated.
+$dup = $sm->summarize("The cat sits. The cat sits.", ["maxSentences" => 10]);
+echo 'dup=', count($dup['sentences']), "\n";
+
+// No shared term: every sentence stays a node; ties keep document position.
+$iso = $sm->summarize("Alpha walks. Beta runs. Gamma jumps.", ["maxSentences" => 10]);
+echo 'iso=', count($iso['sentences']), "\n";
+$order = [];
+foreach ($iso['sentences'] as $s) $order[] = $s['start'];
+echo 'iso-order=', implode(',', $order), "\n";
 ?>
 --EXPECTF--
 empty=0
 capped=2
 %d-%d
 %d-%d
+dup=2
+iso=3
+iso-order=%d,%d,%d
