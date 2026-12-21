@@ -1,6 +1,6 @@
 #include "base/asset_path.h"
+#include "base/path_absolute.h"
 
-#include <cctype>
 #include <fstream>
 #include <string>
 
@@ -14,22 +14,10 @@ bool isSupportedBase(std::string_view base) {
     return base == "absolute";
 }
 
-// Accept POSIX `/`, Windows drive `C:\` / `C:/`, and UNC `\\server\share` /
-// `//server/share`.  Anything relative (including `./` or `../`) is rejected.
-bool isAbsolutePath(std::string_view p) {
-    if (p.empty()) return false;
-    if (p[0] == '/' || p[0] == '\\') return true;
-    if (p.size() >= 3 &&
-        std::isalpha(static_cast<unsigned char>(p[0])) && p[1] == ':' &&
-        (p[2] == '\\' || p[2] == '/')) {
-        return true;
-    }
-    return false;
-}
-
 // Caller-supplied dictionary/rule bytes are external input: cap the file size
 // so a malformed or oversized path cannot drive an unbounded read.
 constexpr std::size_t kMaxAssetBytes = 16 * 1024 * 1024;
+constexpr std::streamoff kMaxAssetStreamoff = static_cast<std::streamoff>(kMaxAssetBytes);
 
 }  // namespace
 
@@ -86,16 +74,19 @@ std::string readAssetBytes(const ModelPath &mp, const char *what) {
     if (total < 0) {
         throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot size '" + mp.path + "'");
     }
-    if (static_cast<std::size_t>(total) > kMaxAssetBytes) {
+    // Compare in the streamoff domain before any size_t conversion, so a
+    // 32-bit platform cannot wrap an over-large size past the bound.
+    if (total > kMaxAssetStreamoff) {
         throw TextError(TextErrorCode::MemoryLimitExceeded,
                         std::string(what) + " exceeds the " + std::to_string(kMaxAssetBytes) +
                             " byte limit");
     }
     stream.seekg(0, std::ios::beg);
 
-    std::string bytes(static_cast<std::size_t>(total), '\0');
-    if (total > 0) {
-        stream.read(bytes.data(), total);
+    const std::size_t byteCount = static_cast<std::size_t>(total);
+    std::string bytes(byteCount, '\0');
+    if (byteCount > 0) {
+        stream.read(bytes.data(), byteCount);
         if (!stream) {
             throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
         }

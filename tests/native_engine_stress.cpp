@@ -24,6 +24,7 @@
 #include "base/sentence_break.h"
 #include "base/lemma_key.h"
 #include "base/sha256.h"
+#include "base/path_absolute.h"
 #include "utf8proc.h"
 
 namespace {
@@ -49,6 +50,27 @@ bool approx(double a, double b, double eps = 1e-5) {
 
 int main() {
     using namespace ortt;
+
+    /* ---- Absolute path classification ---------------------------------- */
+    {
+#if defined(_WIN32)
+        check(isAbsolutePath("C:\\foo"), "windows drive backslash is absolute");
+        check(isAbsolutePath("C:/foo"), "windows drive forward slash is absolute");
+        check(isAbsolutePath("\\\\server\\share"), "windows UNC backslash is absolute");
+        check(isAbsolutePath("//server/share"), "windows UNC forward slash is absolute");
+        check(!isAbsolutePath("\\foo"), "single leading backslash is not absolute");
+        check(!isAbsolutePath("C:foo"), "drive-relative path is not absolute");
+#else
+        check(isAbsolutePath("/abs/path"), "POSIX root path is absolute");
+        check(!isAbsolutePath("\\foo"), "leading backslash is not a POSIX absolute path");
+        check(!isAbsolutePath("C:foo"), "drive-relative path is not absolute");
+        check(!isAbsolutePath("C:\\foo"), "windows drive path is not a POSIX absolute path");
+        check(!isAbsolutePath("\\\\server\\share"), "windows UNC is not a POSIX absolute path");
+        check(!isAbsolutePath("./rel"), "dot-slash path is relative");
+        check(!isAbsolutePath("../rel"), "dot-dot-slash path is relative");
+#endif
+        check(!isAbsolutePath(""), "empty path is not absolute");
+    }
 
     /* ---- Activation ---------------------------------------------------- */
     {

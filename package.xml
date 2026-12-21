@@ -67,6 +67,7 @@
    <file name="src/base/sentence_break.cpp" role="src"/>
    <file name="src/base/asset_path.h" role="src"/>
    <file name="src/base/asset_path.cpp" role="src"/>
+   <file name="src/base/path_absolute.h" role="src"/>
    <file name="src/base/sha256.h" role="src"/>
    <file name="src/base/sha256.cpp" role="src"/>
    <file name="src/base/lemma_key.h" role="src"/>
