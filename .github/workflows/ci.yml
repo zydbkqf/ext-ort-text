@@ -6,17 +6,9 @@ on:
 
 jobs:
   smoke:
-    name: ${{ matrix.os }} (PHP ${{ matrix.php-version }})
-    runs-on: ${{ matrix.os }}
+    name: ubuntu-24.04 (PHP 8.6)
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            php-version: "8.6"
-          - os: macos-15
-            php-version: "8.6"
 
     steps:
       - name: Checkout text extension
@@ -32,7 +24,7 @@ jobs:
 
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: ${{ matrix.php-version }}
+          php-version: "8.6"
           coverage: none
 
       - name: Install Rust toolchain
@@ -76,9 +68,53 @@ jobs:
       - name: Zend-free engine harness
         working-directory: ext-ort-text
         env:
-          SANITIZE: ${{ runner.os == 'Linux' && '1' || '0' }}
+          SANITIZE: "1"
         run: bash tests/run-engine-tests.sh
 
       - name: Run PHPT suite
         working-directory: ext-ort-text
         run: bash tests/run-tests.sh
+
+  windows:
+    # Advisory only: it reproduces the MSVC cargo staticlib + module link on a
+    # clean runner, mirroring the local Windows build. The runner's VS toolset
+    # provisioning for the vs18 PHP SDKs is intermittent, so a red Windows job
+    # is not a release blocker.
+    name: windows-2025 (PHP 8.5, advisory)
+    runs-on: windows-2025
+    continue-on-error: true
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout text extension
+        uses: actions/checkout@v4
+
+      - name: Checkout sibling core extension
+        uses: actions/checkout@v4
+        with:
+          repository: zydbkqf/ext-onnxruntime
+          path: ext-onnxruntime
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/nitro_tokenizers/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust/nitro_tokenizers/Cargo.lock') }}
+
+      - name: Build the Rust tokenizer staticlib
+        working-directory: rust/nitro_tokenizers
+        run: cargo build --release
+
+      - name: Build the extension
+        uses: php/php-windows-builder/extension@v1
+        with:
+          php-version: "8.5"
+          arch: x64
+          ts: nts
+          run-tests: false

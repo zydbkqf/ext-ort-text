@@ -359,9 +359,10 @@ mapping, per-input dtype, static-shape matching and batch validation against a
 real core ABI session, but they do not validate model accuracy or a real
 text/tokenizer pipeline.
 
-CI (`.github/workflows/ci.yml`) runs a smoke matrix on Ubuntu 24.04 and macOS 15
-with PHP 8.6: it checks out the sibling `ext-onnxruntime` core, builds both the
-core and this extension, runs the Zend-free engine harness (ASan/UBSan on
-Linux), and then the PHPT suite. Real-model end-to-end tests and a periodic
-CPU-path job are later slices; PHPTs skip when the extension or a required
-asset is absent.
+CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
+it checks out the sibling `ext-onnxruntime` core, builds both the core and this
+extension, runs the Zend-free engine harness (ASan/UBSan), and then the PHPT
+suite. A separate advisory Windows 2025 job (PHP 8.5) reproduces the MSVC cargo
+staticlib build and module link; it is not a release blocker. Real-model
+end-to-end tests and a periodic CPU-path job are later slices; PHPTs skip when
+the extension or a required asset is absent.
