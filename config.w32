@@ -5,10 +5,12 @@
 // Mirrors config.m4 for the php-sdk build system (buildconf / configure /
 // nmake).  The extension never links against the onnxruntime core or ORT; it
 // resolves the core ABI entry at runtime.  utf8proc is vendored under
-// thirdparty/ and compiled in; optional components (jieba / hunspell /
-// fastText) remain feature-flagged and wired in later slices. The Rust-backed
-// Tokenizer adapter is compiled on POSIX via the cargo staticlib in config.m4;
-// its MSVC staticlib link is wired in the Windows slice.
+// thirdparty/ and compiled in.  cppjieba (header-only) and fastText sources
+// are listed below; this Windows list has not been built with MSVC and is kept
+// in lockstep with config.m4.  Hunspell is deferred (system package or backlog)
+// and is not listed here.  The Rust-backed Tokenizer adapter is compiled on
+// POSIX via the cargo staticlib in config.m4; its MSVC staticlib link is
+// wired in the Windows slice.
 
 var build_dir = get_define("BUILD_DIR");
 if (build_dir) {
@@ -37,7 +39,10 @@ if (!CHECK_HEADER_ADD_INCLUDE("php_ort_core_api.h", "CFLAGS_ORT_TEXT", orttCoreS
 }
 
 ADD_FLAG("CFLAGS_BD_", "/Fo$(BUILD_DIR)\\src\\");
-ADD_FLAG("CFLAGS_ORT_TEXT", "/I\"" + configure_module_dirname + "\\thirdparty\\utf8proc\\include\"");
+ADD_FLAG("CFLAGS_ORT_TEXT", "/I\"" + configure_module_dirname + "\\thirdparty\\utf8proc\\include\" " +
+	"/I\"" + configure_module_dirname + "\\thirdparty\\fasttext\\src\" " +
+	"/I\"" + configure_module_dirname + "\\thirdparty\\cppjieba\\include\" " +
+	"/I\"" + configure_module_dirname + "\\thirdparty\\cppjieba\\include\\cppjieba\"");
 
 EXTENSION("ort_text",
 	"src/text.cpp src/text_error.cpp src/core_bridge.cpp src/id_batch.cpp src/zval_parse.cpp " +
@@ -45,7 +50,13 @@ EXTENSION("ort_text",
 	"src/base/sha256.cpp src/base/lemma_key.cpp " +
 	"src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp src/rule/completer.cpp src/rule/readability.cpp src/rule/lemmatizer.cpp " +
 	"src/morph/en_rules.cpp src/morph/ud_features.cpp src/morph/paradigm_table.cpp src/morph/morph_engine.cpp " +
+	"src/engine/fasttext_lid_adapter.cpp src/engine/jieba_adapter.cpp " +
 	"thirdparty/utf8proc/utf8proc.c " +
+	"thirdparty/fasttext/src/args.cc thirdparty/fasttext/src/autotune.cc thirdparty/fasttext/src/densematrix.cc " +
+	"thirdparty/fasttext/src/dictionary.cc thirdparty/fasttext/src/fasttext.cc thirdparty/fasttext/src/loss.cc " +
+	"thirdparty/fasttext/src/matrix.cc thirdparty/fasttext/src/meter.cc thirdparty/fasttext/src/model.cc " +
+	"thirdparty/fasttext/src/productquantizer.cc thirdparty/fasttext/src/quantmatrix.cc thirdparty/fasttext/src/utils.cc " +
+	"thirdparty/fasttext/src/vector.cc " +
 	"src/model/backend_contract.cpp src/model/engine_numeric.cpp src/model/engine_decode.cpp " +
 	"src/model/engine_score.cpp src/model/engine_match.cpp src/model/model_runner.cpp",
 	"yes",

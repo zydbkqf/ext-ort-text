@@ -2,6 +2,9 @@ PHP_REQUIRE_CXX()
 
 PHP_ADD_INCLUDE([$abs_srcdir/src])
 PHP_ADD_INCLUDE([$abs_srcdir/thirdparty/utf8proc/include])
+PHP_ADD_INCLUDE([$abs_srcdir/thirdparty/fasttext/src])
+PHP_ADD_INCLUDE([$abs_srcdir/thirdparty/cppjieba/include])
+PHP_ADD_INCLUDE([$abs_srcdir/thirdparty/cppjieba/include/cppjieba])
 
 dnl The C++ standard applies to the C++ translation units only; the vendored
 dnl utf8proc C source is compiled by the C compiler and must not receive a
@@ -106,8 +109,14 @@ PHP_NEW_EXTENSION([ort_text],
    src/base/sha256.cpp src/base/lemma_key.cpp \
    src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp src/rule/completer.cpp src/rule/readability.cpp src/rule/lemmatizer.cpp \
    src/tokenizer/tokenizer_adapter.cpp \
+   src/engine/fasttext_lid_adapter.cpp src/engine/jieba_adapter.cpp \
    src/morph/en_rules.cpp src/morph/ud_features.cpp src/morph/paradigm_table.cpp src/morph/morph_engine.cpp \
    thirdparty/utf8proc/utf8proc.c \
+   thirdparty/fasttext/src/args.cc thirdparty/fasttext/src/autotune.cc thirdparty/fasttext/src/densematrix.cc \
+   thirdparty/fasttext/src/dictionary.cc thirdparty/fasttext/src/fasttext.cc thirdparty/fasttext/src/loss.cc \
+   thirdparty/fasttext/src/matrix.cc thirdparty/fasttext/src/meter.cc thirdparty/fasttext/src/model.cc \
+   thirdparty/fasttext/src/productquantizer.cc thirdparty/fasttext/src/quantmatrix.cc thirdparty/fasttext/src/utils.cc \
+   thirdparty/fasttext/src/vector.cc \
    src/model/backend_contract.cpp src/model/engine_numeric.cpp src/model/engine_decode.cpp \
    src/model/engine_score.cpp src/model/engine_match.cpp src/model/model_runner.cpp],
   [$ext_shared],,
