@@ -33,6 +33,7 @@ extern "C" {
 #include "rule/completer.h"
 #include "rule/readability.h"
 #include "rule/lemmatizer.h"
+#include "tokenizer/tokenizer_adapter.hpp"
 #include "morph/morph_engine.h"
 #include "morph/ud_features.h"
 #include "morph/en_rules.h"
@@ -61,6 +62,7 @@ zend_class_entry *completer_ce = nullptr;
 zend_class_entry *readability_ce = nullptr;
 zend_class_entry *lemmatizer_ce = nullptr;
 zend_class_entry *inflector_ce = nullptr;
+zend_class_entry *tokenizer_ce = nullptr;
 
 zend_object_handlers model_handlers;
 zend_object_handlers rule_handlers;
@@ -1087,6 +1089,248 @@ static void zendLemmatizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
+/* ---- Tokenizer ----------------------------------------------------------- */
+
+struct TokenizerState {
+    std::unique_ptr<ortt::TokenizerAdapter> adapter;
+};
+
+static std::shared_ptr<TokenizerState> tokenizerState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<TokenizerState>(engine);
+}
+
+static void throwTokenizerError(ortt::TokenizerError err) {
+    using E = ortt::TextErrorCode;
+    switch (err) {
+        case ortt::TokenizerError::None: return;
+        case ortt::TokenizerError::AbiMismatch:
+            throw ortt::TextError(E::TokenizerAbiMismatch,
+                                  "tokenizer native ABI mismatch; rebuild the extension");
+        case ortt::TokenizerError::InvalidJson:
+            throw ortt::TextError(E::ModelLoadFailed, "tokenizer.json is invalid or could not be loaded");
+        case ortt::TokenizerError::InvalidUtf8Input:
+            throw ortt::TextError(E::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        case ortt::TokenizerError::OffsetUnavailable:
+            throw ortt::TextError(E::TokenizerOffsetUnavailable, "tokenizer offsets could not be mapped");
+        case ortt::TokenizerError::InputTooLong:
+            throw ortt::TextError(E::InputTooLong, "text exceeds tokenizer input range");
+        case ortt::TokenizerError::DecodeFailed:
+            throw ortt::TextError(E::InvalidInput, "tokenizer decode failed");
+        case ortt::TokenizerError::EncodeFailed:
+        default:
+            throw ortt::TextError(E::InvalidInput, "tokenizer encode failed");
+    }
+}
+
+static bool tokenizerOptionBool(HashTable *ht, const char *key, bool fallback) {
+    zval *v = zend_hash_str_find(ht, key, std::strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v)) return fallback;
+    if (Z_TYPE_P(v) == IS_TRUE) return true;
+    if (Z_TYPE_P(v) == IS_FALSE) return false;
+    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, std::string(key) + " must be a boolean");
+}
+
+static void zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        zval *tokZ = zend_hash_str_find(ht, "tokenizer", sizeof("tokenizer") - 1);
+        if (tokZ == nullptr || Z_ISUNDEF_P(tokZ)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "tokenizer is required");
+        }
+        const ortt::ModelPath mp = ortt::parseModelPath(tokZ, "tokenizer");
+        const std::string bytes = ortt::readAssetBytes(mp, "tokenizer");
+
+        size_t maxLength = 0;
+        if (zval *v = zend_hash_str_find(ht, "maxLength", sizeof("maxLength") - 1);
+            v != nullptr && !Z_ISUNDEF_P(v)) {
+            if (Z_TYPE_P(v) != IS_LONG) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "maxLength must be an integer");
+            }
+            const long n = Z_LVAL_P(v);
+            if (n < 0) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "maxLength must be non-negative");
+            }
+            maxLength = static_cast<size_t>(n);
+        }
+
+        ortt::TokenizerError err = ortt::TokenizerError::None;
+        auto adapter = ortt::TokenizerAdapter::fromJson(bytes, &err);
+        if (adapter == nullptr) throwTokenizerError(err);
+
+        if (maxLength > 0) {
+            throwTokenizerError(adapter->setTruncation(maxLength));
+        }
+
+        auto state = std::make_shared<TokenizerState>();
+        state->adapter = std::move(adapter);
+        backend->setEngine(state);
+        backend->state().finishLoad();
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
+
+static void zendTokenizerEncode(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;
+    zval *options = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
+        Z_PARAM_ZVAL(text)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(options)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = tokenizerState(backend);
+        if (state == nullptr || state->adapter == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "encode() needs a loaded tokenizer");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        const std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+
+        bool addSpecial = true;
+        if (options != nullptr) {
+            addSpecial = tokenizerOptionBool(Z_ARRVAL_P(options), "addSpecialTokens", true);
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+
+        ortt::TokenizedSequence out;
+        throwTokenizerError(state->adapter->encode(textStr, addSpecial, out));
+
+        zval ids, tokens, offsets, wordIds, specialMask;
+        array_init(&ids);
+        array_init(&tokens);
+        array_init(&offsets);
+        array_init(&wordIds);
+        array_init(&specialMask);
+        for (size_t i = 0; i < out.ids.size(); ++i) {
+            add_next_index_long(&ids, out.ids[i]);
+            add_next_index_stringl(&tokens, out.tokens[i].c_str(), out.tokens[i].size());
+            zval off;
+            array_init(&off);
+            add_assoc_long(&off, "start", out.offsets[i].start);
+            add_assoc_long(&off, "end", out.offsets[i].end);
+            add_next_index_zval(&offsets, &off);
+            add_next_index_long(&wordIds, out.wordIds[i]);
+            add_next_index_bool(&specialMask, out.specialMask[i] != 0);
+        }
+        array_init(return_value);
+        add_assoc_zval(return_value, "ids", &ids);
+        add_assoc_zval(return_value, "tokens", &tokens);
+        add_assoc_zval(return_value, "offsets", &offsets);
+        add_assoc_zval(return_value, "wordIds", &wordIds);
+        add_assoc_zval(return_value, "specialMask", &specialMask);
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void zendTokenizerDecode(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *ids;
+    zval *options = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
+        Z_PARAM_ZVAL(ids)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(options)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = tokenizerState(backend);
+        if (state == nullptr || state->adapter == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "decode() needs a loaded tokenizer");
+        }
+        if (Z_TYPE_P(ids) != IS_ARRAY) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "ids must be an array");
+        }
+        std::vector<int32_t> idList;
+        zval *v = nullptr;
+        ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(ids), v) {
+            if (Z_TYPE_P(v) != IS_LONG) {
+                throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "ids must be integers");
+            }
+            const long n = Z_LVAL_P(v);
+            if (n < static_cast<long>(INT32_MIN) || n > static_cast<long>(INT32_MAX)) {
+                throw ortt::TextError(ortt::TextErrorCode::InputTooLong, "id exceeds int32 range");
+            }
+            idList.push_back(static_cast<int32_t>(n));
+        }
+        ZEND_HASH_FOREACH_END();
+
+        bool skipSpecial = true;
+        if (options != nullptr) {
+            skipSpecial = tokenizerOptionBool(Z_ARRVAL_P(options), "skipSpecialTokens", true);
+        }
+
+        backend->state().admitRun();
+        admitted = true;
+        std::string decoded;
+        throwTokenizerError(state->adapter->decode(idList, skipSpecial, decoded));
+        backend->state().releaseRun();
+        RETURN_STRINGL(decoded.c_str(), decoded.size());
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void zendTokenizerVocabSize(INTERNAL_FUNCTION_PARAMETERS) {
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    auto state = backend == nullptr ? nullptr : tokenizerState(backend);
+    if (state == nullptr || state->adapter == nullptr) {
+        RETURN_NULL();
+    }
+    RETURN_LONG(static_cast<zend_long>(state->adapter->vocabSize()));
+}
+
+static void zendTokenizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    if (backend == nullptr) return;
+    try {
+        if (backend->state().beginUnload()) {
+            backend->clearEngine();
+            backend->state().finishUnload();
+        }
+    } catch (...) {
+        backend->state().rollbackUnload();
+        convertCppException();
+    }
+}
+
 /* ---- Inflector ----------------------------------------------------------- */
 
 struct InflectorState {
@@ -1948,6 +2192,16 @@ const zend_function_entry inflector_methods[] = {
     PHP_FE_END
 };
 
+const zend_function_entry tokenizer_methods[] = {
+    {"load", zendTokenizerLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendTokenizerUnload, arginfo_noargs, 0, 0},
+    {"encode", zendTokenizerEncode, arginfo_text_options, 0, 0},
+    {"decode", zendTokenizerDecode, arginfo_ids, 0, 0},
+    {"vocabSize", zendTokenizerVocabSize, arginfo_noargs, 0, 0},
+    PHP_FE_END
+};
+
 PHP_MINIT_FUNCTION(ort_text) {
     zend_class_entry ce;
 
@@ -1996,6 +2250,9 @@ PHP_MINIT_FUNCTION(ort_text) {
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Inflector", inflector_methods);
     inflector_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Tokenizer", tokenizer_methods);
+    tokenizer_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
     std::memcpy(&model_handlers, zend_get_std_object_handlers(), sizeof(model_handlers));
     model_handlers.offset = offsetof(ortt::zend::ModelObject, std);
     model_handlers.free_obj = modelFreeObject;
@@ -2019,7 +2276,7 @@ PHP_MINIT_FUNCTION(ort_text) {
     readability_ce->create_object = ruleCreateObject;
     lemmatizer_ce->create_object = ruleCreateObject;
     inflector_ce->create_object = ruleCreateObject;
-
+    tokenizer_ce->create_object = ruleCreateObject;
     return SUCCESS;
 }
 

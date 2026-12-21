@@ -86,6 +86,9 @@
    <file name="src/rule/readability.cpp" role="src"/>
    <file name="src/rule/lemmatizer.h" role="src"/>
    <file name="src/rule/lemmatizer.cpp" role="src"/>
+   <file name="src/tokenizer/nitro_tokenizers_abi.h" role="src"/>
+   <file name="src/tokenizer/tokenizer_adapter.hpp" role="src"/>
+   <file name="src/tokenizer/tokenizer_adapter.cpp" role="src"/>
    <file name="src/morph/en_rules.h" role="src"/>
    <file name="src/morph/en_rules.cpp" role="src"/>
    <file name="src/morph/ud_features.h" role="src"/>
@@ -99,6 +102,26 @@
    <file name="thirdparty/utf8proc/utf8proc.c" role="src"/>
    <file name="thirdparty/utf8proc/utf8proc_data.c" role="src"/>
    <file name="thirdparty/utf8proc/LICENSE.md" role="doc"/>
+   <file name="thirdparty/rust-licenses/aho-corasick-1.1.5-LICENSE-MIT" role="doc"/>
+   <file name="thirdparty/rust-licenses/bit-set-0.8.0-LICENSE-APACHE" role="doc"/>
+   <file name="thirdparty/rust-licenses/bit-set-0.8.0-LICENSE-MIT" role="doc"/>
+   <file name="thirdparty/rust-licenses/bit-vec-0.8.0-LICENSE-APACHE" role="doc"/>
+   <file name="thirdparty/rust-licenses/bit-vec-0.8.0-LICENSE-MIT" role="doc"/>
+   <file name="thirdparty/rust-licenses/esaxx-rs-0.1.10-LICENSE" role="doc"/>
+   <file name="thirdparty/rust-licenses/fancy-regex-0.14.0-LICENSE" role="doc"/>
+   <file name="thirdparty/rust-licenses/memchr-2.8.4-LICENSE-MIT" role="doc"/>
+   <file name="thirdparty/rust-licenses/regex-1.13.2-LICENSE-APACHE" role="doc"/>
+   <file name="thirdparty/rust-licenses/regex-1.13.2-LICENSE-MIT" role="doc"/>
+   <file name="thirdparty/rust-licenses/regex-automata-0.4.19-LICENSE-APACHE" role="doc"/>
+   <file name="thirdparty/rust-licenses/regex-automata-0.4.19-LICENSE-MIT" role="doc"/>
+   <file name="thirdparty/rust-licenses/regex-syntax-0.8.12-LICENSE-APACHE" role="doc"/>
+   <file name="thirdparty/rust-licenses/regex-syntax-0.8.12-LICENSE-MIT" role="doc"/>
+   <file name="thirdparty/rust-licenses/spm_precompiled-0.1.4-LICENSE" role="doc"/>
+   <file name="thirdparty/rust-licenses/tokenizers-0.21.4-LICENSE" role="doc"/>
+   <file name="thirdparty/rust-licenses/unicode-ident-1.0.27-LICENSE-UNICODE" role="doc"/>
+   <file name="rust/nitro_tokenizers/Cargo.toml" role="src"/>
+   <file name="rust/nitro_tokenizers/Cargo.lock" role="src"/>
+   <file name="rust/nitro_tokenizers/src/lib.rs" role="src"/>
    <file name="tests/001-rule-segment.phpt" role="test"/>
    <file name="tests/002-keyword-extractor.phpt" role="test"/>
    <file name="tests/003-summarizer.phpt" role="test"/>
@@ -118,6 +141,8 @@
    <file name="tests/017-inflector-errors.phpt" role="test"/>
    <file name="tests/018-lemmatizer-contract.phpt" role="test"/>
    <file name="tests/019-inflector-ambiguity.phpt" role="test"/>
+   <file name="tests/020-tokenizer.phpt" role="test"/>
+   <file name="tests/021-tokenizer-errors.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
@@ -132,6 +157,8 @@
    <file name="tests/fixtures/syllable_dict.txt" role="test"/>
    <file name="tests/fixtures/lemma_dict.txt" role="test"/>
    <file name="tests/fixtures/paradigm.bin" role="test"/>
+   <file name="tests/fixtures/tiny_bpe_tokenizer.json" role="test"/>
+   <file name="tests/fixtures/bert_ner/tokenizer.json" role="test"/>
   </dir>
  </contents>
  <dependencies>

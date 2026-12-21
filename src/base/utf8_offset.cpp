@@ -1,6 +1,7 @@
 #include "base/utf8_offset.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace ortt {
 
@@ -100,6 +101,81 @@ int64_t utf16Length(std::string_view utf8) {
         pos += static_cast<size_t>(len);
     }
     return units;
+}
+
+OffsetMapResult mapUtf8SpansToUtf16(std::string_view utf8,
+                                    const std::vector<ByteSpan> &spans,
+                                    bool keepSentinel) {
+    OffsetMapResult result;
+    result.spans.reserve(spans.size());
+
+    size_t badByte = 0;
+    result.status = validateUtf8(utf8, &badByte);
+    result.errorByte = badByte;
+    if (result.status != OffsetMapStatus::Ok) return result;
+
+    std::vector<size_t> bounds;
+    bounds.reserve(spans.size() * 2);
+    size_t prevStart = 0;
+    size_t prevEnd = 0;
+    for (const ByteSpan &span : spans) {
+        if (span.start > span.end || span.start > utf8.size() || span.end > utf8.size()) {
+            result.status = OffsetMapStatus::InvalidSpan;
+            result.errorByte = span.start;
+            return result;
+        }
+        if (span.start == span.end) continue;
+        if (span.start < prevStart || span.end < prevEnd) {
+            result.status = OffsetMapStatus::InvalidSpan;
+            result.errorByte = span.start;
+            return result;
+        }
+        prevStart = span.start;
+        prevEnd = span.end;
+        bounds.push_back(span.start);
+        bounds.push_back(span.end);
+    }
+    std::sort(bounds.begin(), bounds.end());
+    bounds.erase(std::unique(bounds.begin(), bounds.end()), bounds.end());
+
+    std::vector<int32_t> unitsAt(bounds.size(), 0);
+    size_t pos = 0;
+    int64_t units = 0;
+    for (size_t bi = 0; bi < bounds.size(); ++bi) {
+        const size_t target = bounds[bi];
+        while (pos < target) {
+            const int len = sequenceLength(static_cast<unsigned char>(utf8[pos]));
+            if (pos + static_cast<size_t>(len) > target) {
+                result.status = OffsetMapStatus::BoundaryInsideCodePoint;
+                result.errorByte = target;
+                return result;
+            }
+            units += (len == 4) ? 2 : 1;
+            pos += static_cast<size_t>(len);
+        }
+        if (units > std::numeric_limits<int32_t>::max()) {
+            result.status = OffsetMapStatus::InvalidSpan;
+            result.errorByte = target;
+            return result;
+        }
+        unitsAt[bi] = static_cast<int32_t>(units);
+    }
+
+    auto unitOf = [&](size_t bytePos) {
+        const auto it = std::lower_bound(bounds.begin(), bounds.end(), bytePos);
+        const size_t idx = static_cast<size_t>(it - bounds.begin());
+        return unitsAt[idx];
+    };
+
+    for (const ByteSpan &span : spans) {
+        if (span.start == span.end) {
+            const int32_t at = keepSentinel ? -1 : 0;
+            result.spans.push_back(keepSentinel ? Utf16Span{-1, -1} : Utf16Span{at, at});
+            continue;
+        }
+        result.spans.push_back(Utf16Span{unitOf(span.start), unitOf(span.end)});
+    }
+    return result;
 }
 
 Utf16ByteIndex::Utf16ByteIndex(std::string_view utf8) : utf8_(utf8) {

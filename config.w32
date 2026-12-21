@@ -6,7 +6,9 @@
 // nmake).  The extension never links against the onnxruntime core or ORT; it
 // resolves the core ABI entry at runtime.  utf8proc is vendored under
 // thirdparty/ and compiled in; optional components (jieba / hunspell /
-// fastText) remain feature-flagged and wired in later slices.
+// fastText) remain feature-flagged and wired in later slices. The Rust-backed
+// Tokenizer adapter is compiled on POSIX via the cargo staticlib in config.m4;
+// its MSVC staticlib link is wired in the Windows slice.
 
 var build_dir = get_define("BUILD_DIR");
 if (build_dir) {

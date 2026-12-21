@@ -21,7 +21,29 @@ struct Utf16Span {
     int32_t end = -1;
 };
 
-enum class OffsetMapStatus { Ok, InvalidUtf8 };
+/* Half-open byte span against the source UTF-8 text. */
+struct ByteSpan {
+    size_t start = 0;
+    size_t end = 0;
+};
+
+enum class OffsetMapStatus { Ok, InvalidUtf8, InvalidSpan, BoundaryInsideCodePoint };
+
+/* Result of mapping UTF-8 byte spans to UTF-16 unit spans. */
+struct OffsetMapResult {
+    OffsetMapStatus status = OffsetMapStatus::Ok;
+    size_t errorByte = 0;
+    std::vector<Utf16Span> spans;
+};
+
+/*
+ * Convert UTF-8 byte spans to UTF-16 unit spans.  When `keepSentinel` is true,
+ * an empty span keeps the {-1,-1} sentinel used for special / prefix tokens;
+ * otherwise it maps to a zero-width span at the current unit.
+ */
+OffsetMapResult mapUtf8SpansToUtf16(std::string_view utf8,
+                                    const std::vector<ByteSpan> &spans,
+                                    bool keepSentinel = true);
 
 /* One decoded code point with its byte span and UTF-16 unit span. */
 struct Utf8CodePoint {

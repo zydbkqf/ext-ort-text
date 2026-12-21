@@ -59,6 +59,45 @@ case $host_os in
     ;;
 esac
 
+dnl --- Rust-backed tokenizer static library -------------------------------
+dnl The tokenizer wraps the upstream `tokenizers` Rust crate, compiled here as
+dnl a staticlib and linked straight into the dynamic module. Cargo is required
+dnl at configure/build time; there is no runtime dlopen of a system Rust lib.
+ORT_TEXT_RUST_CARGO=""
+for ortt_cargo_cand in cargo "$HOME/.cargo/bin/cargo"; do
+  if command -v "$ortt_cargo_cand" >/dev/null 2>&1; then
+    ORT_TEXT_RUST_CARGO="$ortt_cargo_cand"
+    break
+  fi
+done
+if test -z "$ORT_TEXT_RUST_CARGO"; then
+  AC_MSG_ERROR([Rust cargo not found in PATH or ~/.cargo/bin; install Rust (https://rustup.rs) to build the tokenizer])
+fi
+
+ORT_TEXT_RUST_DIR="$abs_srcdir/rust/nitro_tokenizers"
+ORT_TEXT_RUST_ARCHIVE="$ORT_TEXT_RUST_DIR/target/release/libnitro_tokenizers.a"
+
+AC_MSG_CHECKING([building Rust tokenizer static library with $ORT_TEXT_RUST_CARGO])
+( cd "$ORT_TEXT_RUST_DIR" && "$ORT_TEXT_RUST_CARGO" build --release ) ||
+  AC_MSG_ERROR([failed to build the Rust tokenizer static library])
+if test ! -f "$ORT_TEXT_RUST_ARCHIVE"; then
+  AC_MSG_ERROR([Rust static library not produced: $ORT_TEXT_RUST_ARCHIVE])
+fi
+AC_MSG_RESULT([yes])
+
+ORT_TEXT_SHARED_LIBADD="$ORT_TEXT_RUST_ARCHIVE $ORT_TEXT_SHARED_LIBADD"
+
+case $host_os in
+  darwin*)
+    dnl CCRandomGenerateBytes comes from the Security framework.
+    ORT_TEXT_SHARED_LIBADD="$ORT_TEXT_SHARED_LIBADD -framework Security"
+    ;;
+  linux*)
+    PHP_ADD_LIBRARY([pthread], [1], [ORT_TEXT_SHARED_LIBADD])
+    PHP_ADD_LIBRARY([m], [1], [ORT_TEXT_SHARED_LIBADD])
+    ;;
+esac
+
 PHP_SUBST([ORT_TEXT_SHARED_LIBADD])
 
 PHP_NEW_EXTENSION([ort_text],
@@ -66,6 +105,7 @@ PHP_NEW_EXTENSION([ort_text],
    src/base/utf8_offset.cpp src/base/word_splitter.cpp src/base/sentence_break.cpp src/base/asset_path.cpp \
    src/base/sha256.cpp src/base/lemma_key.cpp \
    src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp src/rule/completer.cpp src/rule/readability.cpp src/rule/lemmatizer.cpp \
+   src/tokenizer/tokenizer_adapter.cpp \
    src/morph/en_rules.cpp src/morph/ud_features.cpp src/morph/paradigm_table.cpp src/morph/morph_engine.cpp \
    thirdparty/utf8proc/utf8proc.c \
    src/model/backend_contract.cpp src/model/engine_numeric.cpp src/model/engine_decode.cpp \

@@ -30,14 +30,17 @@ error instead of failing at load time.
   module.
 - A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux; MSVC on
   Windows).
+- A Rust toolchain (`cargo` / `rustc`, available on `PATH` or in `~/.cargo/bin`).
+  The configure step builds the `tokenizers` staticlib from `rust/nitro_tokenizers/`
+  and links it into the extension; no precompiled Rust binary is shipped.
 - The `ext-onnxruntime` core extension **≥ 0.5.18** (ABI v1 C table) loaded in
   the same PHP process. The text module consumes its public ABI header at build
   time but does not link its binary. Older core releases without the C table are
   rejected by the runtime ABI check.
-- **No third-party system library is required for P0.** Optional components
-  (segmentation dictionaries, spelling dictionaries, language-ID models, jieba
-  tables, utf8proc categories) are feature-flagged additions wired in later
-  slices; they must not block the P0 core build on any platform.
+- The rule engines need no third-party system library. utf8proc is vendored under
+  `thirdparty/`; optional components (segmentation dictionaries, spelling
+  dictionaries, language-ID models, jieba tables) are feature-flagged additions
+  wired in later slices.
 
 ## Build
 
@@ -69,6 +72,7 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `ReadabilityAnalyzer` | rule | `load`, `isLoaded`, `unload`, `analyze` |
 | `Lemmatizer` | rule | `load`, `isLoaded`, `unload`, `lemmatize`, `indexInfo` |
 | `Inflector` | rule | `load`, `isLoaded`, `unload`, `indexInfo`, `analyze`, `generate`, `paradigm` |
+| `Tokenizer` | rule | `load`, `isLoaded`, `unload`, `encode`, `decode`, `vocabSize` |
 
 ## Rule engines
 
@@ -133,14 +137,27 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   with `CONFIG_INVALID`; only `language: "en"` is accepted. `indexInfo()` shares
   the lemmatizer's six-field identity, with `headwordList: false` for the
   table-only build.
+- **`Tokenizer`** wraps the HuggingFace [`tokenizers`](https://github.com/huggingface/tokenizers)
+  Rust backend, loaded from a `tokenizer.json` asset supplied by the caller.
+  `load(['tokenizer' => <path>, 'maxLength' => 0])` builds the tokenizer;
+  `maxLength` of `0` disables truncation. `encode(text, ['addSpecialTokens' => true])`
+  returns `ids`, `tokens`, UTF-16 code-unit `offsets` (special/prefix tokens keep
+  the `[-1, -1]` sentinel), `wordIds` and `specialMask`. `decode(ids, ['skipSpecialTokens' => true])`
+  restores the decoded text; `vocabSize()` returns the vocabulary size or `null`
+  before a successful load. The tokenizer config and vocabulary are caller-supplied
+  assets: load `tokenizer.json` only from a trusted source, and verify the tokenizer
+  on real hardware before deployment. A malformed `tokenizer.json` rejects with
+  `MODEL_LOAD_FAILED`; an invalid-UTF-8 input rejects with `INVALID_UNICODE_INPUT`.
 
 ### Rule language boundary
 
-P0 has no jieba or tokenizer. The splitter treats ASCII letters/digits as one
-word and CJK ideographs as single-character tokens. This is ASCII/English
-basic word-level extraction; Chinese word-level extraction is not a complete
-jieba segmentation, and other languages are not claimed as fully supported.
-Rule-engine text that is not valid UTF-8 (overlong encodings, surrogates,
+The bundled rule engines have no jieba segmentation. The splitter treats ASCII
+letters/digits as one word and CJK ideographs as single-character tokens. This is
+ASCII/English basic word-level extraction; Chinese word-level extraction is not a
+complete jieba segmentation, and other languages are not claimed as fully supported.
+The `Tokenizer` class delegates real subword segmentation to the Rust `tokenizers`
+backend, so its coverage follows the loaded `tokenizer.json` rather than this rule
+splitter. Rule-engine text that is not valid UTF-8 (overlong encodings, surrogates,
 out-of-range code points) is rejected as `INVALID_UNICODE_INPUT`; an empty text
 and an encoding error are not conflated.
 

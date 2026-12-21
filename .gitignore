@@ -59,6 +59,9 @@
 # Editor / autoconf backup tilde files
 *~
 
+# Rust tokenizer crate build output
+/rust/nitro_tokenizers/target/
+
 # Office lock/temp files
 ~$*.docx
 
