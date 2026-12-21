@@ -24,16 +24,29 @@ if test "$PHP_HUNSPELL" != "no"; then
     PHP_ADD_INCLUDE([$ORTT_HUNSPELL_DIR/include])
   fi
   if test -n "$ORTT_HUNSPELL_DIR"; then
+    if test ! -f "$ORTT_HUNSPELL_DIR/include/hunspell.hxx"; then
+      AC_MSG_ERROR([hunspell.hxx not found under $ORTT_HUNSPELL_DIR/include; pass a valid Hunspell prefix])
+    fi
     PHP_ADD_LIBRARY([hunspell], [1], [ORT_TEXT_SHARED_LIBADD])
-    AC_CHECK_HEADER([hunspell.hxx],
-      [AC_DEFINE([HAVE_ORT_TEXT_HUNSPELL], [1], [Define to 1 to link the system Hunspell backend.])],
-      [AC_MSG_ERROR([hunspell.hxx not found under $ORTT_HUNSPELL_DIR/include; pass a valid Hunspell prefix])],
-      [[#include <hunspell.hxx>]])
+    AC_DEFINE([HAVE_ORT_TEXT_HUNSPELL], [1], [Define to 1 to link the system Hunspell backend.])
   else
-    PHP_ADD_LIBRARY([hunspell], [1], [ORT_TEXT_SHARED_LIBADD])
-    AC_CHECK_HEADER([hunspell.hxx],
-      [AC_DEFINE([HAVE_ORT_TEXT_HUNSPELL], [1], [Define to 1 to link the system Hunspell backend.])],
-      [AC_MSG_ERROR([hunspell.hxx not found; install the Hunspell development package or pass --with-hunspell=DIR])])
+    PKG_CHECK_MODULES([HUNSPELL], [hunspell],
+      [CPPFLAGS="$CPPFLAGS $HUNSPELL_CFLAGS"
+       CFLAGS="$CFLAGS $HUNSPELL_CFLAGS"
+       CXXFLAGS="$CXXFLAGS $HUNSPELL_CFLAGS"
+       ORT_TEXT_SHARED_LIBADD="$HUNSPELL_LIBS $ORT_TEXT_SHARED_LIBADD"],
+      [AC_MSG_ERROR([hunspell pkg-config module not found; install libhunspell-dev or pass --with-hunspell=DIR])])
+    ORTT_HUNSPELL_HDR=""
+    for ortt_inc in $(echo "$HUNSPELL_CFLAGS" | tr ' ' '\n' | sed 's/^-I//'); do
+      if test -f "$ortt_inc/hunspell.hxx"; then
+        ORTT_HUNSPELL_HDR="$ortt_inc/hunspell.hxx"
+        break
+      fi
+    done
+    if test -z "$ORTT_HUNSPELL_HDR"; then
+      AC_MSG_ERROR([hunspell.hxx not found; install the Hunspell development package or pass --with-hunspell=DIR])
+    fi
+    AC_DEFINE([HAVE_ORT_TEXT_HUNSPELL], [1], [Define to 1 to link the system Hunspell backend.])
   fi
 fi
 

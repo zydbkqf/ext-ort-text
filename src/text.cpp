@@ -3454,6 +3454,11 @@ PHP_MINIT_FUNCTION(ort_text) {
     lid_ce->create_object = ruleCreateObject;
     cjk_ce->create_object = ruleCreateObject;
     cjk_spell_ce->create_object = ruleCreateObject;
+#if defined(HAVE_ORT_TEXT_HUNSPELL)
+    REGISTER_LONG_CONSTANT("ORT_TEXT_WITH_HUNSPELL", 1, CONST_PERSISTENT);
+#else
+    REGISTER_LONG_CONSTANT("ORT_TEXT_WITH_HUNSPELL", 0, CONST_PERSISTENT);
+#endif
     return SUCCESS;
 }
 
@@ -3473,6 +3478,11 @@ PHP_MINFO_FUNCTION(ort_text) {
     php_info_print_table_start();
     php_info_print_table_header(2, "ort_text", "value");
     php_info_print_table_row(2, "version", PHP_ORT_TEXT_VERSION);
+#if defined(HAVE_ORT_TEXT_HUNSPELL)
+    php_info_print_table_row(2, "hunspell", "enabled");
+#else
+    php_info_print_table_row(2, "hunspell", "disabled");
+#endif
     php_info_print_table_end();
 }
 

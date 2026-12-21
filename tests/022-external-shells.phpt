@@ -1,8 +1,9 @@
 --TEST--
-External shells: fastText/cppjieba validate config paths; hunspell degrades to FEATURE_UNAVAILABLE
+External shells: fastText/cppjieba validate config paths; hunspell degrades to FEATURE_UNAVAILABLE (shell-only build)
 --SKIPIF--
 <?php
 if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
+if (defined('ORT_TEXT_WITH_HUNSPELL') && ORT_TEXT_WITH_HUNSPELL) die('skip hunspell compiled in; covered by 025-hunspell.phpt');
 ?>
 --FILE--
 <?php
@@ -17,7 +18,7 @@ $absFtz = sys_get_temp_dir() . '/ortt_shell.ftz';
 $absDict = sys_get_temp_dir() . '/ortt_shell.dict';
 $absHmm = sys_get_temp_dir() . '/ortt_shell.hmm';
 
-// SpellChecker (hunspell, deferred: shell only)
+// SpellChecker (hunspell, shell-only build; compiled-in path is 025-hunspell.phpt)
 try { (new SpellChecker())->load([]); }
 catch (\OnnxRuntime\Text\TextException $x) { echo 'spell no key: ', code($x), "\n"; }
 

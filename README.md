@@ -40,7 +40,9 @@ error instead of failing at load time.
 - The rule engines need no third-party system library. utf8proc, fastText and
   cppjieba are vendored under `thirdparty/` and compiled into the module; their
   dictionaries and models stay external (resolved by absolute path at load).
-  Hunspell is deferred (system package or backlog).
+  Hunspell is an optional dynamic link to the system library (`--with-hunspell`);
+  its dictionaries stay external. Without it the SpellChecker shell degrades to
+  `FEATURE_UNAVAILABLE`.
 
 ## Build
 
@@ -159,7 +161,8 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   `word`, `distance` and `score`; `options.maxCandidates` caps the list. The
   Hunspell backend is an optional dynamic link to the system library, enabled with
   `--with-hunspell[=DIR]` at configure time; Hunspell source is not vendored. A
-  build without it rejects with `FEATURE_UNAVAILABLE`.
+  build without it rejects with `FEATURE_UNAVAILABLE`; `ORT_TEXT_WITH_HUNSPELL`
+  exposes whether the backend was compiled in.
 - **`LanguageDetector`** wraps a fastText supervised language model. `load`
   takes an absolute `.ftz` (or `.bin`) `model` path; `detect(text, options?)`
   returns `{results: [{code, score}]}` (`options.topK` defaults to 1). The
@@ -383,9 +386,9 @@ does not redistribute their source or data.
 The dictionary/model assets carry their own licenses, which are independent of
 the backend library license. Confirm redistribution terms before shipping a
 specific `.aff`/`.dic` pair, language model or jieba dictionary with an
-application. fastText and cppjieba are compiled into the module; only the
-Hunspell backend is deferred, and its shell rejects with `FEATURE_UNAVAILABLE`
-until then.
+application. fastText and cppjieba are compiled into the module; the Hunspell
+backend is an optional dynamic link to the system library, and a build without
+it rejects SpellChecker with `FEATURE_UNAVAILABLE`.
 
 ## Tests
 
@@ -396,6 +399,8 @@ until then.
 # core extension and this module through a `-n` wrapper.
 bash tests/run-tests.sh
 
+# The compiled-in Hunspell PHPT (025) needs a dictionary via ORTT_HUNSPELL_DIC /
+# ORTT_HUNSPELL_AFF; otherwise it skips.
 # Zend-free engine harness: pooling/activation, L2/cosine, subword aggregation,
 # BIO merge, rerank scoring, NLI softmax, match adjudication, and the rule
 # segmentation/splitting/TextRank degradation paths against synthetic inputs.

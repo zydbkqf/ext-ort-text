@@ -4,6 +4,7 @@
 #include <fstream>
 #include <utility>
 
+#include "config.h"
 #include "text_error.h"
 
 #if defined(HAVE_ORT_TEXT_HUNSPELL)
