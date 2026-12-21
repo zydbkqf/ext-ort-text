@@ -93,6 +93,10 @@
    <file name="src/engine/fasttext_lid_adapter.cpp" role="src"/>
    <file name="src/engine/jieba_adapter.hpp" role="src"/>
    <file name="src/engine/jieba_adapter.cpp" role="src"/>
+   <file name="src/engine/hunspell_adapter.hpp" role="src"/>
+   <file name="src/engine/hunspell_adapter.cpp" role="src"/>
+   <file name="src/spell/cjk_spell_engine.hpp" role="src"/>
+   <file name="src/spell/cjk_spell_engine.cpp" role="src"/>
    <file name="src/morph/en_rules.h" role="src"/>
    <file name="src/morph/en_rules.cpp" role="src"/>
    <file name="src/morph/ud_features.h" role="src"/>
@@ -205,6 +209,8 @@
    <file name="tests/020-tokenizer.phpt" role="test"/>
    <file name="tests/021-tokenizer-errors.phpt" role="test"/>
    <file name="tests/022-external-shells.phpt" role="test"/>
+   <file name="tests/023-cjk-spell.phpt" role="test"/>
+   <file name="tests/024-text-entry.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
@@ -218,6 +224,9 @@
    <file name="tests/fixtures/completer_dict.txt" role="test"/>
    <file name="tests/fixtures/syllable_dict.txt" role="test"/>
    <file name="tests/fixtures/lemma_dict.txt" role="test"/>
+   <file name="tests/fixtures/cjk_lexicon.txt" role="test"/>
+   <file name="tests/fixtures/cjk_confusion.txt" role="test"/>
+   <file name="tests/fixtures/cjk_pinyin.txt" role="test"/>
    <file name="tests/fixtures/paradigm.bin" role="test"/>
    <file name="tests/fixtures/tiny_bpe_tokenizer.json" role="test"/>
    <file name="tests/fixtures/bert_ner/tokenizer.json" role="test"/>

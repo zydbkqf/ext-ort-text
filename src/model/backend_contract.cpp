@@ -271,6 +271,26 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
     c.maxBatchSize = asSize(config, "maxBatchSize", 1);
     c.maxSequenceLength = asSize(config, "maxSequenceLength", 0);
 
+    c.prefixDefault = enumString(config, "prefix", "common");
+    c.prefixQuery = enumString(config, "prefix", "query");
+    c.prefixPassage = enumString(config, "prefix", "passage");
+
+    zval *pad = zend_hash_str_find(Z_ARRVAL_P(config), "padding", sizeof("padding") - 1);
+    if (pad != nullptr && Z_TYPE_P(pad) == IS_ARRAY) {
+        zval *pid = zend_hash_str_find(Z_ARRVAL_P(pad), "tokenId", sizeof("tokenId") - 1);
+        if (pid != nullptr && !Z_ISUNDEF_P(pid)) {
+            if (Z_TYPE_P(pid) != IS_LONG) {
+                throw TextError(TextErrorCode::ConfigInvalid, "padding.tokenId must be a non-negative integer");
+            }
+            long padValue = Z_LVAL_P(pid);
+            if (padValue < 0) {
+                throw TextError(TextErrorCode::ConfigInvalid, "padding.tokenId must be a non-negative integer");
+            }
+            c.hasPadToken = true;
+            c.padTokenId = static_cast<int32_t>(padValue);
+        }
+    }
+
     const char *dtype = asString(config, "inputDtype");
     if (dtype != nullptr) {
         if (std::strcmp(dtype, "int32") == 0) {

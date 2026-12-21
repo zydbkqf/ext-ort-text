@@ -107,10 +107,6 @@ jobs:
             rust/nitro_tokenizers/target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust/nitro_tokenizers/Cargo.lock') }}
 
-      - name: Build the Rust tokenizer staticlib
-        working-directory: rust/nitro_tokenizers
-        run: cargo build --release
-
       - name: Build the extension
         uses: php/php-windows-builder/extension@v1
         with:

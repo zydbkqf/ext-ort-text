@@ -81,6 +81,16 @@ struct BackendContract {
     size_t maxBatchSize = 1;
     size_t maxSequenceLength = 0;  // 0 = no declared cap
 
+    // Per-call prefix chosen by task role; empty when the model adds none.
+    std::string prefixDefault;
+    std::string prefixQuery;
+    std::string prefixPassage;
+
+    // Pad id used by the text entry to pad rows to the rectangle; absent when
+    // the caller feeds ids directly and pads themselves.
+    bool hasPadToken = false;
+    int32_t padTokenId = 0;
+
     // Per-input ONNX dtype, resolved from session metadata at load. The int64
     // initializers are parser defaults only; a successfully loaded model always
     // carries the metadata-resolved dtype, and metadata unavailable rejects load.

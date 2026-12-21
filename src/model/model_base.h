@@ -57,6 +57,10 @@ public:
     std::shared_ptr<void> engine() const { return engine_; }
     void clearEngine() { engine_.reset(); }
 
+    /* Semantic matcher candidate references, supplied at load time. */
+    void setReferences(std::vector<std::string> references) { references_ = std::move(references); }
+    const std::vector<std::string> &references() const { return references_; }
+
     void clearSession() {
         if (hasSession_) {
             zval_ptr_dtor(&sessionRef_);
@@ -71,6 +75,7 @@ private:
     zval sessionRef_ = {};
     bool hasSession_ = false;
     std::shared_ptr<void> engine_;
+    std::vector<std::string> references_;
     std::string task_;
 };
 

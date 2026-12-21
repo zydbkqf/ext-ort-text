@@ -6,6 +6,37 @@ PHP_ADD_INCLUDE([$abs_srcdir/thirdparty/fasttext/src])
 PHP_ADD_INCLUDE([$abs_srcdir/thirdparty/cppjieba/include])
 PHP_ADD_INCLUDE([$abs_srcdir/thirdparty/cppjieba/include/cppjieba])
 
+dnl --- Hunspell (optional, dynamic link to the system shared library) ---------
+dnl Off by default: without --with-hunspell the SpellChecker shell degrades to
+dnl FEATURE_UNAVAILABLE. An explicit --with-hunspell[=DIR] probes the system
+dnl Hunspell headers and import library; a missing dependency aborts configure
+dnl rather than leaving a half-linked module. The library is linked dynamically,
+dnl not vendored; no Hunspell source ships in this package.
+AC_ARG_WITH([hunspell],
+  [AS_HELP_STRING([--with-hunspell[=DIR]], [link against the system Hunspell shared library])],
+  [PHP_HUNSPELL=$withval],
+  [PHP_HUNSPELL=no])
+
+if test "$PHP_HUNSPELL" != "no"; then
+  ORTT_HUNSPELL_DIR=""
+  if test "$PHP_HUNSPELL" != "yes"; then
+    ORTT_HUNSPELL_DIR="$PHP_HUNSPELL"
+    PHP_ADD_INCLUDE([$ORTT_HUNSPELL_DIR/include])
+  fi
+  if test -n "$ORTT_HUNSPELL_DIR"; then
+    PHP_ADD_LIBRARY([hunspell], [1], [ORT_TEXT_SHARED_LIBADD])
+    AC_CHECK_HEADER([hunspell.hxx],
+      [AC_DEFINE([HAVE_ORT_TEXT_HUNSPELL], [1], [Define to 1 to link the system Hunspell backend.])],
+      [AC_MSG_ERROR([hunspell.hxx not found under $ORTT_HUNSPELL_DIR/include; pass a valid Hunspell prefix])],
+      [[#include <hunspell.hxx>]])
+  else
+    PHP_ADD_LIBRARY([hunspell], [1], [ORT_TEXT_SHARED_LIBADD])
+    AC_CHECK_HEADER([hunspell.hxx],
+      [AC_DEFINE([HAVE_ORT_TEXT_HUNSPELL], [1], [Define to 1 to link the system Hunspell backend.])],
+      [AC_MSG_ERROR([hunspell.hxx not found; install the Hunspell development package or pass --with-hunspell=DIR])])
+  fi
+fi
+
 dnl The C++ standard applies to the C++ translation units only; the vendored
 dnl utf8proc C source is compiled by the C compiler and must not receive a
 dnl `-std=c++17` flag.
@@ -110,6 +141,8 @@ PHP_NEW_EXTENSION([ort_text],
    src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp src/rule/completer.cpp src/rule/readability.cpp src/rule/lemmatizer.cpp \
    src/tokenizer/tokenizer_adapter.cpp \
    src/engine/fasttext_lid_adapter.cpp src/engine/jieba_adapter.cpp \
+  src/engine/hunspell_adapter.cpp \
+  src/spell/cjk_spell_engine.cpp \
    src/morph/en_rules.cpp src/morph/ud_features.cpp src/morph/paradigm_table.cpp src/morph/morph_engine.cpp \
    thirdparty/utf8proc/utf8proc.c \
    thirdparty/fasttext/src/args.cc thirdparty/fasttext/src/autotune.cc thirdparty/fasttext/src/densematrix.cc \

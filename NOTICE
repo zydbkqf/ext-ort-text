@@ -13,11 +13,14 @@ registry / dlsym / global symbol fallback. The core extension must be loaded
 before any model runner is called.
 
 This extension bundles no dictionaries or language models: model weights,
-tokenizer vocabularies, the fastText language-ID model, the cppjieba dictionaries
-and rule dictionaries are supplied by the caller at runtime through absolute
-paths. The fastText and cppjieba source trees are vendored under `thirdparty/`
-and compiled into the module; Hunspell is deferred (system package or backlog)
-and its shell rejects with FEATURE_UNAVAILABLE until then.
+tokenizer vocabularies, the fastText language-ID model, the cppjieba dictionaries,
+rule dictionaries and the CJK spell-checker lexicon/confusion/pinyin tables are
+supplied by the caller at runtime through absolute paths. The fastText and cppjieba source trees are vendored under `thirdparty/`
+and compiled into the module. Hunspell is an optional, dynamically linked system
+library (enabled with `--with-hunspell[=DIR]`); no Hunspell source is vendored,
+and a build without it rejects with `FEATURE_UNAVAILABLE`. Hunspell is dual
+licensed under GPL-2.0 / LGPL-2.1 / MPL-1.1; the dynamic link here expects the
+LGPL-2.1 or MPL-1.1 option.
 
 Vendored library
 -----------------

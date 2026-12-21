@@ -89,12 +89,16 @@ std::vector<std::vector<Utf16Span>> parseOffsetMatrix(zval *zv) {
 }
 
 std::vector<std::string> parseStringList(zval *zv, const char *field) {
-    if (!isPackedArray(zv)) {
+    if (Z_TYPE_P(zv) != IS_ARRAY) {
         throw TextError(TextErrorCode::InvalidInput, std::string(field) + " must be a packed array of strings");
     }
-    std::vector<std::string> out;
     HashTable *rows = Z_ARRVAL_P(zv);
+    std::vector<std::string> out;
     out.reserve(rows->nNumOfElements);
+    if (rows->nNumOfElements == 0) return out;
+    if (!HT_IS_PACKED(rows)) {
+        throw TextError(TextErrorCode::InvalidInput, std::string(field) + " must be a packed array of strings");
+    }
     zval *entry;
     ZEND_HASH_FOREACH_VAL(rows, entry) {
         if (Z_TYPE_P(entry) != IS_STRING) {

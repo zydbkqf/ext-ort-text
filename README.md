@@ -58,13 +58,13 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 
 | Class | Kind | P0 entry points |
 | --- | --- | --- |
-| `Encoder` | model | `load`, `isLoaded`, `unload`, `encodeIds` |
-| `Classifier` | model | `load`, `isLoaded`, `unload`, `classifyIds` |
-| `Ner` | model | `load`, `isLoaded`, `unload`, `extractEntitiesIds` |
-| `Pos` | model | `load`, `isLoaded`, `unload`, `tagIds` |
-| `Reranker` | model | `load`, `isLoaded`, `unload`, `rerankIds` |
-| `GrammarChecker` | model | `load`, `isLoaded`, `unload`, `checkIds` |
-| `SemanticMatcher` | model | `load`, `isLoaded`, `unload`, `matchIds` |
+| `Encoder` | model | `load`, `isLoaded`, `unload`, `encodeIds`, `encode` |
+| `Classifier` | model | `load`, `isLoaded`, `unload`, `classifyIds`, `classify` |
+| `Ner` | model | `load`, `isLoaded`, `unload`, `extractEntitiesIds`, `extractEntities` |
+| `Pos` | model | `load`, `isLoaded`, `unload`, `tagIds`, `tag` |
+| `Reranker` | model | `load`, `isLoaded`, `unload`, `rerankIds`, `rerank` |
+| `GrammarChecker` | model | `load`, `isLoaded`, `unload`, `checkIds`, `check` |
+| `SemanticMatcher` | model | `load`, `isLoaded`, `unload`, `matchIds`, `setReferences`, `match` |
 | `SentenceSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
 | `KeywordExtractor` | rule | `load`, `isLoaded`, `unload`, `extract` |
 | `Summarizer` | rule | `load`, `isLoaded`, `unload`, `summarize` |
@@ -76,6 +76,7 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `SpellChecker` | rule | `load`, `isLoaded`, `unload`, `check` |
 | `LanguageDetector` | rule | `load`, `isLoaded`, `unload`, `detect` |
 | `CjkSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
+| `CjkSpellChecker` | rule | `load`, `isLoaded`, `unload`, `check` |
 
 ## Rule engines
 
@@ -153,10 +154,12 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   `MODEL_LOAD_FAILED`; an invalid-UTF-8 input rejects with `INVALID_UNICODE_INPUT`.
 - **`SpellChecker`** wraps a Hunspell spelling checker. `load` accepts one or more
   dictionaries, each an absolute `.aff`/`.dic` pair: either a single `{dic, aff}`
-  map at the top level, or a `dictionaries: [{dic, aff}]` list. `check(word)`
-  returns candidates with `word`, `distance` and `score`. The Hunspell backend is
-  deferred (system package or backlog); its shell validates the supplied paths
-  then rejects with `FEATURE_UNAVAILABLE`.
+  map at the top level, or a `dictionaries: [{dic, aff}]` list (the first pair is
+  loaded in this version). `check(word, options?)` returns candidates with
+  `word`, `distance` and `score`; `options.maxCandidates` caps the list. The
+  Hunspell backend is an optional dynamic link to the system library, enabled with
+  `--with-hunspell[=DIR]` at configure time; Hunspell source is not vendored. A
+  build without it rejects with `FEATURE_UNAVAILABLE`.
 - **`LanguageDetector`** wraps a fastText supervised language model. `load`
   takes an absolute `.ftz` (or `.bin`) `model` path; `detect(text, options?)`
   returns `{results: [{code, score}]}` (`options.topK` defaults to 1). The
@@ -166,6 +169,17 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   `segment(text, options?)` returns tokens with `text`, a UTF-16 `span`
   (`{start, end}`) and a `tag`. The cppjieba backend is compiled into the module;
   only the dictionaries are external.
+- **`CjkSpellChecker`** is a self-contained Chinese spelling checker
+  (homophone / shape / word confusion). `load` takes absolute dictionary paths:
+  `lexicon` (`word<ws>freq[<ws>tag]`, required), `confusion`
+  (`type<TAB>from<TAB>to<TAB>weight`, type = homophone/shape/word) and optional
+  `pinyin` (`char<TAB>syllable`); at least one of `confusion` and `pinyin` must
+  be supplied. Options: `maxCandidates` (defaults to 5),
+  `unknownCharacterCandidates` (defaults to false). `check(text, options?)`
+  returns suggestions with a UTF-16 `start`/`end`, the `original` span,
+  `candidates: [{text, score}]`, an `errorType` (`homophone`/`shape`/`word`) and
+  the span `score`. Ranking is lexicon-only; no n-gram context backend is bound.
+  All dictionaries are caller-supplied through absolute paths.
 
 ### Rule language boundary
 
@@ -200,8 +214,9 @@ No ABI handle or borrowed pointer survives the call.
   top-`K`; an absent `topK` keeps every document, an explicit `0` returns an
   empty set.
 - **GrammarChecker** reuses the classification head over already-encoded
-  sentences: one top label per row. Sentence splitting and rule suggestions are
-  the text entry point (later slice).
+  sentences: one top label per row. The `check(text)` entry encodes through the
+  injected tokenizer; sentence splitting and rule suggestions remain out of
+  scope.
 - **SemanticMatcher** runs NLI over an interleaved batch of `2N` rows (row `2i`
   forward, row `2i+1` backward for reference `i`). Per reference, entailment is
   `min(fwd, bwd)` and contradiction is `max(fwd, bwd)`; the label
@@ -245,6 +260,40 @@ The `model` config field is an asset identifier / provenance label only. Text
 does not read the file at that path, verify its existence, or open it; it is
 recorded alongside the contract. The callable session passed under `session`
 is what makes the backend executable.
+
+### Text entries
+
+Besides the `*Ids()` batch entry, each model exposes a text entry that encodes
+through the injected tokenizer and reuses the same run path:
+
+- `Encoder::encode(texts, options?)`, `Classifier::classify(texts, options?)`,
+  `Ner::extractEntities(texts, options?)`, `Pos::tag(texts)` take a single
+  sequence per row.
+- `Reranker::rerank(query, documents, options?)` encodes one `(query, document)`
+  pair per document; an empty `documents` list returns an empty ranked result
+  without running the Session. `SemanticMatcher::match(answer, options?)` encodes
+  both directions for every configured reference.
+- `GrammarChecker::check(text)` runs one classification row.
+
+Single-sequence entries accept `options.kind` (`"query"` or `"passage"`); it
+selects the matching role prefix, falling back to `common` when that prefix is
+omitted. An unknown `kind` is rejected as `CONFIG_INVALID`.
+
+The text entry requires a loaded tokenizer supplied at `load` under
+`tokenizer` as a `Tokenizer` instance; the model reuses that adapter instead of
+parsing its own `tokenizer.json`. The config also accepts:
+
+- `prefix`: `{common, query, passage}` role prefixes, prepended per call;
+  empty when omitted.
+- `padding.tokenId`: the id used to pad rows to the rectangle. A batch that
+  needs padding but declares no pad id is rejected as `CONFIG_INVALID`; the
+  mask is derived internally, it is not passed by the caller here.
+- `references`: candidate reference strings for the matcher, stored at load;
+  `setReferences(references)` replaces them after load. Empty or whitespace-only
+  entries are rejected as `CONFIG_INVALID`.
+
+The text entry pads rows to the widest encoded sequence (or the declared cap),
+so unlike the `*Ids()` contract the caller does not pad themselves.
 
 ## Execution provider boundary
 
