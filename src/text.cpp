@@ -263,21 +263,33 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
 
         zval *modelPath = zend_hash_str_find(config, "model", sizeof("model") - 1);
         if (modelPath == nullptr || Z_TYPE_P(modelPath) != IS_STRING) {
-            backend->state().failLoad();
-            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "model path is required");
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "model identifier is required");
         }
 
-        zval *session = zend_hash_str_find(config, "session", sizeof("session") - 1);
-        if (session != nullptr && !Z_ISUNDEF_P(session)) {
-            backend->setSession(session);
-        }
-
+        // Contract cross-validation first: an illegal task/field combination is
+        // refused before any Session is touched.
         zval configZv;
         ZVAL_ARR(&configZv, config);
         ortt::BackendContract contract = ortt::parseBackendContract(&configZv, task);
-        if (backend->hasSession()) {
-            ortt::resolveContractInputs(contract, backend->sessionRef());
+
+        // The caller supplies the Session; Text never builds one. A missing or
+        // unresolvable Session fails the load, so isLoaded() only reports a
+        // state that can actually execute.
+        zval *session = zend_hash_str_find(config, "session", sizeof("session") - 1);
+        if (session == nullptr || Z_ISUNDEF_P(session)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "session is required: the caller supplies a valid core Session");
         }
+        std::string sessionError;
+        php_ort_session_t handle = ortt::resolveSession(session, sessionError);
+        if (handle == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
+                                  "session is not a valid core session: " +
+                                  (sessionError.empty() ? "unresolvable" : sessionError));
+        }
+        backend->setSession(session);
+
+        ortt::resolveContractInputs(contract, backend->sessionRef());
         backend->setContract(std::move(contract));
 
         backend->registry().setCore(ortt::coreApiValid()

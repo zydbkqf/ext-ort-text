@@ -300,11 +300,21 @@ int32_t resolveIntTokenDtype(int32_t dtype) {
 }  // namespace
 
 void resolveContractInputs(BackendContract &contract, zval *sessionZ) {
-    if (sessionZ == nullptr) return;
+    if (sessionZ == nullptr) {
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        "session input metadata unavailable: no session");
+    }
 
     std::string error;
     const size_t count = sessionInputCount(sessionZ, error);
-    if (count == 0) return;  // metadata unavailable: keep pinned/default dtypes
+    if (count == 0) {
+        // A Session that cannot be resolved or whose input metadata cannot be
+        // read must fail the load; do not fall back to default dtypes and defer
+        // the failure to inference time.
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        "session input metadata unavailable: " +
+                        (error.empty() ? "model declares no inputs" : error));
+    }
 
     std::vector<CoreInputInfo> infos;
     infos.reserve(count);

@@ -1,15 +1,23 @@
 --TEST--
 *Ids() batch: strict integer/packed/wordId/offset validation rejects malformed input
 --SKIPIF--
-<?php if (!extension_loaded('ort_text')) die('skip ort_text not loaded'); ?>
+<?php
+if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
+if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
+if (!file_exists(__DIR__ . '/fixtures/text_contract.onnx')) die('skip contract fixture missing');
+?>
 --FILE--
 <?php
+use OnnxRuntime\Session;
 use OnnxRuntime\Text\Encoder;
 use OnnxRuntime\Text\Ner;
+
+$session = new Session(__DIR__ . '/fixtures/text_contract.onnx');
 
 $e = new Encoder();
 $e->load([
     "model" => "/tmp/x.onnx",
+    "session" => $session,
     "inputs" => ["inputIds" => "input_ids"],
     "outputs" => ["pooledEmbedding" => "pooler_output"],
     "pooling" => "none",
@@ -31,6 +39,7 @@ foreach ($cases as $label => $fn) {
 $n = new Ner();
 $n->load([
     "model" => "/tmp/n.onnx",
+    "session" => $session,
     "inputs" => ["inputIds" => "input_ids"],
     "outputs" => ["logits" => "logits"],
     "id2label" => ["O", "PER"],

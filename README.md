@@ -136,6 +136,23 @@ sequence dimension, a configured cap above it is refused at load. The NLI pair
 chunk keeps both directions in one inference so a chunk boundary never splits a
 forward/backward pair.
 
+## Load contract
+
+`load()` requires a valid core `Session` supplied by the caller. The text
+extension neither opens a model file nor constructs a session: a missing or
+unresolved session fails the load (`CONFIG_INVALID` when absent,
+`MODEL_LOAD_FAILED` when the value is not a usable session), and session
+metadata that cannot be read, or a contract that does not match the session's
+inputs, is rejected at load as `MODEL_CONTRACT_MISMATCH` rather than deferred to
+inference. `isLoaded()` is true only when the object actually holds a
+ready-to-run session; a configuration that parses but has no session is not a
+loaded model.
+
+The `model` config field is an asset identifier / provenance label only. Text
+does not read the file at that path, verify its existence, or open it; it is
+recorded alongside the contract. The callable session passed under `session`
+is what makes the backend executable.
+
 ## Execution provider boundary
 
 The text extension receives a Session that has already been constructed; it

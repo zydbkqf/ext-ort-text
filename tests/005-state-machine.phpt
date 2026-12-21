@@ -1,10 +1,17 @@
 --TEST--
 Object state machine: not loaded -> loaded -> already loaded -> unloaded, single-flight
 --SKIPIF--
-<?php if (!extension_loaded('ort_text')) die('skip ort_text not loaded'); ?>
+<?php
+if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
+if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
+if (!file_exists(__DIR__ . '/fixtures/text_contract.onnx')) die('skip contract fixture missing');
+?>
 --FILE--
 <?php
+use OnnxRuntime\Session;
 use OnnxRuntime\Text\Encoder;
+
+$session = new Session(__DIR__ . '/fixtures/text_contract.onnx');
 
 $e = new Encoder();
 echo 'fresh=', var_export($e->isLoaded(), true), "\n";
@@ -14,6 +21,7 @@ catch (\OnnxRuntime\Text\TextException $t) { echo 'run before load: ', explode('
 
 $e->load([
     "model" => "/tmp/x.onnx",
+    "session" => $session,
     "inputs" => ["inputIds" => "input_ids"],
     "outputs" => ["pooledEmbedding" => "pooler_output"],
     "pooling" => "none",

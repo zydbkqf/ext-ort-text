@@ -79,9 +79,13 @@
    <file name="tests/004-batch-validation.phpt" role="test"/>
    <file name="tests/005-state-machine.phpt" role="test"/>
    <file name="tests/006-contract-checks.phpt" role="test"/>
+   <file name="tests/007-load-session.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
+   <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
    <file name="tests/native_engine_stress.cpp" role="test"/>
+   <file name="tests/fixtures/gen_text_contract.py" role="test"/>
+   <file name="tests/fixtures/text_contract.onnx" role="test"/>
   </dir>
  </contents>
  <dependencies>
