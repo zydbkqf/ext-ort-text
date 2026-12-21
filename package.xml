@@ -143,6 +143,7 @@
    <file name="tests/019-inflector-ambiguity.phpt" role="test"/>
    <file name="tests/020-tokenizer.phpt" role="test"/>
    <file name="tests/021-tokenizer-errors.phpt" role="test"/>
+   <file name="tests/022-external-shells.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>

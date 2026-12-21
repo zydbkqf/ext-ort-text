@@ -63,6 +63,9 @@ zend_class_entry *readability_ce = nullptr;
 zend_class_entry *lemmatizer_ce = nullptr;
 zend_class_entry *inflector_ce = nullptr;
 zend_class_entry *tokenizer_ce = nullptr;
+zend_class_entry *spell_ce = nullptr;
+zend_class_entry *lid_ce = nullptr;
+zend_class_entry *cjk_ce = nullptr;
 
 zend_object_handlers model_handlers;
 zend_object_handlers rule_handlers;
@@ -1331,6 +1334,177 @@ static void zendTokenizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
+/* ---- External-component shells (hunspell / fastText / cppjieba) ---------- */
+
+// These three native components are not compiled into this build. Their
+// dictionaries and models stay external (resolved by absolute path at load),
+// and linking their native libraries is a later slice. The shells validate the
+// external asset paths up front so a bad configuration fails with
+// CONFIG_INVALID / ASSET_NOT_FOUND, while a call that reaches the component
+// itself rejects with FEATURE_UNAVAILABLE.
+
+static ortt::ModelPath shellRequirePath(HashTable *ht, const char *key, const char *what) {
+    zval *v = zend_hash_str_find(ht, key, std::strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v)) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, std::string(what) + " is required");
+    }
+    return ortt::parseModelPath(v, what);
+}
+
+static void shellFeatureUnavailable(const char *component) {
+    throw ortt::TextError(ortt::TextErrorCode::FeatureUnavailable,
+                          std::string("this build has no ") + component + " component");
+}
+
+static void shellCheckNotLoaded(ortt::ModelBackend *backend) {
+    if (backend == nullptr) {
+        throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+    }
+}
+
+// ---- SpellChecker (hunspell) ----
+
+static void zendSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        zval *dicts = zend_hash_str_find(ht, "dictionaries", sizeof("dictionaries") - 1);
+        if (dicts == nullptr || Z_ISUNDEF_P(dicts)) {
+            // A single {dic, aff} dictionary may also be given at the top level.
+            shellRequirePath(ht, "dic", "dic");
+            shellRequirePath(ht, "aff", "aff");
+        } else {
+            if (Z_TYPE_P(dicts) != IS_ARRAY) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "dictionaries must be an array");
+            }
+            HashTable *dh = Z_ARRVAL_P(dicts);
+            zval *entry = nullptr;
+            ZEND_HASH_FOREACH_VAL(dh, entry) {
+                if (Z_TYPE_P(entry) != IS_ARRAY) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "each dictionary must be an array");
+                }
+                shellRequirePath(Z_ARRVAL_P(entry), "dic", "dic");
+                shellRequirePath(Z_ARRVAL_P(entry), "aff", "aff");
+            } ZEND_HASH_FOREACH_END();
+        }
+        shellFeatureUnavailable("hunspell");
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
+
+static void zendSpellCheck(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *word;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(word)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    try {
+        shellCheckNotLoaded(backend);
+        shellFeatureUnavailable("hunspell");
+    } catch (...) {
+        convertCppException();
+    }
+}
+
+// ---- LanguageDetector (fastText) ----
+
+static void zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        shellRequirePath(ht, "model", "model");
+        shellFeatureUnavailable("fastText");
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
+
+static void zendLidDetect(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(text)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    try {
+        shellCheckNotLoaded(backend);
+        shellFeatureUnavailable("fastText");
+    } catch (...) {
+        convertCppException();
+    }
+}
+
+// ---- CjkSegmenter (cppjieba) ----
+
+static void zendCjkLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        shellRequirePath(ht, "dict", "dict");
+        shellRequirePath(ht, "hmm", "hmm");
+        if (zval *user = zend_hash_str_find(ht, "userDict", sizeof("userDict") - 1);
+            user != nullptr && !Z_ISUNDEF_P(user)) {
+            ortt::parseModelPath(user, "userDict");
+        }
+        shellFeatureUnavailable("cppjieba");
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
+
+static void zendCjkSegment(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(text)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    try {
+        shellCheckNotLoaded(backend);
+        shellFeatureUnavailable("cppjieba");
+    } catch (...) {
+        convertCppException();
+    }
+}
+
 /* ---- Inflector ----------------------------------------------------------- */
 
 struct InflectorState {
@@ -2202,6 +2376,28 @@ const zend_function_entry tokenizer_methods[] = {
     PHP_FE_END
 };
 
+const zend_function_entry spell_methods[] = {
+    {"load", zendSpellLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
+    {"check", zendSpellCheck, arginfo_text_options, 0, 0},
+    PHP_FE_END
+};
+const zend_function_entry lid_methods[] = {
+    {"load", zendLidLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
+    {"detect", zendLidDetect, arginfo_text_options, 0, 0},
+    PHP_FE_END
+};
+const zend_function_entry cjk_methods[] = {
+    {"load", zendCjkLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
+    {"segment", zendCjkSegment, arginfo_text_options, 0, 0},
+    PHP_FE_END
+};
+
 PHP_MINIT_FUNCTION(ort_text) {
     zend_class_entry ce;
 
@@ -2253,6 +2449,15 @@ PHP_MINIT_FUNCTION(ort_text) {
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Tokenizer", tokenizer_methods);
     tokenizer_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "SpellChecker", spell_methods);
+    spell_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "LanguageDetector", lid_methods);
+    lid_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "CjkSegmenter", cjk_methods);
+    cjk_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
     std::memcpy(&model_handlers, zend_get_std_object_handlers(), sizeof(model_handlers));
     model_handlers.offset = offsetof(ortt::zend::ModelObject, std);
     model_handlers.free_obj = modelFreeObject;
@@ -2277,6 +2482,9 @@ PHP_MINIT_FUNCTION(ort_text) {
     lemmatizer_ce->create_object = ruleCreateObject;
     inflector_ce->create_object = ruleCreateObject;
     tokenizer_ce->create_object = ruleCreateObject;
+    spell_ce->create_object = ruleCreateObject;
+    lid_ce->create_object = ruleCreateObject;
+    cjk_ce->create_object = ruleCreateObject;
     return SUCCESS;
 }
 

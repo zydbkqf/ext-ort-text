@@ -73,6 +73,9 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `Lemmatizer` | rule | `load`, `isLoaded`, `unload`, `lemmatize`, `indexInfo` |
 | `Inflector` | rule | `load`, `isLoaded`, `unload`, `indexInfo`, `analyze`, `generate`, `paradigm` |
 | `Tokenizer` | rule | `load`, `isLoaded`, `unload`, `encode`, `decode`, `vocabSize` |
+| `SpellChecker` | rule | `load`, `isLoaded`, `unload`, `check` |
+| `LanguageDetector` | rule | `load`, `isLoaded`, `unload`, `detect` |
+| `CjkSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
 
 ## Rule engines
 
@@ -148,6 +151,22 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   assets: load `tokenizer.json` only from a trusted source, and verify the tokenizer
   on real hardware before deployment. A malformed `tokenizer.json` rejects with
   `MODEL_LOAD_FAILED`; an invalid-UTF-8 input rejects with `INVALID_UNICODE_INPUT`.
+- **`SpellChecker`** wraps a Hunspell spelling checker. `load` accepts one or more
+  dictionaries, each an absolute `.aff`/`.dic` pair: either a single `{dic, aff}`
+  map at the top level, or a `dictionaries: [{dic, aff}]` list. `check(word)`
+  returns candidates with `word`, `distance` and `score`. The native Hunspell
+  backend is not compiled into this build: `load` validates the supplied paths
+  then rejects with `FEATURE_UNAVAILABLE`.
+- **`LanguageDetector`** wraps a fastText supervised language model. `load`
+  takes an absolute `.ftz` (or `.bin`) `model` path; `detect(text)` returns
+  predictions as `{code, score}`. The native fastText backend is not compiled
+  into this build: `load` validates the path then rejects with
+  `FEATURE_UNAVAILABLE`.
+- **`CjkSegmenter`** wraps a cppjieba Chinese segmenter. `load` takes an absolute
+  main dictionary `dict` and HMM model `hmm`, with an optional `userDict`;
+  `segment(text)` returns tokens with `text`, a UTF-16 `span`, and a `tag`. The
+  native cppjieba backend is not compiled into this build: `load` validates the
+  paths then rejects with `FEATURE_UNAVAILABLE`.
 
 ### Rule language boundary
 
@@ -298,6 +317,26 @@ resolves to the corresponding unavailable/asset error through the internal
 capability registry, which keeps compile-time, runtime-asset, session,
 core-capability and contract dimensions separate instead of collapsing them
 into one boolean.
+
+### Third-party backends and external assets
+
+The three rule shells above are backed by upstream libraries that are **not**
+compiled into this build; their dictionaries and models stay caller-supplied
+external assets resolved by absolute path at load time. The extension package
+does not redistribute their source or data.
+
+| Shell | Backend | Upstream | Backend license | External asset |
+| --- | --- | --- | --- | --- |
+| `SpellChecker` | Hunspell | [hunspell/hunspell](https://github.com/hunspell/hunspell) | GPL-2.0-or-later | `.aff` / `.dic` dictionary pair |
+| `LanguageDetector` | fastText | [facebookresearch/fastText](https://github.com/facebookresearch/fastText) | MIT | `.ftz` / `.bin` supervised model (e.g. `lid.176.ftz`) |
+| `CjkSegmenter` | cppjieba | [yanyiwu/cppjieba](https://github.com/yanyiwu/cppjieba) | MIT (limonp MIT) | main dict, HMM model, optional user dict |
+| `Tokenizer` | HF `tokenizers` | [huggingface/tokenizers](https://github.com/huggingface/tokenizers) | Apache-2.0 (compiled in; see `NOTICE`) | `tokenizer.json` |
+
+The dictionary/model assets carry their own licenses, which are independent of
+the backend library license. Confirm redistribution terms before shipping a
+specific `.aff`/`.dic` pair, language model or jieba dictionary with an
+application. Linking the native Hunspell, fastText and cppjieba backends is a
+later slice; until then their shells reject with `FEATURE_UNAVAILABLE`.
 
 ## Tests
 
