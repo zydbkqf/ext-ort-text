@@ -70,6 +70,15 @@ int main() {
         check(!isAbsolutePath("../rel"), "dot-dot-slash path is relative");
 #endif
         check(!isAbsolutePath(""), "empty path is not absolute");
+
+        // UNC must carry a non-empty server and share; incomplete forms reject.
+        check(isValidUncPath("\\\\server\\share"), "UNC backslash server+share is valid");
+        check(isValidUncPath("//server/share"), "UNC forward slash server+share is valid");
+        check(!isValidUncPath("\\\\"), "bare double separator is not a UNC path");
+        check(!isValidUncPath("//"), "bare double slash is not a UNC path");
+        check(!isValidUncPath("\\\\server"), "UNC without share is rejected");
+        check(!isValidUncPath("\\\\server\\"), "UNC with empty share is rejected");
+        check(!isValidUncPath("\\\\\\\\"), "UNC with empty server is rejected");
     }
 
     /* ---- Activation ---------------------------------------------------- */
