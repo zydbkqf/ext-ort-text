@@ -1,5 +1,6 @@
 #include "base/asset_path.h"
 
+#include <cctype>
 #include <fstream>
 #include <string>
 
@@ -11,6 +12,19 @@ namespace {
 
 bool isSupportedBase(std::string_view base) {
     return base == "absolute";
+}
+
+// Accept POSIX `/`, Windows drive `C:\` / `C:/`, and UNC `\\server\share` /
+// `//server/share`.  Anything relative (including `./` or `../`) is rejected.
+bool isAbsolutePath(std::string_view p) {
+    if (p.empty()) return false;
+    if (p[0] == '/' || p[0] == '\\') return true;
+    if (p.size() >= 3 &&
+        std::isalpha(static_cast<unsigned char>(p[0])) && p[1] == ':' &&
+        (p[2] == '\\' || p[2] == '/')) {
+        return true;
+    }
+    return false;
 }
 
 // Caller-supplied dictionary/rule bytes are external input: cap the file size
@@ -25,6 +39,9 @@ ModelPath parseModelPath(zval *zv, const char *field) {
         mp.path.assign(Z_STRVAL_P(zv), Z_STRLEN_P(zv));
         if (mp.path.empty()) {
             throw TextError(TextErrorCode::ConfigInvalid, std::string(field) + " path must not be empty");
+        }
+        if (!isAbsolutePath(mp.path)) {
+            throw TextError(TextErrorCode::ConfigInvalid, std::string(field) + " must be an absolute filesystem path");
         }
         return mp;
     }
@@ -43,6 +60,9 @@ ModelPath parseModelPath(zval *zv, const char *field) {
     mp.path.assign(Z_STRVAL_P(pathZ), Z_STRLEN_P(pathZ));
     if (mp.path.empty()) {
         throw TextError(TextErrorCode::ConfigInvalid, std::string(field) + ".path must not be empty");
+    }
+    if (!isAbsolutePath(mp.path)) {
+        throw TextError(TextErrorCode::ConfigInvalid, std::string(field) + ".path must be an absolute filesystem path");
     }
 
     zval *baseZ = zend_hash_str_find(ht, "base", sizeof("base") - 1);

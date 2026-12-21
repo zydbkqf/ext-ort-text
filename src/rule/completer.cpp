@@ -1,9 +1,8 @@
 #include "rule/completer.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
-#include <cstdlib>
+#include <string>
 
 namespace ortt {
 
@@ -53,9 +52,10 @@ bool isSpace(char character) {
 
 /*
  * Frequency is a non-negative finite decimal: digits with at most one decimal
- * point.  Scientific notation, a leading/trailing dot, a sign, NaN and Inf are
- * all rejected.  `endptr` must reach the end, so `1.2.3` cannot slip through as
- * `1.2`, and an overflowing magnitude cannot become Inf and divide into NaN.
+ * point.  Parsed by hand so the dictionary format is independent of the process
+ * locale (a de_DE LC_NUMERIC could otherwise swap the decimal separator).
+ * Scientific notation, a leading/trailing dot, a sign, NaN and Inf are
+ * rejected; an overflowing magnitude cannot become Inf and divide into NaN.
  */
 bool parseFrequency(const std::string &field, double &out) {
     if (field.empty()) return false;
@@ -64,15 +64,27 @@ bool parseFrequency(const std::string &field, double &out) {
         if (character == '.') {
             ++dots;
             if (dots > 1) return false;
-        } else if (!std::isdigit(static_cast<unsigned char>(character))) {
+        } else if (character < '0' || character > '9') {
             return false;
         }
     }
     if (field.front() == '.' || field.back() == '.') return false;
 
-    char *end = nullptr;
-    const double value = std::strtod(field.c_str(), &end);
-    if (end != field.c_str() + field.size()) return false;
+    double value = 0.0;
+    size_t i = 0;
+    while (i < field.size() && field[i] != '.') {
+        value = value * 10.0 + (field[i] - '0');
+        ++i;
+    }
+    if (i < field.size() && field[i] == '.') {
+        ++i;
+        double scale = 10.0;
+        while (i < field.size()) {
+            value += (field[i] - '0') / scale;
+            scale *= 10.0;
+            ++i;
+        }
+    }
     if (!std::isfinite(value) || value < 0.0) return false;
     out = value;
     return true;

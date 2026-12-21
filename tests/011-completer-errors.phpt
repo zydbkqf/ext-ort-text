@@ -17,6 +17,18 @@ catch (\OnnxRuntime\Text\TextException $t) { echo 'no dict: ', code($t), "\n"; }
 try { (new Completer())->load(["dictionary" => __DIR__ . '/fixtures/does-not-exist.txt']); }
 catch (\OnnxRuntime\Text\TextException $t) { echo 'missing file: ', code($t), "\n"; }
 
+try { (new Completer())->load(["dictionary" => "./fixtures/completer_dict.txt"]); }
+catch (\OnnxRuntime\Text\TextException $t) { echo 'relative path: ', code($t), "\n"; }
+
+try { (new Completer())->load(["dictionary" => ["path" => "./fixtures/completer_dict.txt", "base" => "absolute"]]); }
+catch (\OnnxRuntime\Text\TextException $t) { echo 'relative map path: ', code($t), "\n"; }
+
+$bad = tempnam(sys_get_temp_dir(), 'ortt_bad_freq');
+file_put_contents($bad, "hello 1.2.3\n");
+try { (new Completer())->load(["dictionary" => $bad]); }
+catch (\OnnxRuntime\Text\TextException $t) { echo 'malformed frequency: ', code($t), "\n"; }
+@unlink($bad);
+
 try { (new Completer())->load(["dictionary" => __DIR__ . '/fixtures/completer_dict.txt', "scorer" => "ngram"]); }
 catch (\OnnxRuntime\Text\TextException $t) { echo 'ngram scorer: ', code($t), "\n"; }
 
@@ -44,6 +56,9 @@ catch (\OnnxRuntime\Text\TextException $t) { echo 'empty dict: ', code($t), "\n"
 --EXPECT--
 no dict: CONFIG_INVALID
 missing file: ASSET_NOT_FOUND
+relative path: CONFIG_INVALID
+relative map path: CONFIG_INVALID
+malformed frequency: MODEL_LOAD_FAILED
 ngram scorer: FEATURE_UNAVAILABLE
 ngram field on frequency: CONFIG_INVALID
 complete before load: NOT_LOADED

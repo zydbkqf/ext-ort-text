@@ -47,9 +47,10 @@ struct ReadabilityMetric {
 using ReadabilityMetrics = std::vector<std::pair<std::string, ReadabilityMetric>>;
 
 /* Applies the frozen formulas over one shared set of counts. Never returns
- * NaN, Inf or -0.  `characterCount` counts every code point (spaces, punctuation
- * and digits included); `letterCount` counts ASCII letters only, which is the
- * Coleman–Liau `L`. */
+ * NaN, Inf or -0.  `characterCount` counts every code point except CR/LF
+ * (spaces, punctuation and digits included); `letterCount` counts ASCII letters
+ * only, which is the Coleman–Liau `L`; `avgWordLength` averages in-word code
+ * points. */
 ReadabilityMetrics computeReadability(std::string_view utf8, const std::vector<std::string> &words,
                                       int32_t sentenceCount, const SyllableCounter &syllables);
 

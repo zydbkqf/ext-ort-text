@@ -103,9 +103,10 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   sentences for English, applies a frozen vowel-group syllable rule (overridable
   by an optional `word<TAB>count` table), and reports Flesch Reading Ease,
   Flesch–Kincaid Grade, Coleman–Liau and ARI alongside the raw counts.
-  `characterCount` counts every code point (spaces, punctuation and digits
-  included); `letterCount` counts ASCII letters only and is the Coleman–Liau
-  `L`. Chinese segmentation and `auto` language detection are later slices and
+  `characterCount` counts every code point except CR/LF (spaces, punctuation and
+  digits included); `letterCount` counts ASCII letters only and is the
+  Coleman–Liau `L`; `avgWordLength` averages in-word code points. Chinese
+  segmentation and `auto` language detection are later slices and
   reject with `LANGUAGE_UNAVAILABLE`; `wordSegmentation: "jieba"` rejects with
   `FEATURE_UNAVAILABLE`.
 - **`Lemmatizer`** lemmatizes English words through a fixed chain: dictionary
