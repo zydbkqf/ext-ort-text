@@ -522,6 +522,14 @@ void validateContractOutputs(BackendContract &c, zval *sessionZ) {
                 throw TextError(TextErrorCode::ModelContractMismatch,
                                 "s_rel class count does not match the deprel labels");
             }
+            // Static sentence axes must agree across heads; dynamic axes (0) are skipped.
+            for (size_t axis = 1; axis <= 2; ++axis) {
+                if (arc.shape[axis] > 0 && rel.shape[axis] > 0 &&
+                    arc.shape[axis] != rel.shape[axis]) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "s_arc and s_rel sentence axes do not match");
+                }
+            }
 
             int posIdx = findOut(c.posOutput);
             if (posIdx >= 0) {
@@ -532,6 +540,10 @@ void validateContractOutputs(BackendContract &c, zval *sessionZ) {
                     static_cast<size_t>(pos.shape[2]) != c.id2upos.size()) {
                     throw TextError(TextErrorCode::ModelContractMismatch,
                                     "s_pos class count does not match the upos labels");
+                }
+                if (arc.shape[1] > 0 && pos.shape[1] > 0 && arc.shape[1] != pos.shape[1]) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "s_arc and s_pos sentence axes do not match");
                 }
             }
             break;

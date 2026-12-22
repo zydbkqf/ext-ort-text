@@ -57,6 +57,56 @@ float secondBestScore(const std::vector<float> &scores, size_t n, size_t row, in
     return second;
 }
 
+/**
+ * Normalize to a single ROOT: keep the ROOT whose arc-to-root score is highest,
+ * reroute every other former ROOT to a non-ROOT head. Returns the kept ROOT's
+ * 1-based id. A former ROOT with no usable non-ROOT head hangs off the kept root.
+ */
+int32_t enforceSingleRoot(std::vector<int32_t> &heads,
+                          const std::vector<float> &scores, size_t n) {
+    std::vector<size_t> roots;
+    for (size_t row = 0; row < n; ++row) {
+        if (heads[row] == 0) roots.push_back(row);
+    }
+
+    if (roots.empty()) {
+        size_t rootRow = 0;
+        float best = -std::numeric_limits<float>::infinity();
+        bool found = false;
+        for (size_t row = 0; row < n; ++row) {
+            const float score = scoreAt(scores, n, row, 0);
+            if (!isUsable(score)) continue;
+            if (!found || score > best) { rootRow = row; best = score; found = true; }
+        }
+        heads[rootRow] = 0;
+        return static_cast<int32_t>(rootRow) + 1;
+    }
+
+    size_t keep = roots[0];
+    for (size_t r : roots) {
+        if (scoreAt(scores, n, r, 0) > scoreAt(scores, n, keep, 0)) keep = r;
+    }
+    const int32_t rootId = static_cast<int32_t>(keep) + 1;
+
+    for (size_t r : roots) {
+        if (r == keep) continue;
+        int32_t replacement = -1;
+        float replacementScore = -std::numeric_limits<float>::infinity();
+        for (size_t col = 1; col <= n; ++col) {
+            if (col == r + 1) continue;
+            const float score = scoreAt(scores, n, r, col);
+            if (!isUsable(score)) continue;
+            if (closesCycle(heads, static_cast<int32_t>(r) + 1, static_cast<int32_t>(col))) continue;
+            if (replacement < 0 || score > replacementScore) {
+                replacement = static_cast<int32_t>(col);
+                replacementScore = score;
+            }
+        }
+        heads[r] = replacement >= 0 ? replacement : rootId;
+    }
+    return rootId;
+}
+
 /** Collects every node that sits on a cycle; empty when the graph is a forest. */
 std::vector<int32_t> cycleMembers(const std::vector<int32_t> &heads) {
     const size_t n = heads.size();
@@ -165,27 +215,23 @@ DependencyDecodeResult decodeDependencySentence(
         }
     }
 
-    if (std::none_of(heads.begin(), heads.end(), [](int32_t head) { return head == 0; })) {
-        int32_t rootRow = -1;
-        float rootScore = -std::numeric_limits<float>::infinity();
-        for (size_t row = 0; row < n; ++row) {
-            const float score = scoreAt(arcScores, n, row, 0);
-            if (!isUsable(score)) continue;
-            if (rootRow < 0 || score > rootScore) {
-                rootRow = static_cast<int32_t>(row);
-                rootScore = score;
+    if (hasRelScores && relClasses != 0) {
+        for (const float score : *relScores) {
+            if (!std::isfinite(score)) {
+                result.status = DependencyDecodeStatus::ShapeMismatch;
+                return result;
             }
         }
-        if (rootRow < 0) {
-            result.status = DependencyDecodeStatus::NoValidHead;
-            result.errorIndex = 0;
-            return result;
-        }
-        heads[static_cast<size_t>(rootRow)] = 0;
     }
+
+    // Normalize to a single ROOT before cycle repair so a rerouted node cannot
+    // introduce a second root.
+    const int32_t rootId = enforceSingleRoot(heads, arcScores, n);
 
     // Break cycles one at a time: the node with the smallest margin between its
     // current head and its best alternative is the least committed, so it moves.
+    // The ROOT column is off-limits once the single root is fixed; a victim with
+    // no usable alternative hangs off the kept root instead of reopening root.
     for (size_t guard = 0; guard <= n; ++guard) {
         const auto members = cycleMembers(heads);
         if (members.empty()) break;
@@ -208,7 +254,7 @@ DependencyDecodeResult decodeDependencySentence(
         const auto row = static_cast<size_t>(victim - 1);
         int32_t replacement = -1;
         float replacementScore = -std::numeric_limits<float>::infinity();
-        for (size_t column = 0; column <= n; ++column) {
+        for (size_t column = 1; column <= n; ++column) {
             if (column == row + 1 || column == static_cast<size_t>(heads[row])) continue;
             const float score = scoreAt(arcScores, n, row, column);
             if (!isUsable(score)) continue;
@@ -218,7 +264,7 @@ DependencyDecodeResult decodeDependencySentence(
                 replacementScore = score;
             }
         }
-        heads[row] = replacement >= 0 ? replacement : 0;
+        heads[row] = replacement >= 0 ? replacement : rootId;
     }
 
     if (!isSingleRootedTree(heads)) {

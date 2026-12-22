@@ -1,5 +1,5 @@
 --TEST--
-Dependency parser (UD EWT biaffine) real fixture: assets, rel/pos vocabulary and the ROOT-slot token mapping integrity only. The engine fills the ROOT slot with token id 1 ([CLS]) and pads with id 0 ([PAD]). The PHP DependencyParser engine is not ported yet (#351); decode assertions land with it. SKIP if the weights are absent.
+Dependency parser (UD EWT biaffine) real fixture: rel/pos vocabulary integrity, the ROOT-slot token mapping and an end-to-end parse. The engine fills the ROOT slot with token id 1 ([CLS]) and pads with id 0 ([PAD]). SKIP if the weights are absent.
 --SKIPIF--
 <?php
 require __DIR__ . '/fixtures/real_fixture_helper.php';
@@ -24,7 +24,11 @@ foreach (['model', 'config', 'tokenizer', 'labels'] as $role) {
 
 $vocabs = json_decode(file_get_contents($assets['labels']), true);
 $dense = static function (array $table): bool {
-    $ids = array_values($table);
+    $ids = [];
+    foreach ($table as $id) {
+        if (!is_int($id) || $id < 0) return false;
+        $ids[] = $id;
+    }
     sort($ids);
     return $ids === range(0, count($ids) - 1);
 };
@@ -51,9 +55,15 @@ $rootOk = ($idToContent[1] ?? null) === '[CLS]'
     && ($idToContent[0] ?? null) === '[PAD]'
     && ($contentToId['[PAD]'] ?? -1) === 0;
 
-// Flip label=>id into an id=>label table ordered by id (dense 0..n-1).
-$deprel = array_values(array_flip($vocabs['rel_vocab']));
-$upos = array_values(array_flip($vocabs['pos_vocab']));
+// Flip label=>id into an id=>label table. Order by numeric id explicitly: the
+// JSON object is not guaranteed to list labels in id order, so the id=>label
+// mapping must not depend on insertion order.
+$deprelById = array_flip($vocabs['rel_vocab']);
+ksort($deprelById, SORT_NUMERIC);
+$deprel = array_values($deprelById);
+$uposById = array_flip($vocabs['pos_vocab']);
+ksort($uposById, SORT_NUMERIC);
+$upos = array_values($uposById);
 $deprelSet = array_flip($deprel);
 $uposSet = array_flip($upos);
 

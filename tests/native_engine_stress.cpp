@@ -837,8 +837,62 @@ int main() {
         if (res5.status == DependencyDecodeStatus::Ok) {
             std::vector<int32_t> heads;
             for (const auto &t : res5.tree.tokens) heads.push_back(t.head);
+            size_t roots = 0;
+            for (const int32_t h : heads) if (h == 0) ++roots;
+            check(roots == 1, "parser: repair keeps exactly one root");
             check(isSingleRootedTree(heads), "parser: repaired graph is a single-rooted tree");
         }
+
+        // Two tokens both pick ROOT: the higher-scoring root survives, the other
+        // hangs off it instead of reopening a second root.
+        DependencySentence twoRoot;
+        for (const char *w : {"a", "b"}) {
+            DependencyTokenSpan t;
+            t.text = w;
+            twoRoot.tokens.push_back(t);
+        }
+        // row0: root=10, self=mask, token2=8; row1: root=5, token1=2, self=mask.
+        std::vector<float> arcTwoRoot = {10.f, NEG, 8.f, 5.f, 2.f, NEG};
+        auto res6 = decodeDependencySentence(twoRoot, arcTwoRoot, {0, 1}, nullptr, labels, 512);
+        check(res6.status == DependencyDecodeStatus::Ok, "parser: two roots normalized to one");
+        if (res6.status == DependencyDecodeStatus::Ok) {
+            std::vector<int32_t> heads;
+            for (const auto &t : res6.tree.tokens) heads.push_back(t.head);
+            check(heads[0] == 0 && heads[1] == 1, "parser: kept root, other hangs off it");
+            check(isSingleRootedTree(heads), "parser: normalized graph is a tree");
+        }
+
+        // No token picks ROOT: the best ROOT candidate is forced as the single root.
+        DependencySentence noRoot;
+        for (const char *w : {"a", "b"}) {
+            DependencyTokenSpan t;
+            t.text = w;
+            noRoot.tokens.push_back(t);
+        }
+        std::vector<float> arcNoRoot = {6.f, NEG, 8.f, 3.f, 8.f, NEG};
+        auto res7 = decodeDependencySentence(noRoot, arcNoRoot, {0, 1}, nullptr, labels, 512);
+        check(res7.status == DependencyDecodeStatus::Ok, "parser: missing root restored");
+        if (res7.status == DependencyDecodeStatus::Ok) {
+            std::vector<int32_t> heads;
+            for (const auto &t : res7.tree.tokens) heads.push_back(t.head);
+            check(heads[0] == 0 && heads[1] == 1, "parser: restored root, child hangs off");
+            check(isSingleRootedTree(heads), "parser: restored graph is a tree");
+        }
+
+        // A non-finite relation distribution is rejected before any head work.
+        DependencySentence nanSent;
+        nanSent.tokens.push_back({"x", 0, 1});
+        std::vector<float> arcOne = {10.f, NEG};
+        std::vector<float> relNaN(1 * 2 * 2, 0.0f);
+        relNaN[0] = std::numeric_limits<float>::quiet_NaN();
+        auto res8 = decodeDependencySentence(nanSent, arcOne, {}, nullptr, labels, 512, &relNaN);
+        check(res8.status == DependencyDecodeStatus::ShapeMismatch,
+              "parser: non-finite rel scores rejected");
+
+        // Every arc candidate is unusable: no legal head can be assembled.
+        std::vector<float> arcNone = {NEG, NEG};
+        auto res9 = decodeDependencySentence(nanSent, arcNone, {0}, nullptr, labels, 512);
+        check(res9.status == DependencyDecodeStatus::NoValidHead, "parser: no usable head");
 
         // Aligner: whitespace/pure-punctuation tokens are dropped, spans kept.
         auto spans = splitSentences("Hello world!");

@@ -656,6 +656,12 @@ std::vector<std::vector<DependencyTree>> runDependencyParser(
                           relScores.begin() + static_cast<std::ptrdiff_t>(i * (n + 1) * relClasses));
                 if (posData != nullptr) {
                     const float *posRow = posData + (b * width + i + 1) * uposClasses;
+                    for (size_t k = 0; k < uposClasses; ++k) {
+                        if (!std::isfinite(posRow[k])) {
+                            throw TextError(TextErrorCode::ModelContractMismatch,
+                                            "upos scores contain a non-finite value");
+                        }
+                    }
                     uposIds.push_back(static_cast<int32_t>(
                         std::max_element(posRow, posRow + uposClasses) - posRow));
                 }

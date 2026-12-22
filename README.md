@@ -326,6 +326,16 @@ No ABI handle or borrowed pointer survives the call.
   (0 = ROOT, otherwise a 1-based in-sentence index), `deprel`, and optional
   `upos`; offsets are UTF-16 code units against the input text.
 
+The word splitter here is a general rule-based tokenizer, not the UD/EWT
+training tokenizer: contractions, hyphenated compounds, possessives and mixed
+digit/punctuation expressions may segment differently from what the parser was
+trained on, which can affect parse quality. Pure-punctuation tokens are dropped,
+so the tree cannot express a dependency on a punctuation mark itself; this is
+the current model-adaptation strategy, not a universal parser contract.
+
+`parse()` is atomic: if any sentence in the call fails to decode, the whole
+call rejects rather than returning partial trees for the other inputs.
+
 Batches are chunked to `maxBatchSize` inside each runner; `BATCH_TOO_LARGE` does
 not escape the method. A declared `maxSequenceLength` rejects rows whose
 sequence length exceeds it as `INPUT_TOO_LONG`; when the session exposes a
