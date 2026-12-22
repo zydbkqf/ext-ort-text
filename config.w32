@@ -6,10 +6,9 @@
 // nmake).  The extension never links against the onnxruntime core or ORT; it
 // resolves the core ABI entry at runtime.  utf8proc is vendored under
 // thirdparty/ and compiled in (UTF8PROC_STATIC avoids the dllimport decl).
-// cppjieba (header-only) and fastText sources are listed below.  Source paths
-// use escaped backslashes so the SDK splits them into per-subdir obj output
-// dirs.  Hunspell is deferred (system package or backlog) and is not listed
-// here.  The Rust-backed tokenizer adapter links the cargo staticlib produced
+// cppjieba (header-only) and fastText sources are listed below.  Hunspell is an
+// optional system dependency (see the --with-hunspell block below); its adapter
+// source is listed in the EXTENSION source string.  The Rust-backed tokenizer adapter links the cargo staticlib produced
 // in rust\nitro_tokenizers (see the Rust staticlib section below).
 
 var build_dir = get_define("BUILD_DIR");
@@ -75,32 +74,54 @@ if (!FSO.FileExists(orttRustLib)) {
 ADD_FLAG("LDFLAGS_ORT_TEXT", "/LIBPATH:\"" + orttRustLibDir + "\"");
 ADD_FLAG("LIBS_ORT_TEXT", "nitro_tokenizers.lib ntdll.lib synchronization.lib");
 
-// Optional Hunspell backend (dynamic link to the system shared library). Off by
-// default: without --with-hunspell the SpellChecker shell degrades to
+// Optional Hunspell backend (dynamic or static link to the system library).
+// Off by default: without --with-hunspell the SpellChecker shell degrades to
 // FEATURE_UNAVAILABLE. An explicit --with-hunspell=DIR probes DIR\include for
-// hunspell.hxx and DIR\lib for the import library; a missing dependency aborts
-// configure. No Hunspell source is vendored here.
-ARG_WITH("hunspell", "Link against the system Hunspell shared library", "no");
+// hunspell.hxx and DIR\lib for the import/static library; a missing dependency
+// aborts configure. No Hunspell source is vendored here.
+ARG_WITH("hunspell", "Link against the system Hunspell library", "no");
 
 if (PHP_HUNSPELL != "no") {
 	if (PHP_HUNSPELL == "yes") {
-		ERROR("--with-hunspell requires a directory containing include\\hunspell.hxx and lib\\hunspell.lib");
+		ERROR("--with-hunspell requires a prefix containing include\\hunspell\\hunspell.hxx (or include\\hunspell.hxx) and lib\\<hunspell>.lib");
 	}
 	var orttHunspellDir = PHP_HUNSPELL;
-	var orttHunspellInclude = orttHunspellDir + "\\include";
-	var orttHunspellLib = orttHunspellDir + "\\lib";
 	if (!FSO.FolderExists(orttHunspellDir)) {
 		ERROR("Hunspell directory does not exist: " + orttHunspellDir);
 	}
-	if (!FSO.FileExists(orttHunspellInclude + "\\hunspell.hxx")) {
-		ERROR("hunspell.hxx not found in " + orttHunspellInclude);
+	// vcpkg installs the public headers under include\hunspell\; a flat prefix
+	// may place hunspell.hxx directly in include\.
+	var orttHunspellIncludeCandidates = [
+		orttHunspellDir + "\\include\\hunspell",
+		orttHunspellDir + "\\include"
+	];
+	var orttHunspellInclude = null;
+	for (var orttH = 0; orttH < orttHunspellIncludeCandidates.length; orttH++) {
+		if (FSO.FileExists(orttHunspellIncludeCandidates[orttH] + "\\hunspell.hxx")) {
+			orttHunspellInclude = orttHunspellIncludeCandidates[orttH];
+			break;
+		}
 	}
-	if (!FSO.FileExists(orttHunspellLib + "\\hunspell.lib")) {
-		ERROR("hunspell.lib not found in " + orttHunspellLib);
+	if (orttHunspellInclude === null) {
+		ERROR("hunspell.hxx not found under " + orttHunspellDir + "\\include");
+	}
+	// The autotools build names the library libhunspell-1.7; other layouts may
+	// ship hunspell.lib. Pick the first that exists.
+	var orttHunspellLibDir = orttHunspellDir + "\\lib";
+	var orttHunspellLibNames = ["libhunspell-1.7.lib", "hunspell-1.7.lib", "libhunspell.lib", "hunspell.lib"];
+	var orttHunspellLib = null;
+	for (var orttL = 0; orttL < orttHunspellLibNames.length; orttL++) {
+		if (FSO.FileExists(orttHunspellLibDir + "\\" + orttHunspellLibNames[orttL])) {
+			orttHunspellLib = orttHunspellLibNames[orttL];
+			break;
+		}
+	}
+	if (orttHunspellLib === null) {
+		ERROR("Hunspell library not found in " + orttHunspellLibDir);
 	}
 	ADD_FLAG("CFLAGS_ORT_TEXT", "/I\"" + orttHunspellInclude + "\"");
-	ADD_FLAG("LDFLAGS_ORT_TEXT", "/LIBPATH:\"" + orttHunspellLib + "\"");
-	ADD_FLAG("LIBS_ORT_TEXT", "hunspell.lib");
+	ADD_FLAG("LDFLAGS_ORT_TEXT", "/LIBPATH:\"" + orttHunspellLibDir + "\"");
+	ADD_FLAG("LIBS_ORT_TEXT", orttHunspellLib);
 	AC_DEFINE("HAVE_ORT_TEXT_HUNSPELL", 1, "Define to 1 to link the system Hunspell backend.");
 }
 

@@ -107,6 +107,15 @@ jobs:
             rust/nitro_tokenizers/target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust/nitro_tokenizers/Cargo.lock') }}
 
+      - name: Install Hunspell via vcpkg
+        shell: pwsh
+        run: |
+          & "C:\vcpkg\vcpkg.exe" install hunspell:x64-windows
+          Write-Host "--- hunspell headers ---"
+          Get-ChildItem "C:\vcpkg\installed\x64-windows\include" -Recurse -Filter "hunspell.hxx" | Select-Object -ExpandProperty FullName
+          Write-Host "--- hunspell libraries ---"
+          Get-ChildItem "C:\vcpkg\installed\x64-windows\lib" -Filter "*.lib" | Select-Object -ExpandProperty Name
+
       - name: Build the extension
         uses: php/php-windows-builder/extension@v1
         with:
@@ -114,3 +123,4 @@ jobs:
           arch: x64
           ts: nts
           run-tests: false
+          args: '--with-hunspell=C:\vcpkg\installed\x64-windows'

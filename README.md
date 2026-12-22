@@ -426,6 +426,9 @@ CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this
 extension, runs the Zend-free engine harness (ASan/UBSan), and then the PHPT
 suite. A separate advisory Windows 2025 job (PHP 8.5) reproduces the MSVC cargo
-staticlib build and module link; it is not a release blocker. Real-model
-end-to-end tests and a periodic CPU-path job are later slices; PHPTs skip when
-the extension or a required asset is absent.
+staticlib build and module link; it installs Hunspell through vcpkg
+(`hunspell:x64-windows`, dynamic import library) and configures with
+`--with-hunspell=<vcpkg installed root>` to exercise the MSVC Hunspell backend
+linkage. It is not a release blocker. Real-model end-to-end tests and a periodic
+CPU-path job are later slices; PHPTs skip when the extension or a required asset
+is absent.
