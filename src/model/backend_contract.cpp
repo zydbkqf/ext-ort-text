@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core_bridge.h"
+#include "dependency/dependency_types.h"
 #include "text_error.h"
 #include "zend_hash.h"
 
@@ -90,6 +91,12 @@ std::vector<std::string> asLabelList(zval *ht, const char *key) {
     return labels;
 }
 
+std::vector<std::string> labelListSection(zval *ht, const char *section, const char *key) {
+    zval *sec = zend_hash_str_find(Z_ARRVAL_P(ht), section, std::strlen(section));
+    if (sec == nullptr || Z_TYPE_P(sec) != IS_ARRAY) return {};
+    return asLabelList(sec, key);
+}
+
 int labelIndex(const std::vector<std::string> &labels, const char *wanted) {
     for (size_t i = 0; i < labels.size(); ++i) {
         if (labels[i] == wanted) return static_cast<int>(i);
@@ -106,6 +113,7 @@ const char *taskName(TaskKind task) {
         case TaskKind::Reranker: return "rerank";
         case TaskKind::Nli: return "nli";
         case TaskKind::Grammar: return "grammar";
+        case TaskKind::Parse: return "parse";
     }
     return "model";
 }
@@ -239,6 +247,23 @@ void validateTaskContract(BackendContract &c) {
             }
             break;
         }
+        case TaskKind::Parse: {
+            if (c.hasScoreMode) {
+                throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
+            }
+            rejectEmbeddingOutputs(c, task);
+            if (!c.attentionMask.empty() || !c.typeIds.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'parse' feeds subwords only; it takes no attention mask or type ids");
+            }
+            if (c.id2deprel.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid, "task 'parse' needs labels.deprel");
+            }
+            if (c.maxTokens == 0) {
+                throw TextError(TextErrorCode::ConfigInvalid, "task 'parse' needs maxTokens");
+            }
+            break;
+        }
     }
 }
 
@@ -320,8 +345,18 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
                                  directionMap, "matchDirection", MatchDirection::Both);
 
     c.id2label = asLabelList(config, "id2label");
+    c.id2deprel = labelListSection(config, "labels", "deprel");
+    c.id2upos = labelListSection(config, "labels", "upos");
     c.maxBatchSize = asSize(config, "maxBatchSize", 1);
     c.maxSequenceLength = asSize(config, "maxSequenceLength", 0);
+    c.maxTokens = asSize(config, "maxTokens", 0);
+
+    c.arcOutput = enumString(config, "outputs", "arc");
+    if (c.arcOutput.empty()) c.arcOutput = "s_arc";
+    c.relOutput = enumString(config, "outputs", "rel");
+    if (c.relOutput.empty()) c.relOutput = "s_rel";
+    c.posOutput = enumString(config, "outputs", "pos");
+    if (c.posOutput.empty()) c.posOutput = "s_pos";
 
     c.prefixDefault = enumString(config, "prefix", "common");
     c.prefixQuery = enumString(config, "prefix", "query");
@@ -465,6 +500,42 @@ void validateContractOutputs(BackendContract &c, zval *sessionZ) {
             }
             break;
         }
+        case TaskKind::Parse: {
+            int arcIdx = findOut(c.arcOutput);
+            if (arcIdx < 0) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "model has no output '" + c.arcOutput + "'");
+            }
+            const CoreOutputInfo &arc = outs[arcIdx];
+            requireFloat(arc, "arc scores");
+            requireRank(arc, 3, "arc scores");
+
+            int relIdx = findOut(c.relOutput);
+            if (relIdx < 0) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "model has no output '" + c.relOutput + "'");
+            }
+            const CoreOutputInfo &rel = outs[relIdx];
+            requireFloat(rel, "relation scores");
+            requireRank(rel, 4, "relation scores");
+            if (rel.shape[3] > 0 && static_cast<size_t>(rel.shape[3]) != c.id2deprel.size()) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "s_rel class count does not match the deprel labels");
+            }
+
+            int posIdx = findOut(c.posOutput);
+            if (posIdx >= 0) {
+                const CoreOutputInfo &pos = outs[posIdx];
+                requireFloat(pos, "upos scores");
+                requireRank(pos, 3, "upos scores");
+                if (pos.shape[2] > 0 && !c.id2upos.empty() &&
+                    static_cast<size_t>(pos.shape[2]) != c.id2upos.size()) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "s_pos class count does not match the upos labels");
+                }
+            }
+            break;
+        }
         case TaskKind::Classifier:
         case TaskKind::Grammar:
         case TaskKind::Reranker:
@@ -601,6 +672,22 @@ void resolveContractInputs(BackendContract &contract, zval *sessionZ) {
     if (idsDtype < 0) {
         throw TextError(TextErrorCode::ModelContractMismatch,
                         "input '" + contract.inputIds + "' dtype must be int32/int64");
+    }
+    if (contract.task == TaskKind::Parse) {
+        const auto &shape = infos[contract.inputIdsIndex].shape;
+        if (shape.size() != 3) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "subwords input must be rank 3");
+        }
+        if (shape[2] >= 0 && static_cast<size_t>(shape[2]) != kSubwordsPerWord) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "subwords must hold exactly " + std::to_string(kSubwordsPerWord) +
+                                " slots per word");
+        }
+        if (idsDtype != PHP_ORT_TENSOR_INT64) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "subwords input must be int64");
+        }
     }
     contract.inputIdsDtype = idsDtype;
     if (contract.maskIndex >= 0) {

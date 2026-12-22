@@ -24,7 +24,7 @@ typedef struct _zval_struct zval;
 
 namespace ortt {
 
-enum class TaskKind { Embedding, Classifier, Ner, Pos, Reranker, Nli, Grammar };
+enum class TaskKind { Embedding, Classifier, Ner, Pos, Reranker, Nli, Grammar, Parse };
 enum class TypeIdsMode { None, Auto, Zeros };
 
 enum class Pooling { Cls, Mean, Max, None };
@@ -64,6 +64,13 @@ struct BackendContract {
     std::string pooledEmbedding;
     std::string logits;
 
+    // Dependency parser heads: biaffine arc scores, per-head relation scores and
+    // optional UPOS scores. The POS head is absent when the graph exposes no
+    // `s_pos` output.
+    std::string arcOutput;
+    std::string relOutput;
+    std::string posOutput;
+
     // Resolved task-head output name: `outputs.outputName` when present, else
     // `outputs.logits`.  The runner reads this single name; no positional or
     // count-based fallback is applied.
@@ -84,6 +91,11 @@ struct BackendContract {
 
     std::vector<std::string> id2label;
 
+    // Dependency parser label tables: relation labels and UPOS labels, indexed
+    // by model class id. Both must be dense 0..n-1 by construction.
+    std::vector<std::string> id2deprel;
+    std::vector<std::string> id2upos;
+
     // NLI columns resolved by label name (entailment / neutral / contradiction);
     // -1 until the lookup succeeds.
     int nliEntailment = -1;
@@ -92,6 +104,7 @@ struct BackendContract {
 
     size_t maxBatchSize = 1;
     size_t maxSequenceLength = 0;  // 0 = no declared cap
+    size_t maxTokens = 0;  // parser per-sentence word cap; 0 = no declared cap
 
     // Per-call prefix chosen by task role; empty when the model adds none.
     std::string prefixDefault;

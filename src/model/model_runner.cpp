@@ -6,8 +6,11 @@
 #include <cstring>
 #include <limits>
 
+#include "dependency/dependency_aligner.h"
+#include "dependency/dependency_decoder.h"
 #include "id_batch.h"
 #include "model/engine_numeric.h"
+#include "tokenizer/tokenizer_adapter.hpp"
 #include "text_error.h"
 
 namespace ortt {
@@ -498,6 +501,188 @@ MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
         pairs.push_back(pair);
     }
     return decideMatch(pairs, thresholds, contract.matchDirection);
+}
+
+namespace {
+
+struct FlatSentence {
+    size_t textIndex;
+    DependencySentence sentence;
+};
+
+}  // namespace
+
+std::vector<std::vector<DependencyTree>> runDependencyParser(
+    zval *sessionZ, const BackendContract &contract, const DependencyLabelSet &labels,
+    TokenizerAdapter &adapter, const std::vector<std::string> &texts) {
+    std::vector<std::vector<DependencyTree>> out(texts.size());
+
+    std::vector<FlatSentence> flat;
+    for (size_t t = 0; t < texts.size(); ++t) {
+        const std::string &input = texts[t];
+        if (input.empty()) continue;
+
+        const SentenceBreakResult spans = splitSentences(input);
+        if (spans.status == SentenceBreakStatus::InvalidUtf8) {
+            throw TextError(TextErrorCode::InvalidUnicodeInput,
+                            "text " + std::to_string(t) + " is not well-formed UTF-8");
+        }
+        if (spans.status != SentenceBreakStatus::Ok) {
+            throw TextError(TextErrorCode::InferenceFailed, "sentence splitting overflowed offsets");
+        }
+
+        const DependencyAlignResult aligned = alignDependencyTokens(input, spans.spans);
+        if (aligned.status == DependencyAlignStatus::InvalidUtf8) {
+            throw TextError(TextErrorCode::InvalidUnicodeInput,
+                            "text " + std::to_string(t) + " is not well-formed UTF-8");
+        }
+        if (aligned.status != DependencyAlignStatus::Ok) {
+            throw TextError(TextErrorCode::InferenceFailed, "dependency token alignment failed");
+        }
+
+        for (const DependencySentence &sentence : aligned.sentences) {
+            if (sentence.tokens.size() > contract.maxTokens) {
+                throw TextError(TextErrorCode::InputTooLong,
+                                "sentence at " + std::to_string(sentence.start) + " has " +
+                                    std::to_string(sentence.tokens.size()) + " tokens, maxTokens is " +
+                                    std::to_string(contract.maxTokens));
+            }
+            flat.push_back(FlatSentence{t, sentence});
+        }
+    }
+    if (flat.empty()) return out;
+
+    const size_t relClasses = labels.deprel.size();
+    const size_t uposClasses = labels.upos.size();
+    const bool hasPos = uposClasses != 0;
+    const size_t chunk = contract.maxBatchSize == 0 ? 1 : contract.maxBatchSize;
+
+    for (size_t begin = 0; begin < flat.size(); begin += chunk) {
+        const size_t count = std::min(chunk, flat.size() - begin);
+        size_t width = 1;
+        for (size_t b = 0; b < count; ++b) {
+            width = std::max(width, flat[begin + b].sentence.tokens.size() + 1);
+        }
+        const size_t rows = count * width;
+        const size_t batchRelStride = width * relClasses;
+
+        std::vector<int64_t> grid(rows * kSubwordsPerWord, 0);
+        for (size_t b = 0; b < count; ++b) {
+            const FlatSentence &item = flat[begin + b];
+            const size_t base = b * width;
+            grid[base * kSubwordsPerWord] = kRootSlotToken;
+            const auto &tokens = item.sentence.tokens;
+            for (size_t i = 0; i < tokens.size(); ++i) {
+                TokenizedSequence encoded;
+                const TokenizerError error = adapter.encode(tokens[i].text, false, encoded);
+                if (error != TokenizerError::None) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "tokenizer failed on dependency token '" + tokens[i].text + "'");
+                }
+                if (encoded.ids.empty()) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "tokenizer produced no ids for dependency token '" + tokens[i].text + "'");
+                }
+                if (encoded.ids.size() > kSubwordsPerWord) {
+                    throw TextError(TextErrorCode::InputTooLong,
+                                    "dependency token '" + tokens[i].text + "' needs " +
+                                        std::to_string(encoded.ids.size()) + " subwords, the model accepts " +
+                                        std::to_string(kSubwordsPerWord));
+                }
+                const size_t row = (base + i + 1) * kSubwordsPerWord;
+                for (size_t s = 0; s < encoded.ids.size(); ++s) {
+                    grid[row + s] = static_cast<int64_t>(encoded.ids[s]);
+                }
+            }
+        }
+
+        const std::vector<int64_t> shape{static_cast<int64_t>(count),
+                                         static_cast<int64_t>(width),
+                                         static_cast<int64_t>(kSubwordsPerWord)};
+        std::vector<RunInputDesc> descs;
+        descs.push_back({grid.data(), grid.size() * sizeof(int64_t), shape, PHP_ORT_TENSOR_INT64});
+
+        CoreRunResult result = runDescs(sessionZ, descs);
+        if (!result.available) {
+            throw TextError(TextErrorCode::FeatureUnavailable, result.error);
+        }
+        if (!result.runOk) {
+            throw TextError(TextErrorCode::InferenceFailed,
+                            result.error.empty() ? "inference failed" : result.error);
+        }
+
+        const CoreOutput &arc = pickOutput(result, contract.arcOutput, "arc scores");
+        const CoreOutput &rel = pickOutput(result, contract.relOutput, "relation scores");
+        if (arc.shape.size() != 3 || static_cast<size_t>(arc.shape[0]) != count ||
+            static_cast<size_t>(arc.shape[1]) != width || static_cast<size_t>(arc.shape[2]) != width) {
+            throw TextError(TextErrorCode::InferenceFailed, "s_arc shape does not match the batch");
+        }
+        if (rel.shape.size() != 4 || static_cast<size_t>(rel.shape[0]) != count ||
+            static_cast<size_t>(rel.shape[1]) != width || static_cast<size_t>(rel.shape[2]) != width ||
+            static_cast<size_t>(rel.shape[3]) != relClasses) {
+            throw TextError(TextErrorCode::InferenceFailed, "s_rel shape does not match the batch");
+        }
+
+        const CoreOutput *pos = nullptr;
+        if (hasPos) {
+            pos = &pickOutput(result, contract.posOutput, "upos scores");
+            if (pos->shape.size() != 3 || static_cast<size_t>(pos->shape[0]) != count ||
+                static_cast<size_t>(pos->shape[1]) != width ||
+                static_cast<size_t>(pos->shape[2]) != uposClasses) {
+                throw TextError(TextErrorCode::InferenceFailed, "s_pos shape does not match the batch");
+            }
+        }
+
+        const float *arcData = readFloat(arc, "arc scores");
+        const float *relData = readFloat(rel, "relation scores");
+        const float *posData = pos != nullptr ? readFloat(*pos, "upos scores") : nullptr;
+
+        for (size_t b = 0; b < count; ++b) {
+            const FlatSentence &item = flat[begin + b];
+            const DependencySentence &sentence = item.sentence;
+            const size_t n = sentence.tokens.size();
+
+            std::vector<float> arcScores(n * (n + 1));
+            std::vector<float> relScores(n * (n + 1) * relClasses);
+            std::vector<int32_t> uposIds;
+            uposIds.reserve(n);
+
+            for (size_t i = 0; i < n; ++i) {
+                const float *source = arcData + (b * width + i + 1) * width;
+                std::copy(source, source + n + 1,
+                          arcScores.begin() + static_cast<std::ptrdiff_t>(i * (n + 1)));
+                const float *relSource = relData + (b * width + i + 1) * batchRelStride;
+                std::copy(relSource, relSource + (n + 1) * relClasses,
+                          relScores.begin() + static_cast<std::ptrdiff_t>(i * (n + 1) * relClasses));
+                if (posData != nullptr) {
+                    const float *posRow = posData + (b * width + i + 1) * uposClasses;
+                    uposIds.push_back(static_cast<int32_t>(
+                        std::max_element(posRow, posRow + uposClasses) - posRow));
+                }
+            }
+
+            DependencyDecodeResult decoded = decodeDependencySentence(
+                sentence, arcScores, {}, posData != nullptr ? &uposIds : nullptr,
+                labels, contract.maxTokens, relClasses != 0 ? &relScores : nullptr);
+
+            switch (decoded.status) {
+                case DependencyDecodeStatus::Ok:
+                    break;
+                case DependencyDecodeStatus::LabelOutOfRange:
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "the model emitted a label id outside the label resource");
+                case DependencyDecodeStatus::TokenLimitExceeded:
+                    throw TextError(TextErrorCode::InputTooLong, "sentence exceeds maxTokens");
+                case DependencyDecodeStatus::EmptySentence:
+                    continue;
+                case DependencyDecodeStatus::ShapeMismatch:
+                case DependencyDecodeStatus::NoValidHead:
+                    throw TextError(TextErrorCode::InferenceFailed, "dependency decoding failed");
+            }
+            out[item.textIndex].push_back(std::move(decoded.tree));
+        }
+    }
+    return out;
 }
 
 }  // namespace ortt

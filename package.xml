@@ -61,6 +61,11 @@
    <file name="src/model/engine_match.cpp" role="src"/>
    <file name="src/model/model_runner.h" role="src"/>
    <file name="src/model/model_runner.cpp" role="src"/>
+   <file name="src/dependency/dependency_types.h" role="src"/>
+   <file name="src/dependency/dependency_aligner.h" role="src"/>
+   <file name="src/dependency/dependency_aligner.cpp" role="src"/>
+   <file name="src/dependency/dependency_decoder.h" role="src"/>
+   <file name="src/dependency/dependency_decoder.cpp" role="src"/>
    <file name="src/base/utf8_offset.h" role="src"/>
    <file name="src/base/utf8_offset.cpp" role="src"/>
    <file name="src/base/word_splitter.h" role="src"/>

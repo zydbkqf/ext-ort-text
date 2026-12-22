@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core_bridge.h"
+#include "dependency/dependency_types.h"
 #include "id_batch.h"
 #include "model/backend_contract.h"
 #include "model/engine_decode.h"
@@ -65,6 +66,13 @@ std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &cont
  * contradiction, aggregated both ways, then decided against the thresholds. */
 MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
                             const IdBatch &batch, const MatchThresholds &thresholds);
+
+/* Dependency parser: split and align the input, pack one 3D subword grid per
+ * batch, read the biaffine arc/relation (and optional UPOS) heads, decode each
+ * sentence into a single-rooted tree. Results align 1:1 with `texts`. */
+std::vector<std::vector<DependencyTree>> runDependencyParser(
+    zval *sessionZ, const BackendContract &contract, const DependencyLabelSet &labels,
+    class TokenizerAdapter &adapter, const std::vector<std::string> &texts);
 
 }  // namespace ortt
 

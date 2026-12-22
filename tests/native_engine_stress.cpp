@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,8 @@
 #include "base/sha256.h"
 #include "base/path_absolute.h"
 #include "capability_report.h"
+#include "dependency/dependency_aligner.h"
+#include "dependency/dependency_decoder.h"
 #include "utf8proc.h"
 
 namespace {
@@ -724,6 +727,131 @@ int main() {
             if (pinyin != nullptr) {
                 check(pinyin->serves == std::vector<std::string>{"suggest"}, "pinyin unit serves suggest");
             }
+        }
+    }
+
+    /* ---- Dependency parser decoder -------------------------------------- */
+    {
+        const float NEG = -std::numeric_limits<float>::infinity();
+
+        DependencyLabelSet labels;
+        labels.deprel = {"root", "dep"};
+        labels.upos = {"NOUN", "DET"};
+
+        DependencySentence sent;
+        sent.start = 0;
+        sent.end = 13;
+        const char *words[] = {"The", "cat", "sat"};
+        const int32_t offs[][2] = {{0, 3}, {4, 7}, {8, 11}};
+        for (int i = 0; i < 3; ++i) {
+            DependencyTokenSpan t;
+            t.text = words[i];
+            t.start = offs[i][0];
+            t.end = offs[i][1];
+            sent.tokens.push_back(t);
+        }
+
+        // Arc rows score heads [root, self, h2, h3]; the self column is masked.
+        std::vector<float> arc = {
+            10.f, NEG, NEG, NEG,
+            NEG, 10.f, NEG, NEG,
+            NEG, 10.f, NEG, NEG,
+        };
+        std::vector<int32_t> relIds = {0, 1, 1};
+        std::vector<int32_t> upos = {1, 0, 1};
+        auto res = decodeDependencySentence(sent, arc, relIds, &upos, labels, 512);
+        check(res.status == DependencyDecodeStatus::Ok, "parser: simple tree decodes ok");
+        if (res.status == DependencyDecodeStatus::Ok) {
+            const auto &tk = res.tree.tokens;
+            check(tk.size() == 3, "parser: three tokens");
+            check(tk[0].head == 0 && tk[1].head == 1 && tk[2].head == 1,
+                  "parser: heads root/1/1");
+            check(tk[0].deprel == "root" && tk[1].deprel == "dep" && tk[2].deprel == "dep",
+                  "parser: deprel mapped from relIds");
+            check(tk[0].upos && *tk[0].upos == "DET" && tk[1].upos && *tk[1].upos == "NOUN",
+                  "parser: upos mapped");
+            check(tk[0].index == 1 && tk[1].index == 2 && tk[2].index == 3,
+                  "parser: 1-based index");
+            check(tk[1].text == "cat" && tk[1].start == 4 && tk[1].end == 7,
+                  "parser: span preserved");
+        }
+
+        // Per-head relation distribution: argmax is taken at the selected head.
+        DependencyLabelSet relLabels;
+        relLabels.deprel = {"a", "b", "c"};
+        DependencySentence two;
+        two.start = 0;
+        two.end = 8;
+        for (const char *w : {"x", "y"}) {
+            DependencyTokenSpan t;
+            t.text = w;
+            two.tokens.push_back(t);
+        }
+        std::vector<float> arc2 = {10.f, NEG, NEG, NEG, 10.f, NEG};
+        // row 2, head 1: class 2 ("c") wins.
+        std::vector<float> relScores(2 * 3 * 3, 0.0f);
+        const size_t R = 3;
+        float *rowHead = &relScores[(1 * 3 + 1) * R];
+        rowHead[0] = 0.1f;
+        rowHead[1] = 0.2f;
+        rowHead[2] = 0.9f;
+        auto res2 = decodeDependencySentence(two, arc2, {}, nullptr, relLabels, 512, &relScores);
+        check(res2.status == DependencyDecodeStatus::Ok, "parser: rel-score tree decodes ok");
+        if (res2.status == DependencyDecodeStatus::Ok) {
+            check(res2.tree.tokens[1].deprel == "c", "parser: rel argmax at selected head");
+            check(!res2.tree.tokens[1].upos.has_value(), "parser: null upos when absent");
+        }
+
+        // Label id out of range is rejected before any head work.
+        DependencySentence one;
+        one.tokens.push_back({"x", 0, 1});
+        std::vector<float> arc1 = {10.f, NEG};
+        std::vector<int32_t> badRel = {5};
+        auto res3 = decodeDependencySentence(one, arc1, badRel, nullptr, labels, 512);
+        check(res3.status == DependencyDecodeStatus::LabelOutOfRange, "parser: rel id out of range");
+
+        // Arc vector length disagrees with n.
+        std::vector<float> arcBad = {1.f, 2.f};
+        auto res4 = decodeDependencySentence(one, arcBad, {}, nullptr, labels, 512);
+        check(res4.status == DependencyDecodeStatus::ShapeMismatch, "parser: arc shape mismatch");
+
+        // A greedy cycle (token2 <-> token3 under a real root) is repaired into a
+        // single-rooted tree.
+        DependencySentence cyc;
+        cyc.start = 0;
+        cyc.end = 6;
+        for (const char *w : {"a", "b", "c"}) {
+            DependencyTokenSpan t;
+            t.text = w;
+            cyc.tokens.push_back(t);
+        }
+        // row0 -> root; row1 -> token3; row2 -> token1, leaving 2 <-> 3 in a loop.
+        std::vector<float> arcCyc = {
+            10.f, NEG, NEG, NEG,
+            NEG, NEG, NEG, 10.f,
+            NEG, 10.f, NEG, NEG,
+        };
+        std::vector<int32_t> cycRel = {0, 0, 0};
+        auto res5 = decodeDependencySentence(cyc, arcCyc, cycRel, nullptr, labels, 512);
+        check(res5.status == DependencyDecodeStatus::Ok, "parser: cycle repaired to a tree");
+        if (res5.status == DependencyDecodeStatus::Ok) {
+            std::vector<int32_t> heads;
+            for (const auto &t : res5.tree.tokens) heads.push_back(t.head);
+            check(isSingleRootedTree(heads), "parser: repaired graph is a single-rooted tree");
+        }
+
+        // Aligner: whitespace/pure-punctuation tokens are dropped, spans kept.
+        auto spans = splitSentences("Hello world!");
+        check(spans.status == SentenceBreakStatus::Ok, "aligner: sentence split ok");
+        auto al = alignDependencyTokens("Hello world!", spans.spans);
+        check(al.status == DependencyAlignStatus::Ok, "aligner: aligns ok");
+        check(al.sentences.size() == 1, "aligner: one sentence");
+        if (!al.sentences.empty()) {
+            const auto &s = al.sentences[0];
+            check(s.tokens.size() == 2, "aligner: punctuation dropped, two words");
+            check(s.tokens.size() == 2 && s.tokens[0].text == "Hello" &&
+                      s.tokens[1].text == "world",
+                  "aligner: word texts");
         }
     }
 
