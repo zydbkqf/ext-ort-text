@@ -282,6 +282,10 @@ outputs (hidden states, auxiliary logits) are ignored and do not error.
   heads are `[batch, classes]`, NER / POS heads are `[batch, sequence, classes]`.
   A Reranker head has 1 or 2 classes; an NLI head has exactly 3 columns. When the
   class axis is static, `id2label` length must equal it.
+- **id2label:** NER, POS, Grammar and NLI must declare a non-empty `id2label`;
+  NLI needs exactly three unique labels (`entailment`, `neutral`,
+  `contradiction`). A Classifier may omit labels, in which case class ids and
+  scores are still returned.
 - **Reranker mode:** a 1-class head uses `logit` or `sigmoid`; a 2-class head
   must use `softmax1`, and `positiveClass` (default `1`) selects the relevant
   column index in range `[0, classes)`.
@@ -299,7 +303,9 @@ The NLI three columns map by label name (`entailment` / `neutral` /
   label: sigmoid yields that label's probability, `id2label` length is 1, and
   the negative class name is not derived automatically. A `C=N` head has N
   logits, each index mapping directly to `id2label[i]`. A two-label name pair
-  for a single logit is not introduced.
+  for a single logit is not introduced. A `C=1` head must use `sigmoid`;
+  `softmax` or `none` on one logit is rejected at load (and re-checked on a
+  dynamic width at inference), not silently converted.
 - **Subword aggregation:** for one real word, the valid subword logits are
   averaged per class (`Simple`), kept from the opening subword (`First`), or
   element-wise maxed (`Max`), then argmax over the class scores. Positions with

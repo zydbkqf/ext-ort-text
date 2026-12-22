@@ -164,9 +164,18 @@ void validateTaskContract(BackendContract &c) {
             c.nliEntailment = labelIndex(c.id2label, "entailment");
             c.nliNeutral = labelIndex(c.id2label, "neutral");
             c.nliContradiction = labelIndex(c.id2label, "contradiction");
+            if (c.id2label.size() != 3) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'nli' needs exactly three id2label entries");
+            }
             if (c.nliEntailment < 0 || c.nliNeutral < 0 || c.nliContradiction < 0) {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "task 'nli' needs id2label entries 'entailment', 'neutral' and 'contradiction'");
+            }
+            if (c.nliEntailment == c.nliNeutral || c.nliEntailment == c.nliContradiction ||
+                c.nliNeutral == c.nliContradiction) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'nli' label entries must be unique");
             }
             break;
         }
@@ -190,7 +199,17 @@ void validateTaskContract(BackendContract &c) {
             }
             break;
         }
-        case TaskKind::Classifier:
+        case TaskKind::Classifier: {
+            if (c.hasScoreMode) {
+                throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
+            }
+            if (c.headOutput.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                std::string(task) + " needs outputs.logits or outputs.outputName");
+            }
+            rejectEmbeddingOutputs(c, task);
+            break;
+        }
         case TaskKind::Ner:
         case TaskKind::Pos: {
             if (c.hasScoreMode) {
@@ -201,6 +220,10 @@ void validateTaskContract(BackendContract &c) {
                                 std::string(task) + " needs outputs.logits or outputs.outputName");
             }
             rejectEmbeddingOutputs(c, task);
+            if (c.id2label.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                std::string(task) + " needs id2label to map class ids to labels");
+            }
             break;
         }
         case TaskKind::Grammar: {
@@ -484,10 +507,16 @@ void validateContractOutputs(BackendContract &c, zval *sessionZ) {
                     throw TextError(TextErrorCode::ModelContractMismatch,
                                     "NLI head must have 3 columns");
                 }
-            } else if (classes > 0 && !c.id2label.empty() &&
-                       c.id2label.size() != static_cast<size_t>(classes)) {
-                throw TextError(TextErrorCode::ModelContractMismatch,
-                                "id2label length does not match the model's class count");
+            } else if (c.task == TaskKind::Classifier || c.task == TaskKind::Grammar) {
+                if (classes > 0 && classes == 1 && c.activation != Activation::Sigmoid) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "a single-class head must use activation 'sigmoid'");
+                }
+                if (classes > 0 && !c.id2label.empty() &&
+                    c.id2label.size() != static_cast<size_t>(classes)) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "id2label length does not match the model's class count");
+                }
             }
             break;
         }

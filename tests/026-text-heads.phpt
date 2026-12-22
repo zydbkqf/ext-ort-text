@@ -16,6 +16,7 @@ use OnnxRuntime\Text\Reranker;
 use OnnxRuntime\Text\Ner;
 use OnnxRuntime\Text\Pos;
 use OnnxRuntime\Text\SemanticMatcher;
+use OnnxRuntime\Text\GrammarChecker;
 
 function rejects(object $model, array $config): string {
     try {
@@ -53,18 +54,19 @@ $binMid = $binRows[1]['labels'][0];
 echo 'binary rows=', count($binRows), ' map=', $binHigh['id'], ':', $binHigh['label'],
      ' high=', round($binHigh['score'], 2), ' mid=', round($binMid['score'], 2), "\n";
 
-// 3. Two-class reranker head [batch, 2]: softmax1 positive class, kept order.
+// 3. Two-class reranker head [batch, 2]: softmax1 positive class, real ordering.
 $rer = new Reranker();
 $rer->load([
     'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_rerank_pair.onnx'),
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'scoreMode' => 'softmax1',
 ]);
-$rerRows = $rer->rerankIds(['ids' => [[1, 2, 3], [4, 5, 6]]]);
+$rerRows = $rer->rerankIds(['ids' => [[3, 1], [1, 3]]]);
 $order = implode(',', array_map(fn($r) => $r['index'], $rerRows));
 echo 'rerank n=', count($rerRows), ' prob=', (int)$rerRows[0]['isProbability'], ' order=', $order, "\n";
 
-// 4. NER token-classification head [batch, sequence, 2]: word-level entities.
+// 4. NER token-classification head [batch, sequence, 2]: word-level entities,
+//    the large final token favours column 0 (O) over the first word's PER.
 $ner = new Ner();
 $ner->load([
     'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_ner.onnx'),
@@ -72,13 +74,13 @@ $ner->load([
     'id2label' => ['O', 'PER'], 'labelScheme' => 'bio',
 ]);
 $nerRows = $ner->extractEntitiesIds([
-    'ids' => [[1, 2, 3]], 'wordIds' => [[0, 0, 1]], 'texts' => ['ab'],
+    'ids' => [[1, 2, 9]], 'wordIds' => [[0, 0, 1]], 'texts' => ['ab'],
     'offsets' => [[[0, 1], [0, 1], [1, 2]]],
 ]);
 $nerLabels = implode(',', array_map(fn($e) => $e['label'], $nerRows[0]));
 echo 'ner rows=', count($nerRows), ' entities=', count($nerRows[0]), ' labels=', $nerLabels, "\n";
 
-// 5. POS token-classification head [batch, sequence, 3]: word-level tags.
+// 5. POS token-classification head [batch, sequence, 3]: word-level tags switch.
 $pos = new Pos();
 $pos->load([
     'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_pos.onnx'),
@@ -86,7 +88,7 @@ $pos->load([
     'id2label' => ['a', 'b', 'c'],
 ]);
 $posRows = $pos->tagIds([
-    'ids' => [[1, 2, 3]], 'wordIds' => [[0, 0, 1]], 'texts' => ['ab'],
+    'ids' => [[1, 1, 9]], 'wordIds' => [[0, 0, 1]], 'texts' => ['ab'],
     'offsets' => [[[0, 1], [0, 1], [1, 2]]],
 ]);
 $posTags = implode(',', array_map(fn($w) => $w['tag'], $posRows[0]));
@@ -102,6 +104,16 @@ $nli->load([
 ]);
 $match = $nli->matchIds(['ids' => [[1, 2, 3], [4, 5, 6]]]);
 echo 'nli label=', $match['label'], ' best=', $match['bestReferenceIndex'], "\n";
+
+// 7. GrammarChecker reuses the 2D classification head; one top label per row.
+$gram = new GrammarChecker();
+$gram->load([
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['a', 'b', 'c'], 'activation' => 'softmax',
+]);
+$gramRows = $gram->checkIds(['ids' => [[1, 2, 3]]]);
+echo 'grammar rows=', count($gramRows), ' top=', $gramRows[0]['labels'][0]['label'], "\n";
 
 // --- Load-time output contract rejection -----------------------------------
 
@@ -140,16 +152,53 @@ echo 'nli width: ', rejects(new SemanticMatcher(), [
     'id2label' => ['entailment', 'neutral', 'contradiction'],
     'references' => ['reference'],
 ]), "\n";
+
+// A single-class head must use sigmoid; softmax on one logit is rejected.
+echo 'binary softmax: ', rejects(new Classifier(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls_binary.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['neg'], 'activation' => 'softmax',
+]), "\n";
+
+// NER / POS must declare id2label to map class ids to labels.
+echo 'ner no labels: ', rejects(new Ner(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_ner.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+]), "\n";
+echo 'pos no labels: ', rejects(new Pos(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_pos.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+]), "\n";
+
+// NLI must have exactly three unique labels.
+echo 'nli four labels: ', rejects(new SemanticMatcher(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_nli.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['entailment', 'neutral', 'contradiction', 'extra'],
+    'references' => ['reference'],
+]), "\n";
+echo 'nli dup labels: ', rejects(new SemanticMatcher(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_nli.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['entailment', 'entailment', 'contradiction'],
+    'references' => ['reference'],
+]), "\n";
 ?>
 --EXPECT--
 cls rows=1 top=c n=3 prob=1
-binary rows=2 map=0:neg high=0.88 mid=0.5
-rerank n=2 prob=1 order=0,1
-ner rows=1 entities=2 labels=PER,PER
-pos rows=1 words=2 tags=c,c
+binary rows=2 map=0:neg high=0.73 mid=0.5
+rerank n=2 prob=1 order=1,0
+ner rows=1 entities=1 labels=PER
+pos rows=1 words=2 tags=b,a
 nli label=unrelated best=0
+grammar rows=1 top=c
 missing output: MODEL_CONTRACT_MISMATCH
 rank mismatch: MODEL_CONTRACT_MISMATCH
 label length: MODEL_CONTRACT_MISMATCH
 rerank mode: MODEL_CONTRACT_MISMATCH
 nli width: MODEL_CONTRACT_MISMATCH
+binary softmax: MODEL_CONTRACT_MISMATCH
+ner no labels: CONFIG_INVALID
+pos no labels: CONFIG_INVALID
+nli four labels: CONFIG_INVALID
+nli dup labels: CONFIG_INVALID

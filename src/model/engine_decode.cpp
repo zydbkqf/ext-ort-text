@@ -41,6 +41,7 @@ std::vector<WordPrediction> aggregateRow(
     // Internal accumulation stays in double; the activation/argmax work on the
     // row after it is narrowed back to float.
     std::vector<double> aggregate(classes, 0.0);
+    bool pendingBreak = false;
 
     auto flushRun = [&]() {
         if (run.count == 0) return;
@@ -69,8 +70,10 @@ std::vector<WordPrediction> aggregateRow(
         word.start = offsets[run.first].start;
         word.end = offsets[run.last].end;
         word.text = std::string(units.slice(word.start, word.end));
+        word.breakBefore = pendingBreak;
         words.push_back(std::move(word));
         run = WordRun();
+        pendingBreak = false;
     };
 
     for (size_t position = 0; position < sequence; ++position) {
@@ -78,6 +81,7 @@ std::vector<WordPrediction> aggregateRow(
         const Utf16Span &span = offsets[position];
         if (!isWordPosition(wordId, span)) {
             flushRun();
+            pendingBreak = true;
             continue;
         }
         const float *tokenLogits = logits + position * classes;
@@ -198,6 +202,12 @@ std::vector<DecodedEntity> decodeEntities(
     std::string openType;
 
     for (const WordPrediction &word : words) {
+        // A prior unmapped position closes the open entity before this word;
+        // entities never join across a special token or padding slot.
+        if (word.breakBefore) {
+            builder.flush();
+            openType.clear();
+        }
         ParsedTag tag = parseTag(word.label);
         // BIO has no E/S boundary markers: fold an E into a continuation and
         // an S into a new open.  BIOES keeps E as the entity tail and S as a

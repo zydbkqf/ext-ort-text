@@ -27,8 +27,11 @@ Task-head fixtures (single `input_ids`, head output `logits`):
   - `text_rerank_pair.onnx`: 2D `[batch, 2]` softmax1 reranker head.
   - `text_nli.onnx`: 2D `[batch, 3]` NLI matcher head.
 
-Every head row is `mean(ids) + column_bias`, so columns are distinguishable
-without trained weights.
+The 2D head's column c holds the c-th token value; the 3D head's first column
+is the token value and the other columns are its complements against fixed
+constants. Column scores therefore shift with the actual input instead of
+collapsing to a fixed bias order, so the decoder can exercise a different top
+label / rank order rather than a constant bias ranking.
 
 Regenerate with:  python3 tests/fixtures/gen_text_contract.py
 """
@@ -100,12 +103,23 @@ onnx.save(_pooled_head("input_ids", [static_batch_ids], "text_static_batch"),
 def _head_2d(classes, name):
     ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [-1, -1])
     cast = helper.make_node("Cast", ["input_ids"], ["cast"], to=TensorProto.FLOAT)
-    mean = helper.make_node("ReduceMean", ["cast"], ["mean"], axes=[1], keepdims=1)
-    bias = helper.make_tensor("bias", TensorProto.FLOAT, [1, classes],
-                             [float(c) for c in range(classes)])
-    add = helper.make_node("Add", ["mean", "bias"], ["logits"])
+    # Column c holds the value of the c-th token, so the argmax / rerank score
+    # shifts with the actual input rather than collapsing to a fixed bias order.
+    cols = []
+    nodes = [cast]
+    initializers = []
+    for c in range(classes):
+        sl = f"sl{c}"
+        starts = helper.make_tensor(f"st{c}", TensorProto.INT64, [1], [c])
+        ends = helper.make_tensor(f"en{c}", TensorProto.INT64, [1], [c + 1])
+        axes = helper.make_tensor(f"ax{c}", TensorProto.INT64, [1], [1])
+        nodes.append(helper.make_node("Slice", ["cast", f"st{c}", f"en{c}", f"ax{c}"], [sl]))
+        cols.append(sl)
+        initializers += [starts, ends, axes]
+    logits = helper.make_node("Concat", cols, ["logits"], axis=1)
     out = helper.make_tensor_value_info("logits", TensorProto.FLOAT, [-1, classes])
-    graph = helper.make_graph([cast, mean, add], name, [ids], [out], initializer=[bias])
+    graph = helper.make_graph(nodes + [logits], name, [ids], [out],
+                              initializer=initializers)
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
     onnx.checker.check_model(model)
     return model
@@ -115,13 +129,24 @@ def _head_3d(classes, name):
     ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [-1, -1])
     cast = helper.make_node("Cast", ["input_ids"], ["cast"], to=TensorProto.FLOAT)
     axes = helper.make_tensor("axes", TensorProto.INT64, [1], [2])
-    unsq = helper.make_node("Unsqueeze", ["cast", "axes"], ["unsq"])
-    bias = helper.make_tensor("bias", TensorProto.FLOAT, [1, 1, classes],
-                             [float(c) for c in range(classes)])
-    add = helper.make_node("Add", ["unsq", "bias"], ["logits"])
+    unsq_node = helper.make_node("Unsqueeze", ["cast", "axes"], ["unsq"])
+    # Column 0 is the token value; middle columns are the fixed complement
+    # (K - value); the last column is a constant. A small token favours a
+    # complement label, a large token favours column 0, so the head switches
+    # label across the sequence instead of collapsing to a fixed bias order.
+    complement = helper.make_tensor("complement", TensorProto.FLOAT, [1, 1, 1], [10.0])
+    constant = helper.make_tensor("constant", TensorProto.FLOAT, [1, 1, 1], [5.0])
+    cols = ["unsq"]
+    sub_nodes = []
+    for c in range(1, classes):
+        sc = f"sub{c}"
+        k = "complement" if c == 1 else "constant"
+        sub_nodes.append(helper.make_node("Sub", [k, "unsq"], [sc]))
+        cols.append(sc)
+    logits = helper.make_node("Concat", cols, ["logits"], axis=2)
     out = helper.make_tensor_value_info("logits", TensorProto.FLOAT, [-1, -1, classes])
-    graph = helper.make_graph([cast, unsq, add], name, [ids], [out],
-                              initializer=[axes, bias])
+    graph = helper.make_graph([cast, unsq_node] + sub_nodes + [logits], name, [ids],
+                              [out], initializer=[axes, complement, constant])
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
     onnx.checker.check_model(model)
     return model

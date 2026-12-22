@@ -23,6 +23,9 @@ struct WordPrediction {
     int32_t labelId = 0;
     std::string label;
     float score = 0.0f;
+    // True when an unmapped token (special token / padding) separated this word
+    // from the previous one; entity decoding must not join the two across it.
+    bool breakBefore = false;
 };
 
 struct DecodedEntity {

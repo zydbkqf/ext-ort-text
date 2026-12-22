@@ -247,6 +247,24 @@ int main() {
               "unclosed BIOES B/I run closes at sequence end");
     }
 
+    /* ---- Boundary across an unmapped slot ------------------------------- */
+    {
+        // Token 1 is an unmapped special position; the two words on either side
+        // must not be merged into one entity across it.
+        const std::string text = "abc";
+        const std::vector<int32_t> wordIds = {0, -1, 1};
+        const std::vector<Utf16Span> offsets = {{0, 1}, {0, 0}, {1, 2}};
+        const std::vector<std::string> labels = {"PER", "O"};
+        const float logits[] = {2.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f};
+        auto words = aggregateRow(logits, 3, 2, wordIds, offsets, text,
+                                  Activation::None, NerAggregation::Simple, labels);
+        check(words.size() == 2 && words[0].breakBefore == false && words[1].breakBefore == true,
+              "aggregate marks the word after an unmapped slot as broken");
+        auto boundary = decodeEntities(words, text, NerScheme::Bio);
+        check(boundary.size() == 2 && boundary[0].text == "a" && boundary[1].text == "b",
+              "entities do not join across an unmapped token");
+    }
+
     /* ---- Rerank score transform ----------------------------------------- */
     {
         const float one[] = {0.75f};
@@ -292,6 +310,13 @@ int main() {
               "NLI rejects a non-three-column row");
         check(!summarizeNliRow(neutral, 3, 0, 0, 2, &err).has_value(),
               "NLI rejects duplicate column indices");
+
+        // Non-default column order: labels are located by index, not position.
+        const float shuffled[] = {1.0f, 2.0f, 3.0f};
+        auto sn = summarizeNliRow(shuffled, 3, 2, 0, 1, &err);
+        check(sn.has_value() && approx(sn->entailment, 0.665, 1e-3) &&
+                  approx(sn->neutral, 0.090, 1e-3) && approx(sn->contradiction, 0.245, 1e-3),
+              "NLI maps labels by index instead of a fixed column order");
     }
 
     /* ---- Semantic matcher decision -------------------------------------- */
@@ -335,6 +360,16 @@ int main() {
         auto empty = decideMatch({}, builtin, MatchDirection::Both);
         check(empty.label == "unrelated" && empty.bestIndex == -1 && empty.score == 0.0,
               "an empty pair list yields unrelated with no best reference");
+
+        // Asymmetric pair: forward entails strongly, backward entails weakly.
+        // Forward keeps the forward score; Both takes the weaker backward score.
+        std::vector<PairJudgement> asym = {{0.8, 0.4, 0.1, 0.1}};
+        auto fd = decideMatch(asym, builtin, MatchDirection::Forward);
+        check(fd.label == "equivalent" && approx(fd.score, 0.8),
+              "forward reads only the forward entailment");
+        auto bd = decideMatch(asym, builtin, MatchDirection::Both);
+        check(bd.label == "partial" && approx(bd.score, 0.4),
+              "both takes the weaker backward entailment");
     }
 
     /* ---- Rule engines: segmentation, splitting, TextRank degradation ------ */

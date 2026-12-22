@@ -332,6 +332,10 @@ std::vector<ClassifyRow> runClassifier(zval *sessionZ, const BackendContract &co
             throw TextError(TextErrorCode::InferenceFailed,
                             "classification logits do not match the batch");
         }
+        if (classes == 1 && contract.activation != Activation::Sigmoid) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "a single-class head must use activation 'sigmoid'");
+        }
         if (!contract.id2label.empty() && contract.id2label.size() != classes) {
             throw TextError(TextErrorCode::ModelContractMismatch,
                             "id2label length does not match the model's class count");
