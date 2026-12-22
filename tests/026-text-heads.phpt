@@ -39,16 +39,19 @@ $clsRows = $cls->classifyIds(['ids' => [[1, 2, 3]]], ['all' => true]);
 echo 'cls rows=', count($clsRows), ' top=', $clsRows[0]['labels'][0]['label'],
      ' n=', count($clsRows[0]['labels']), ' prob=', (int)$clsRows[0]['isProbability'], "\n";
 
-// 2. Single-logit binary head [batch, 1]: sigmoid, one label.
+// 2. Single-logit binary head [batch, 1]: one logit, sigmoid maps to the single
+//    positive-class label; a zero logit sits on the 0.5 decision boundary.
 $bin = new Classifier();
 $bin->load([
     'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls_binary.onnx'),
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'id2label' => ['neg'], 'activation' => 'sigmoid',
 ]);
-$binRows = $bin->classifyIds(['ids' => [[1, 2, 3]]], ['all' => true]);
-echo 'binary rows=', count($binRows), ' top=', $binRows[0]['labels'][0]['label'],
-     ' n=', count($binRows[0]['labels']), ' prob=', (int)$binRows[0]['isProbability'], "\n";
+$binRows = $bin->classifyIds(['ids' => [[1, 2, 3], [0, 0, 0]]], ['all' => true]);
+$binHigh = $binRows[0]['labels'][0];
+$binMid = $binRows[1]['labels'][0];
+echo 'binary rows=', count($binRows), ' map=', $binHigh['id'], ':', $binHigh['label'],
+     ' high=', round($binHigh['score'], 2), ' mid=', round($binMid['score'], 2), "\n";
 
 // 3. Two-class reranker head [batch, 2]: softmax1 positive class, kept order.
 $rer = new Reranker();
@@ -140,7 +143,7 @@ echo 'nli width: ', rejects(new SemanticMatcher(), [
 ?>
 --EXPECT--
 cls rows=1 top=c n=3 prob=1
-binary rows=1 top=neg n=1 prob=1
+binary rows=2 map=0:neg high=0.88 mid=0.5
 rerank n=2 prob=1 order=0,1
 ner rows=1 entities=2 labels=PER,PER
 pos rows=1 words=2 tags=c,c

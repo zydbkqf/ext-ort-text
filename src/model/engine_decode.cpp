@@ -38,16 +38,28 @@ std::vector<WordPrediction> aggregateRow(
     Utf16ByteIndex units(text);
 
     WordRun run;
-    std::vector<float> aggregate(classes, 0.0f);
+    // Internal accumulation stays in double; the activation/argmax work on the
+    // row after it is narrowed back to float.
+    std::vector<double> aggregate(classes, 0.0);
 
     auto flushRun = [&]() {
         if (run.count == 0) return;
         if (aggregation == NerAggregation::Simple && run.count > 1) {
-            for (size_t c = 0; c < classes; ++c) aggregate[c] /= static_cast<float>(run.count);
+            const double scale = 1.0 / static_cast<double>(run.count);
+            for (size_t c = 0; c < classes; ++c) aggregate[c] *= scale;
         }
-        const std::vector<float> scores = activate(aggregate.data(), classes, activation);
+        std::vector<float> row(classes);
+        for (size_t c = 0; c < classes; ++c) row[c] = static_cast<float>(aggregate[c]);
+        const std::vector<float> scores = activate(row.data(), classes, activation);
+        for (const float value : scores) {
+            if (!std::isfinite(value)) {
+                throw TextError(TextErrorCode::InferenceFailed,
+                                "token logits produced a non-finite score");
+            }
+        }
         size_t best = 0;
         for (size_t c = 1; c < classes; ++c) {
+            // Strict greater-than keeps the smallest class id on an exact tie.
             if (scores[c] > scores[best]) best = c;
         }
         WordPrediction word;
@@ -74,9 +86,10 @@ std::vector<WordPrediction> aggregateRow(
             run.wordId = wordId;
             run.first = position;
             run.last = position;
-            std::copy(tokenLogits, tokenLogits + classes, aggregate.begin());
+            for (size_t c = 0; c < classes; ++c) aggregate[c] = tokenLogits[c];
         } else if (aggregation == NerAggregation::Max) {
-            for (size_t c = 0; c < classes; ++c) aggregate[c] = std::max(aggregate[c], tokenLogits[c]);
+            for (size_t c = 0; c < classes; ++c)
+                aggregate[c] = std::max(aggregate[c], static_cast<double>(tokenLogits[c]));
         } else if (aggregation == NerAggregation::Simple) {
             for (size_t c = 0; c < classes; ++c) aggregate[c] += tokenLogits[c];
         }

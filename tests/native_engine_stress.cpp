@@ -17,6 +17,7 @@
 #include "model/engine_decode.h"
 #include "model/engine_score.h"
 #include "model/engine_match.h"
+#include "text_error.h"
 #include "rule/text_rank_engine.h"
 #include "rule/keyword_extractor.h"
 #include "rule/sentence_segmenter.h"
@@ -174,6 +175,25 @@ int main() {
                                   Activation::None, NerAggregation::First, labels);
         check(first.size() == 1 && first[0].labelId == 0,
               "first aggregation keeps the opening subword");
+
+        // Exact class tie keeps the smallest class id deterministically.
+        const float tie[] = {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        auto tied = aggregateRow(tie, 3, 2, wordIds, offsets, text,
+                                 Activation::None, NerAggregation::Simple, labels);
+        check(tied.size() == 1 && tied[0].labelId == 0,
+              "aggregate argmax breaks an exact tie by the smallest class id");
+
+        // A non-finite token logit is rejected instead of letting the argmax
+        // pick an index by comparison with NaN.
+        bool rejected = false;
+        try {
+            const float bad[] = {0.0f / 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            aggregateRow(bad, 3, 2, wordIds, offsets, text,
+                         Activation::None, NerAggregation::Simple, labels);
+        } catch (const ortt::TextError &e) {
+            rejected = e.code() == ortt::TextErrorCode::InferenceFailed;
+        }
+        check(rejected, "aggregate rejects a non-finite score");
     }
 
     /* ---- BIO / BIOES entity merge ---------------------------------------- */
@@ -195,6 +215,36 @@ int main() {
             check(entities[1].label == "LOC" && entities[1].text == "g",
                   "single-tag S-LOC emits its own entity");
         }
+    }
+
+    /* ---- Fault-tolerant BIO/BIOES transitions ---------------------------- */
+    {
+        // A dangling I-X with no compatible B/I predecessor opens a new entity.
+        std::vector<WordPrediction> dangling;
+        WordPrediction di; di.label = "I-PER"; di.start = 0; di.end = 2; di.score = 0.8f;
+        dangling.push_back(di);
+        auto de = decodeEntities(dangling, "ab", NerScheme::Bio);
+        check(de.size() == 1 && de[0].label == "PER" && de[0].text == "ab",
+              "dangling I-X opens a new entity in BIO");
+
+        // I-Y following B-X with X != Y closes the prior entity and opens a new one.
+        std::vector<WordPrediction> clash;
+        WordPrediction cp; cp.label = "B-PER"; cp.start = 0; cp.end = 2; cp.score = 0.9f;
+        WordPrediction ci; ci.label = "I-ORG"; ci.start = 2; ci.end = 4; ci.score = 0.7f;
+        clash.push_back(cp); clash.push_back(ci);
+        auto ce = decodeEntities(clash, "abcd", NerScheme::Bio);
+        check(ce.size() == 2 && ce[0].label == "PER" && ce[0].text == "ab" &&
+                  ce[1].label == "ORG" && ce[1].text == "cd",
+              "type-conflicting I-Y closes the prior entity and opens a new one");
+
+        // An unclosed B/I BIOES run closes at the sequence tail.
+        std::vector<WordPrediction> open;
+        WordPrediction ob; ob.label = "B-PER"; ob.start = 0; ob.end = 2; ob.score = 0.9f;
+        WordPrediction oi; oi.label = "I-PER"; oi.start = 2; oi.end = 4; oi.score = 0.8f;
+        open.push_back(ob); open.push_back(oi);
+        auto oe = decodeEntities(open, "abcd", NerScheme::Bioes);
+        check(oe.size() == 1 && oe[0].label == "PER" && oe[0].text == "abcd",
+              "unclosed BIOES B/I run closes at sequence end");
     }
 
     /* ---- Rerank score transform ----------------------------------------- */

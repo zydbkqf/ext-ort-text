@@ -293,6 +293,28 @@ outputs (hidden states, auxiliary logits) are ignored and do not error.
 The NLI three columns map by label name (`entailment` / `neutral` /
 `contradiction`) rather than by a fixed column order.
 
+### Decoder contract
+
+- **Classifier width:** a `C=1` head is a single logit with one positive-class
+  label: sigmoid yields that label's probability, `id2label` length is 1, and
+  the negative class name is not derived automatically. A `C=N` head has N
+  logits, each index mapping directly to `id2label[i]`. A two-label name pair
+  for a single logit is not introduced.
+- **Subword aggregation:** for one real word, the valid subword logits are
+  averaged per class (`Simple`), kept from the opening subword (`First`), or
+  element-wise maxed (`Max`), then argmax over the class scores. Positions with
+  no word mapping (special tokens, padding) are excluded by the tokenizer's
+  word mapping; the decoder does not keep a separate special-token blocklist.
+- **Aggregation numerics:** the mean accumulates in double and divides by the
+  valid subword count; a non-finite score is rejected as `InferenceFailed`; an
+  exact score tie keeps the smallest class id.
+- **Entity decoding:** BIO/BIOES merging runs after word-level labels are
+  formed, never during subword aggregation. Transitions are repaired
+  tolerantly: a dangling `I-X` opens a new entity; `I-Y` after `B-X` with
+  `X != Y` closes the prior entity and opens a new one; an unclosed B/I run
+  finishes at the sequence end; entities never span padding or unmapped
+  special positions.
+
 ## Load contract
 
 `load()` requires a valid core `Session` supplied by the caller. The text
