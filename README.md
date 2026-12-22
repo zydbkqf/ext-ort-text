@@ -93,17 +93,20 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 - **`SentenceSegmenter`** splits on sentence-ending punctuation (ASCII and
   full-width). Spans are UTF-16 code-unit half-open ranges against the original
   text; inter-sentence whitespace is excluded from every span. Whitespace is the
-  full Unicode `White_Space` property via utf8proc: ASCII separator controls
-  plus every `Zs`/`ZL`/`ZP` separator category.
+  full Unicode `White_Space` property via utf8proc: ASCII separator controls,
+  NEL (U+0085), and every `Zs`/`ZL`/`ZP` separator category.
 - **`KeywordExtractor`** ranks rule-split words. A built-in English stopword
-  list filters function words by default; `load(['stopwords' => [...]])` adds
-  caller terms, `filterStopwords => false` disables filtering, and
-  `useDefaultStopwords => false` keeps only the caller list. An optional
-  `documents` corpus supplies IDF weights: with a corpus each candidate reports
-  `tf`, `idf` and a `tf*idf` `score`; without one the score falls back to
-  normalised within-call frequency. It splits on the full Unicode letter, mark
-  and number categories (utf8proc) as words, with CJK ideographs kept as
-  single-character tokens.
+  list filters English function words by default; it does not cover Chinese,
+  Japanese or other languages, whose stopwords must be supplied via
+  `load(['stopwords' => [...]])`. `filterStopwords => false` disables filtering,
+  and `useDefaultStopwords => false` keeps only the caller list. Terms are
+  grouped with Unicode case folding (case-insensitive across Latin, Cyrillic,
+  Greek and other scripts). An optional `documents` corpus supplies IDF
+  weights: with a corpus each candidate reports `tf`, `idf` and a `tf*idf`
+  `score`, where `tf` is the term count over the words left after stopword
+  filtering; without a corpus the score falls back to normalised within-call
+  frequency. It splits on the full Unicode letter, mark and number categories
+  (utf8proc) as words, with CJK ideographs kept as single-character tokens.
 - **`Summarizer`** runs TextRank over sentence-to-sentence term overlap. The
   algorithm is frozen to the reference implementation: uniform teleport,
   damping `0.85`, `30` fixed iterations (no convergence threshold), initial

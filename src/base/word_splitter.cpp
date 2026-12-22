@@ -11,9 +11,17 @@ namespace ortt {
 namespace {
 
 bool isCjkIdeograph(int32_t cp) {
-    return (cp >= 0x3400 && cp <= 0x4DBF) ||   // CJK Ext A
-           (cp >= 0x4E00 && cp <= 0x9FFF) ||   // CJK Unified
-           (cp >= 0xF900 && cp <= 0xFAFF);     // CJK Compatibility
+    return (cp >= 0x3400 && cp <= 0x4DBF) ||    // CJK Ext A
+           (cp >= 0x4E00 && cp <= 0x9FFF) ||    // CJK Unified
+           (cp >= 0xF900 && cp <= 0xFAFF) ||    // CJK Compatibility
+           (cp >= 0x20000 && cp <= 0x2A6DF) ||  // CJK Ext B
+           (cp >= 0x2A700 && cp <= 0x2B73F) ||  // CJK Ext C
+           (cp >= 0x2B740 && cp <= 0x2B81F) ||  // CJK Ext D
+           (cp >= 0x2B820 && cp <= 0x2CEAF) ||  // CJK Ext E
+           (cp >= 0x2CEB0 && cp <= 0x2EBEF) ||  // CJK Ext F
+           (cp >= 0x2F800 && cp <= 0x2FA1F) ||  // Compatibility Supplement
+           (cp >= 0x30000 && cp <= 0x3134F) ||  // CJK Ext G
+           (cp >= 0x31350 && cp <= 0x323AF);    // CJK Ext H
 }
 
 bool isWordCodePoint(int32_t cp) {

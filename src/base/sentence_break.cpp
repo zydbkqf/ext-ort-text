@@ -15,10 +15,12 @@ bool isSentenceTerminator(int32_t cp) {
            cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F;
 }
 
-// Full Unicode White_Space property: ASCII separator controls plus every
-// Zs/ZL/ZP separator category from utf8proc.
+// Full Unicode White_Space property: ASCII separator controls, NEL (U+0085,
+// a Cc control that is not a Zs/ZL/ZP category), and every Zs/ZL/ZP separator
+// category from utf8proc.
 bool isWhitespace(int32_t cp) {
-    if (cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' || cp == '\v') {
+    if (cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' ||
+        cp == '\v' || cp == 0x0085) {
         return true;
     }
     const utf8proc_category_t cat = utf8proc_category(static_cast<utf8proc_int32_t>(cp));

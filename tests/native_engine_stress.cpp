@@ -408,6 +408,18 @@ int main() {
             check(uni.tokens[5].text == "123", "digits stay one token");
         }
 
+        // Supplemental-plane CJK Ext B ideographs stay single-character tokens
+        // and each spans two UTF-16 code units (U+20000, U+20001).
+        auto cjkExt = splitWords("\xF0\xA0\x80\x80\xF0\xA0\x80\x81");
+        check(cjkExt.status == WordSplitStatus::Ok, "splitter accepts supplemental CJK");
+        check(cjkExt.tokens.size() == 2, "two Ext B ideographs are two tokens");
+        if (cjkExt.tokens.size() == 2) {
+            check(cjkExt.tokens[0].start == 0 && cjkExt.tokens[0].end == 2,
+                  "supplemental ideograph spans two UTF-16 units");
+            check(cjkExt.tokens[1].start == 2 && cjkExt.tokens[1].end == 4,
+                  "second supplemental ideograph follows the first");
+        }
+
         // Strict UTF-8: overlong encoding, UTF-16 surrogate and out-of-range
         // code point are all rejected, not silently decoded.
         const std::string overlong = "\xC0\x80";

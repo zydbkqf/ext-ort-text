@@ -11,13 +11,13 @@ $seg->load([]);
 $spans = $seg->segment([
     "Hello world. This is a test. Good bye!",
     "\u{00A0}Hello world.\u{3000}Second\u{2000}sentence!",
+    "\u{0085}Hello world.\u{0085}Second",
 ]);
-foreach ($spans[0] as $span) {
-    echo $span['start'], '-', $span['end'], "\n";
-}
-echo "---\n";
-foreach ($spans[1] as $span) {
-    echo $span['start'], '-', $span['end'], "\n";
+foreach ($spans as $s => $sentence) {
+    if ($s > 0) echo "---\n";
+    foreach ($sentence as $span) {
+        echo $span['start'], '-', $span['end'], "\n";
+    }
 }
 ?>
 --EXPECT--
@@ -27,3 +27,6 @@ foreach ($spans[1] as $span) {
 ---
 1-13
 14-30
+---
+1-13
+14-20

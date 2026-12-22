@@ -11,11 +11,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace ortt {
+
+/* Case-fold a UTF-8 term for case-insensitive grouping and stopword matching
+ * (Unicode case folding via utf8proc); returns the term unchanged if the
+ * mapping fails. */
+std::string keywordNormalize(std::string_view term);
 
 struct KeywordCandidate {
     std::string keyword;
@@ -35,8 +41,8 @@ struct KeywordOptions {
     size_t topK = 10;
     bool filterStopwords = true;
     bool useDefaultStopwords = true;
-    /* Caller-supplied stopwords, normalised to lower case; merged with the
-     * default list when useDefaultStopwords is set. */
+    /* Caller-supplied stopwords, case-folded; merged with the default list
+     * when useDefaultStopwords is set. */
     std::unordered_set<std::string> stopwords;
 };
 

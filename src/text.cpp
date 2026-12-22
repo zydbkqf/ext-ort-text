@@ -1,7 +1,6 @@
 #include "php_ort_text.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -557,12 +556,7 @@ static void ZEND_FASTCALL zendKeywordLoad(INTERNAL_FUNCTION_PARAMETERS) {
             sw != nullptr && !Z_ISUNDEF_P(sw)) {
             const std::vector<std::string> words = ortt::parseStringList(sw, "stopwords");
             for (const std::string &word : words) {
-                std::string lower;
-                lower.reserve(word.size());
-                for (unsigned char c : word) {
-                    lower.push_back(static_cast<char>(std::tolower(c)));
-                }
-                opt.stopwords.insert(std::move(lower));
+                opt.stopwords.insert(ortt::keywordNormalize(word));
             }
         }
         if (zval *doc = zend_hash_str_find(ht, "documents", sizeof("documents") - 1);

@@ -1,25 +1,32 @@
 #include "rule/keyword_extractor.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <unordered_map>
+
+#include <utf8proc.h>
 
 #include "base/word_splitter.h"
 #include "text_error.h"
 
 namespace ortt {
 
-namespace {
-
-std::string normalize(std::string_view term) {
-    std::string out;
-    out.reserve(term.size());
-    for (unsigned char c : term) {
-        out.push_back(static_cast<char>(std::tolower(c)));
+std::string keywordNormalize(std::string_view term) {
+    if (term.empty()) return {};
+    utf8proc_uint8_t *dst = nullptr;
+    const utf8proc_ssize_t len = utf8proc_map(
+        reinterpret_cast<const utf8proc_uint8_t*>(term.data()),
+        static_cast<utf8proc_ssize_t>(term.size()), &dst, UTF8PROC_CASEFOLD);
+    if (len < 0 || dst == nullptr) {
+        return std::string(term);
     }
+    std::string out(reinterpret_cast<const char *>(dst), static_cast<size_t>(len));
+    free(dst);
     return out;
 }
+
+namespace {
 
 const std::unordered_set<std::string> kDefaultStopwords = {
     "a", "an", "the", "and", "or", "but", "if", "then", "than", "that", "this",
@@ -56,7 +63,7 @@ std::vector<Term> splitContent(const std::string &text, const KeywordOptions &op
     std::vector<Term> terms;
     terms.reserve(split.tokens.size());
     for (const WordToken &token : split.tokens) {
-        const std::string key = normalize(token.text);
+        const std::string key = keywordNormalize(token.text);
         if (options.filterStopwords && isStopword(key, options)) continue;
         terms.push_back(Term{key, token});
     }
