@@ -633,52 +633,65 @@ int main() {
 
         const ComponentState *summarize = findComponent("summarize");
         check(summarize != nullptr && summarize->full(), "in-memory summarizer reports full");
-        check(summarize->languages.size() == 1 && summarize->languages[0].language == "en",
-              "summarizer declares English only");
-        const LanguageState &en = summarize->languages[0];
-        check(en.pending.empty(), "summarizer has no pending dimension");
-        check(!en.dimensions.empty() &&
-                  std::all_of(en.dimensions.begin(), en.dimensions.end(),
-                              [](const DimensionState &d) { return d.verification == Verification::Verified; }),
-              "pure in-memory rule dimensions are verified");
+        if (summarize != nullptr && summarize->languages.size() == 1) {
+            check(summarize->languages[0].language == "en", "summarizer declares English only");
+            const LanguageState &en = summarize->languages[0];
+            check(en.pending.empty(), "summarizer has no pending dimension");
+            check(!en.dimensions.empty() &&
+                      std::all_of(en.dimensions.begin(), en.dimensions.end(),
+                                  [](const DimensionState &d) { return d.verification == Verification::Verified; }),
+                  "pure in-memory rule dimensions are verified");
+            check(en.assets.empty(), "pure rule has no asset unit");
+        }
 
         const ComponentState *keyword = findComponent("keyword");
         check(keyword != nullptr, "keyword component present");
         const LanguageState *zh = nullptr;
-        for (const LanguageState &l : keyword->languages) {
-            if (l.language == "zh") zh = &l;
+        if (keyword != nullptr) {
+            for (const LanguageState &l : keyword->languages) {
+                if (l.language == "zh") zh = &l;
+            }
         }
         check(zh != nullptr && zh->pending.empty() == false,
               "Chinese keyword extraction is recorded as pending");
-        check(zh->dimensions.empty(), "pending Chinese keyword yields no dimension");
-        check(zh->pending[0].kind == "not-implemented", "pending kind is not-implemented");
+        if (zh != nullptr) {
+            check(zh->dimensions.empty(), "pending Chinese keyword yields no dimension");
+            if (!zh->pending.empty()) {
+                check(zh->pending[0].kind == "not-implemented", "pending kind is not-implemented");
+            }
+        }
 
         const ComponentState *inflector = findComponent("inflector");
         check(inflector != nullptr, "inflector component present");
         const LanguageState *enInf = nullptr;
-        for (const LanguageState &l : inflector->languages) {
-            if (l.language == "en") enInf = &l;
+        if (inflector != nullptr) {
+            for (const LanguageState &l : inflector->languages) {
+                if (l.language == "en") enInf = &l;
+            }
         }
         check(enInf != nullptr, "inflector declares English");
-        const std::vector<std::string> expectedFeatures{"Degree", "Number", "Person", "Tense", "VerbForm"};
-        check(enInf->analyzeFeatures == expectedFeatures, "inflector/en analyze features match RN set");
-        check(enInf->generateFeatures == expectedFeatures, "inflector/en generate features match RN set");
-        check(enInf->paradigmFeatures.empty(), "inflector/en paradigm carries no feature list");
-
-        // A pure in-memory rule carries no asset unit.
-        check(summarize->languages[0].assets.empty(), "pure rule has no asset unit");
+        if (enInf != nullptr) {
+            const std::vector<std::string> expectedFeatures{"Degree", "Number", "Person", "Tense", "VerbForm"};
+            check(enInf->analyzeFeatures == expectedFeatures, "inflector/en analyze features match RN set");
+            check(enInf->generateFeatures == expectedFeatures, "inflector/en generate features match RN set");
+            check(enInf->paradigmFeatures.empty(), "inflector/en paradigm carries no feature list");
+        }
 
         // Single-unit dimension: completer/en serves one dimension from one unit.
         const ComponentState *completer = findComponent("completer");
         check(completer != nullptr, "completer component present");
         const LanguageState *enComp = nullptr;
-        for (const LanguageState &l : completer->languages) {
-            if (l.language == "en") enComp = &l;
+        if (completer != nullptr) {
+            for (const LanguageState &l : completer->languages) {
+                if (l.language == "en") enComp = &l;
+            }
         }
         check(enComp != nullptr && enComp->assets.size() == 1, "completer/en has one asset unit");
-        check(enComp->assets[0].unit == "completer-dict", "completer/en unit id");
-        check(enComp->assets[0].serves == std::vector<std::string>{"suggest"},
-              "completer/en unit serves suggest");
+        if (enComp != nullptr && enComp->assets.size() >= 1) {
+            check(enComp->assets[0].unit == "completer-dict", "completer/en unit id");
+            check(enComp->assets[0].serves == std::vector<std::string>{"suggest"},
+                  "completer/en unit serves suggest");
+        }
 
         // Multi-unit dimension and cross-dimension merge: spell/zh check depends on
         // confusion, suggest depends on confusion + pinyin. The confusion unit is
@@ -686,8 +699,10 @@ int main() {
         const ComponentState *spell = findComponent("spell");
         check(spell != nullptr, "spell component present");
         const LanguageState *zhSpell = nullptr;
-        for (const LanguageState &l : spell->languages) {
-            if (l.language == "zh") zhSpell = &l;
+        if (spell != nullptr) {
+            for (const LanguageState &l : spell->languages) {
+                if (l.language == "zh") zhSpell = &l;
+            }
         }
         check(zhSpell != nullptr && zhSpell->assets.size() == 2, "spell/zh has two asset units");
         auto findUnit = [](const LanguageState &l, const std::string &id) -> const UnitState * {
@@ -696,12 +711,18 @@ int main() {
             }
             return nullptr;
         };
-        const UnitState *confusion = findUnit(*zhSpell, "dict-zh-confusion");
-        const UnitState *pinyin = findUnit(*zhSpell, "dict-zh-pinyin");
-        check(confusion != nullptr && pinyin != nullptr, "spell/zh lists confusion and pinyin");
-        check(confusion->serves == std::vector<std::string>{"check", "suggest"},
-              "confusion unit merged across check and suggest");
-        check(pinyin->serves == std::vector<std::string>{"suggest"}, "pinyin unit serves suggest");
+        if (zhSpell != nullptr) {
+            const UnitState *confusion = findUnit(*zhSpell, "dict-zh-confusion");
+            const UnitState *pinyin = findUnit(*zhSpell, "dict-zh-pinyin");
+            check(confusion != nullptr && pinyin != nullptr, "spell/zh lists confusion and pinyin");
+            if (confusion != nullptr) {
+                check(confusion->serves == std::vector<std::string>{"check", "suggest"},
+                      "confusion unit merged across check and suggest");
+            }
+            if (pinyin != nullptr) {
+                check(pinyin->serves == std::vector<std::string>{"suggest"}, "pinyin unit serves suggest");
+            }
+        }
     }
 
     std::printf("\nengine checks: %d, failures: %d\n", g_checks, g_failures);

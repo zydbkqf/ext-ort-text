@@ -1,5 +1,5 @@
 --TEST--
-Dependency parser (UD EWT biaffine) real fixture: assets and rel/pos vocabulary integrity only. The PHP DependencyParser engine is not ported yet (#351); decode assertions land with it. SKIP if the weights are absent.
+Dependency parser (UD EWT biaffine) real fixture: assets, rel/pos vocabulary and the ROOT-slot token mapping integrity only. The engine fills the ROOT slot with token id 1 ([CLS]) and pads with id 0 ([PAD]). The PHP DependencyParser engine is not ported yet (#351); decode assertions land with it. SKIP if the weights are absent.
 --SKIPIF--
 <?php
 require __DIR__ . '/fixtures/real_fixture_helper.php';
@@ -28,11 +28,29 @@ $dense = static function (array $table): bool {
 $relOk = isset($vocabs['rel_vocab']) && is_array($vocabs['rel_vocab']) && $dense($vocabs['rel_vocab']);
 $posOk = isset($vocabs['pos_vocab']) && is_array($vocabs['pos_vocab']) && $dense($vocabs['pos_vocab']);
 
+// The engine fills the ROOT slot (row 0) with constant token id 1 and pads the
+// rest of the 20-slot row with id 0. In this checkpoint id 1 is the [CLS] token
+// and id 0 is [PAD]; pin that mapping so a swapped model/tokenizer cannot drift
+// the root-slot convention the decoder relies on.
+$tokenizer = json_decode(file_get_contents($assets['tokenizer']), true);
+$added = $tokenizer['added_tokens'] ?? [];
+$idToContent = [];
+$contentToId = [];
+foreach ($added as $token) {
+    $idToContent[$token['id']] = $token['content'];
+    $contentToId[$token['content']] = $token['id'];
+}
+$rootOk = ($idToContent[1] ?? null) === '[CLS]'
+    && ($contentToId['[CLS]'] ?? -1) === 1
+    && ($contentToId['[PAD]'] ?? -1) === 0;
+
 echo 'roles=', implode(',', array_keys($assets)), "\n";
 echo 'relVocab=', $relOk ? 'yes' : 'no', ' n=', count($vocabs['rel_vocab'] ?? []), "\n";
 echo 'posVocab=', $posOk ? 'yes' : 'no', ' n=', count($vocabs['pos_vocab'] ?? []), "\n";
+echo 'rootSlot=', $rootOk ? 'yes' : 'no', ' cls=', $contentToId['[CLS]'] ?? -1, ' pad=', $contentToId['[PAD]'] ?? -1, "\n";
 ?>
 --EXPECT--
 roles=model,config,tokenizer,labels
 relVocab=yes n=53
 posVocab=yes n=19
+rootSlot=yes cls=1 pad=0

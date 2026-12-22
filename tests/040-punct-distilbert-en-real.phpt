@@ -1,5 +1,5 @@
 --TEST--
-English DistilBERT punctuator real fixture: assets and label table integrity only. The PHP character-level Punctuator engine is not ported yet (#352); the WordPiece->character alignment and 5->4 label merge land with it. SKIP if the weights are absent.
+English DistilBERT punctuator real fixture: assets and label table integrity only. The PHP character-level Punctuator engine is not ported yet (#352); the WordPiece->character alignment and 5->4 label merge land with it. The merge is lossy: EXLAMATIONMARK and O -> none, so this checkpoint cannot restore exclamation marks. SKIP if the weights are absent.
 --SKIPIF--
 <?php
 require __DIR__ . '/fixtures/real_fixture_helper.php';

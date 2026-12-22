@@ -572,13 +572,30 @@ weights:
 | `035-nli-deberta-multiref-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | multi-reference aggregation: per-reference order alignment and `bestReferenceIndex` |
 | `034-grammar-cola-real.phpt` | Grammar | `09panesara/distilbert-base-uncased-finetuned-cola` (ONNX exported locally) | binary acceptable/unacceptable softmax, ids + mask (no type ids), top-1 verdict |
 | `039-parser-dep-ewt-real.phpt` | Parser (pre-engine) | `ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt` | engine not ported yet (#351); fixture verifies assets and the dense `rel_vocab`/`pos_vocab` tables only. Contract: `subwords [B,W,20]` int64 → `s_arc` / `s_rel`(53) / `s_pos`(19) |
-| `040-punct-distilbert-en-real.phpt` | Punctuator (pre-engine) | `ldenoue/distilbert-punctuator` | engine not ported yet (#352); fixture verifies assets and the five-label table only. WordPiece→character alignment and the 5→4 label merge land with the P2-D engine |
+| `040-punct-distilbert-en-real.phpt` | Punctuator (pre-engine) | `ldenoue/distilbert-punctuator` | engine not ported yet (#352); fixture verifies assets and the five-label table only. The 5→4 merge is **lossy**: `EXLAMATIONMARK` and `O` map to `none`, so this checkpoint cannot restore exclamation marks. WordPiece→character alignment and the label merge land with the P2-D engine |
 
 The parser and punctuator rows above are **pre-engine fixtures**: their PHP
 classes and decoders are not ported, so these PHPTs check the asset set,
 sha256 and label/vocabulary tables only; they do not run inference or a decode
 path. The remaining rows above exercise the real tokenizer and decode path end
 to end.
+
+For #352 (Punctuator), the WordPiece→character adaptation must settle these
+points before the engine is frozen:
+- how predictions are aggregated when one word splits into several subwords;
+- whether a punctuation vote applies only on the word's last subword, or may be
+  influenced by the word's other subwords;
+- the retention rule for spaces, line breaks and punctuation already present in
+  the input;
+- that truncation / long-text chunking does not drop a mark at a segment
+  boundary;
+- that original-text character offsets keep the UTF-16 code-unit contract.
+
+The punctuator label merge is a lossy adaptation, not a remap with no
+information loss: `EXLAMATIONMARK` collapses to `none`, so exclamation marks are
+not restored by this checkpoint. The four-label contract (`none`/`comma`/
+`period`/`question`) is frozen to match the RN engine; if exclamation recovery
+is wanted, that is a separate contract change to discuss before freezing P2-D.
 
 The decoded-path models above verify the real-model contract and decode path
 only; they do not assert a precision threshold. A periodic CPU-path real-model
