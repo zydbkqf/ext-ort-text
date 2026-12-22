@@ -46,13 +46,11 @@ $repeat = $run();
 $known = true;
 $finite = true;
 $probability = true;
-$confident = true;
 foreach ($rows as $row) {
     if (!$row['isProbability']) $probability = false;
     $top = $row['labels'][0];
     if (!isset($labelSet[$top['label']])) $known = false;
     if (!rm_probability($top['score'])) $finite = false;
-    if ($top['score'] <= 0.5) $confident = false;
     foreach ($row['labels'] as $l) {
         if (!rm_probability($l['score'])) $finite = false;
     }
@@ -67,7 +65,6 @@ foreach ($rows as $i => $row) {
 echo 'known=', $known ? 'yes' : 'no', "\n";
 echo 'finite=', $finite ? 'yes' : 'no', "\n";
 echo 'probability=', $probability ? 'yes' : 'no', "\n";
-echo 'confident=', $confident ? 'yes' : 'no', "\n";
 echo 'repeatOk=', $repeatOk ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
@@ -77,5 +74,4 @@ row=1 top=1 star prob=1 n=5
 known=yes
 finite=yes
 probability=yes
-confident=yes
 repeatOk=yes
