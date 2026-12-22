@@ -504,10 +504,12 @@ weights:
 | `031-cls-sentiment-real.phpt` | Classifier | `Xenova/bert-base-multilingual-uncased-sentiment` | five-class softmax, three-input BERT with zero type ids |
 | `029-rerank-msmarco-real.phpt` | Reranker | `Xenova/ms-marco-MiniLM-L-6-v2` | cross-encoder query/document pairs, pair type ids, raw logit scores |
 | `030-nli-deberta-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | three-class pair adjudication, label-order mapped by name, both directions |
+| `035-nli-deberta-multiref-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | multi-reference aggregation: per-reference order alignment and `bestReferenceIndex` |
 | `034-grammar-cola-real.phpt` | Grammar | `09panesara/distilbert-base-uncased-finetuned-cola` (ONNX exported locally) | binary acceptable/unacceptable softmax, ids + mask (no type ids), top-1 verdict |
 
 These verify the real-model contract and decode path only; they do not assert a
-precision threshold. A periodic CPU-path job remains a later slice.
+precision threshold. A periodic CPU-path real-model CI job is a P2 engineering
+follow-up, not a runtime contract item.
 
 The tracked `fixtures/real-model-manifest.json` pins each model, config and
 tokenizer asset by sha256. Only a missing model weight is the optional-asset
@@ -524,9 +526,15 @@ kernels and execution provider can move the last digits. Exact-score baselines
 belong in a benchmark fixed to one ORT/CPU environment, not in this suite.
 
 The Chinese POS model tokenizes per character, so its PHPT exercises single-
-char offsets and tags rather than word-level Chinese POS quality. A later slice
-adds a multi-reference NLI case to verify per-reference scores and
-`bestReferenceIndex` stay aligned when several references are aggregated.
+char offsets and tags rather than word-level Chinese POS quality. The
+multi-reference NLI case (`035`) is a P1 test-coverage gap: the aggregation
+path already ships, and the PHPT verifies per-reference scores stay aligned with
+the reference order and `bestReferenceIndex` points at the winning reference.
+
+P2 / out-of-contract follow-ups (no decode path in this slice): seq2seq
+correction generation (T5/ByT5-style autoregressive decoding) and GECToR-style
+edit-tag prediction (`$KEEP`/`$DELETE`/`$REPLACE`). Both need a new task kind and
+a dedicated decoder, and are rejected by the current load-time contract.
 
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this
@@ -538,5 +546,5 @@ staticlib build and module link; it installs Hunspell through vcpkg
 linkage. It is not a release blocker. The real-model PHPTs run only when their
 local weights are present; the CoLA Grammar ONNX is exported locally from a
 PyTorch checkpoint and dynamically quantized to uint8 (no pre-exported ONNX was
-published), and it stays out of the package. The remaining later slice is a periodic CPU-path job. PHPTs skip
+published), and it stays out of the package. PHPTs skip
 when the extension or a required asset is absent.
