@@ -152,7 +152,10 @@ void validateTaskContract(BackendContract &c) {
     if (c.maxBatchSize < 1) {
         throw TextError(TextErrorCode::ConfigInvalid, "maxBatchSize must be at least 1");
     }
-    if (c.inputIds.empty()) {
+    // Rewriter owns two encoder/decoder sessions and resolves its own graph
+    // inputs from session metadata; the single-model inputs.inputIds mapping
+    // does not apply to it.
+    if (c.task != TaskKind::Rewrite && c.inputIds.empty()) {
         throw TextError(TextErrorCode::ConfigInvalid, "inputs.inputIds is required");
     }
     const char *task = taskName(c.task);
