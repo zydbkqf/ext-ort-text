@@ -68,3 +68,7 @@
 /dev/
 /logs/
 /third_party/
+
+# Real third-party model weights (not packaged); the 027 real-model PHPT SKIPs when
+# these fixtures are absent. See the README for the source model and layout.
+/tests/fixtures/real-backlog/

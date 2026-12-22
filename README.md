@@ -489,6 +489,16 @@ single-logit classifier, softmax1 reranker, NLI, NER and POS) and load-time
 head-output rejection for a missing, rank-mismatched, wrong-dtype or width-mismatched
 head; they do not validate model accuracy or a real text/tokenizer pipeline.
 
+`027-ner-bert-real.phpt` is the one local, optional real-model case: it loads the
+quantized `Xenova/bert-base-NER` weights from `tests/fixtures/real-backlog/bert_ner/`
+(git-ignored third-party weights, not packaged) and runs the injected tokenizer,
+three-input BERT contract (`input_ids` / `attention_mask` / `token_type_ids`,
+int64, zero type ids) and BIO decoding end to end. The PHPT SKIPs when the model
+or config is absent, so CI and clean installs do not download it. It verifies the
+real BERT NER contract and decode path only; it does not assert a precision
+threshold, and the classifier / reranker / NLI / POS / Grammar real-model paths
+remain later slices.
+
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this
 extension, runs the Zend-free engine harness (ASan/UBSan), and then the PHPT
@@ -496,6 +506,7 @@ suite. A separate advisory Windows 2025 job (PHP 8.5) reproduces the MSVC cargo
 staticlib build and module link; it installs Hunspell through vcpkg
 (`hunspell:x64-windows`, dynamic import library) and configures with
 `--with-hunspell=<vcpkg installed root>` to exercise the MSVC Hunspell backend
-linkage. It is not a release blocker. Real-model end-to-end tests and a periodic
-CPU-path job are later slices; PHPTs skip when the extension or a required asset
-is absent.
+linkage. It is not a release blocker. The 027 NER real-model case runs only when
+its local weights are present; classifier / reranker / NLI / POS / Grammar
+real-model end-to-end tests and a periodic CPU-path job are later slices. PHPTs
+skip when the extension or a required asset is absent.
