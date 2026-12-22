@@ -499,14 +499,15 @@ weights:
 | --- | --- | --- | --- |
 | `027-ner-bert-real.phpt` | NER | `Xenova/bert-base-NER` | three-input BERT (`input_ids` / `attention_mask` / `token_type_ids`, int64, zero type ids), BIO decoding |
 | `032-pos-esperberto-real.phpt` | POS | `Xenova/EsperBERTo-small-pos` | UD six-class token tags, ids + mask (no type ids), word-level offsets |
+| `033-pos-zh-bert-real.phpt` | POS | `Xenova/bert-base-chinese-pos` | ckiplab 60-class tags, three-input BERT with zero type ids, single-char offsets |
 | `028-cls-sst2-real.phpt` | Classifier | `Xenova/distilbert-base-uncased-finetuned-sst-2-english` | two-class softmax, ids + mask (no type ids) |
 | `031-cls-sentiment-real.phpt` | Classifier | `Xenova/bert-base-multilingual-uncased-sentiment` | five-class softmax, three-input BERT with zero type ids |
 | `029-rerank-msmarco-real.phpt` | Reranker | `Xenova/ms-marco-MiniLM-L-6-v2` | cross-encoder query/document pairs, pair type ids, raw logit scores |
 | `030-nli-deberta-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | three-class pair adjudication, label-order mapped by name, both directions |
+| `034-grammar-cola-real.phpt` | Grammar | `09panesara/distilbert-base-uncased-finetuned-cola` (ONNX exported locally) | binary acceptable/unacceptable softmax, ids + mask (no type ids), top-1 verdict |
 
 These verify the real-model contract and decode path only; they do not assert a
-precision threshold. The Grammar head and a periodic CPU-path job remain later
-slices.
+precision threshold. A periodic CPU-path job remains a later slice.
 
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this
@@ -516,5 +517,7 @@ staticlib build and module link; it installs Hunspell through vcpkg
 (`hunspell:x64-windows`, dynamic import library) and configures with
 `--with-hunspell=<vcpkg installed root>` to exercise the MSVC Hunspell backend
 linkage. It is not a release blocker. The real-model PHPTs run only when their
-local weights are present; the POS / Grammar heads and a periodic CPU-path job
-are later slices. PHPTs skip when the extension or a required asset is absent.
+local weights are present; the CoLA Grammar ONNX is exported locally from a
+PyTorch checkpoint (no pre-exported ONNX was published), and it stays out of
+the package. The remaining later slice is a periodic CPU-path job. PHPTs skip
+when the extension or a required asset is absent.
