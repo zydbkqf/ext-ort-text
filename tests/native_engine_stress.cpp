@@ -633,6 +633,8 @@ int main() {
 
         const ComponentState *summarize = findComponent("summarize");
         check(summarize != nullptr && summarize->full(), "in-memory summarizer reports full");
+        check(summarize != nullptr && summarize->languages.size() == 1,
+              "summarizer declares exactly one language");
         if (summarize != nullptr && summarize->languages.size() == 1) {
             check(summarize->languages[0].language == "en", "summarizer declares English only");
             const LanguageState &en = summarize->languages[0];

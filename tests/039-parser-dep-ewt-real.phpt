@@ -40,8 +40,12 @@ foreach ($added as $token) {
     $idToContent[$token['id']] = $token['content'];
     $contentToId[$token['content']] = $token['id'];
 }
+// Scoped to this fixed checkpoint: its tokenizer stores specials in
+// added_tokens. A different tokenizer type may represent specials differently,
+// so this is not a generic validator rule.
 $rootOk = ($idToContent[1] ?? null) === '[CLS]'
     && ($contentToId['[CLS]'] ?? -1) === 1
+    && ($idToContent[0] ?? null) === '[PAD]'
     && ($contentToId['[PAD]'] ?? -1) === 0;
 
 echo 'roles=', implode(',', array_keys($assets)), "\n";
