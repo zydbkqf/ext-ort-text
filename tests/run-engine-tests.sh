@@ -38,6 +38,7 @@ src/base/word_splitter.cpp \
 src/base/sentence_break.cpp \
 src/base/sha256.cpp \
 src/base/lemma_key.cpp \
+src/capability_report.cpp \
 src/text_error.cpp"
 
 # utf8proc is a C source: compile it with the C compiler so it never receives

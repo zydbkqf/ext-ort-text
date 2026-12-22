@@ -87,6 +87,48 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `LanguageDetector` | rule | `load`, `isLoaded`, `unload`, `detect` |
 | `CjkSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
 | `CjkSpellChecker` | rule | `load`, `isLoaded`, `unload`, `check` |
+| `OnnxText` | static | `availableComponents`, `capabilities` |
+
+## Capability report
+
+`OnnxText::availableComponents()` returns the compile-time backend list (what
+this build linked in): `runtime`, `completion`, `textrank`, the vendored
+`tokenizers`, `jieba`, `fasttext`, and `hunspell` only when the optional
+Hunspell build flag was enabled.
+
+`OnnxText::capabilities()` returns a per-component report of what works right
+now. Each entry carries `component`, `status` (`full` / `partial`),
+`indexRevision` (currently `null`; PHP ships no bundled table, per-object
+revision lives on that object's `indexInfo()`), and `languages[]`. A language
+entry carries `assets[]` (dependency units), `dimensions[]` (aggregated
+states), `pending[]` (declared but not yet available dimensions), and the
+feature lists `analyzeFeatures` / `generateFeatures` / `paradigmFeatures`.
+
+State fields:
+
+- `availability`: `enabled` / `disabled` (disabled when a build backend or
+  dependency unit was compiled out).
+- `verification`: `verified` / `unverified` / `failed-retryable` /
+  `failed-permanent`. Pure in-memory rules are `verified`; external dictionary
+  and model units stay `unverified` until the caller loads and checks its asset
+  — an unloaded asset is never reported as verified.
+- `pending[].kind`: `unit-absent`, `data-undecided`, `not-implemented`, or
+  `host-supplied`.
+- `analyzeFeatures` / `generateFeatures` / `paradigmFeatures` list the UD
+  features that dimension can answer. The English inflector reports
+  `Degree, Number, Person, Tense, VerbForm` on both analyze and generate; the
+  paradigm list is empty. A component/language with no applicable feature set
+  returns an empty list.
+
+Aggregation mirrors the reference: a dimension is `disabled` if any dependency
+unit is disabled, and its verification takes the most severe unit state
+(`failed-permanent` > `failed-retryable` > `unverified` > `verified`). A
+component is `full` only when every language dimension is enabled and verified
+and there are no pending dimensions; `unverified` is not `full`.
+
+This report is a static compile-time declaration. Instance-level loaded and
+verified state for a specific object follows that object's methods and error
+codes.
 
 ## Rule engines
 
@@ -487,8 +529,9 @@ bash tests/run-tests.sh
 # The compiled-in Hunspell PHPT (025) needs a dictionary via ORTT_HUNSPELL_DIC /
 # ORTT_HUNSPELL_AFF; otherwise it skips.
 # Zend-free engine harness: pooling/activation, L2/cosine, subword aggregation,
-# BIO merge, rerank scoring, NLI softmax, match adjudication, and the rule
-# segmentation/splitting/TextRank degradation paths against synthetic inputs.
+# BIO merge, rerank scoring, NLI softmax, match adjudication, the rule
+# segmentation/splitting/TextRank degradation paths, and the capability report
+# aggregation rules against synthetic inputs.
 bash tests/run-engine-tests.sh
 ```
 

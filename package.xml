@@ -39,6 +39,8 @@
    <file name="src/text_error.cpp" role="src"/>
    <file name="src/state_machine.h" role="src"/>
    <file name="src/capability.h" role="src"/>
+   <file name="src/capability_report.h" role="src"/>
+   <file name="src/capability_report.cpp" role="src"/>
    <file name="src/core_bridge.h" role="src"/>
    <file name="src/core_bridge.cpp" role="src"/>
    <file name="src/dl_sym.h" role="src"/>
@@ -224,6 +226,7 @@
    <file name="tests/035-nli-deberta-multiref-real.phpt" role="test"/>
    <file name="tests/036-keyword-stopword-tfidf.phpt" role="test"/>
    <file name="tests/037-keyword-casefold.phpt" role="test"/>
+   <file name="tests/038-capability-report.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>

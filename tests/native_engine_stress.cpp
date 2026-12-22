@@ -6,6 +6,7 @@
  * tests/run-engine-tests.sh (also wired under ASan/UBSan by the sanitizer job).
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -26,6 +27,7 @@
 #include "base/lemma_key.h"
 #include "base/sha256.h"
 #include "base/path_absolute.h"
+#include "capability_report.h"
 #include "utf8proc.h"
 
 namespace {
@@ -571,6 +573,97 @@ int main() {
         }
         check(hasher.hexDigest() == kLowercaseMappingDigest,
               "mapping digest matches the linked table");
+    }
+
+    {
+        using namespace ortt::capability;
+        auto mk = [](Availability av, Verification v) {
+            UnitState u;
+            u.availability = av;
+            u.verification = v;
+            return u;
+        };
+
+        // Any disabled unit disables the dimension; all-enabled stays enabled.
+        check(aggregateDimension("d", {mk(Availability::Enabled, Verification::Verified),
+                                       mk(Availability::Disabled, Verification::Verified)})
+                      .availability == Availability::Disabled,
+              "dimension disabled when any unit is disabled");
+        check(aggregateDimension("d", {mk(Availability::Enabled, Verification::Verified),
+                                       mk(Availability::Enabled, Verification::Verified)})
+                      .availability == Availability::Enabled,
+              "dimension enabled when all units are enabled");
+
+        // Verification takes the most severe unit state.
+        check(aggregateDimension("d", {mk(Availability::Enabled, Verification::Verified),
+                                       mk(Availability::Enabled, Verification::Unverified)})
+                      .verification == Verification::Unverified,
+              "severity: unverified beats verified");
+        check(aggregateDimension("d", {mk(Availability::Enabled, Verification::Unverified),
+                                       mk(Availability::Enabled, Verification::FailedRetryable)})
+                      .verification == Verification::FailedRetryable,
+              "severity: failed-retryable beats unverified");
+        check(aggregateDimension("d", {mk(Availability::Enabled, Verification::FailedRetryable),
+                                       mk(Availability::Enabled, Verification::FailedPermanent)})
+                      .verification == Verification::FailedPermanent,
+              "severity: failed-permanent beats failed-retryable");
+
+        const std::vector<std::string> components = availableComponents();
+        check(!components.empty(), "availableComponents is non-empty");
+        for (const char *needle : {"tokenizers", "jieba", "fasttext"}) {
+            check(std::find(components.begin(), components.end(), needle) != components.end(),
+                  "availableComponents lists vendored backend");
+        }
+
+        const std::vector<ComponentState> report = describeCapabilities();
+        auto findComponent = [&](const std::string &name) -> const ComponentState * {
+            for (const ComponentState &c : report) {
+                if (c.component == name) return &c;
+            }
+            return nullptr;
+        };
+        check(findComponent("rewrite") == nullptr, "unimplemented rewriter is not reported");
+        for (const char *name : {"tokenizer", "segment", "keyword", "summarize", "completer",
+                                 "readability", "lemmatizer", "inflector", "spell", "lid"}) {
+            check(findComponent(name) != nullptr, "capability report lists component");
+        }
+        for (const ComponentState &c : report) {
+            check(!c.indexRevision.has_value(), "indexRevision is null for PHP external assets");
+        }
+
+        const ComponentState *summarize = findComponent("summarize");
+        check(summarize != nullptr && summarize->full(), "in-memory summarizer reports full");
+        check(summarize->languages.size() == 1 && summarize->languages[0].language == "en",
+              "summarizer declares English only");
+        const LanguageState &en = summarize->languages[0];
+        check(en.pending.empty(), "summarizer has no pending dimension");
+        check(!en.dimensions.empty() &&
+                  std::all_of(en.dimensions.begin(), en.dimensions.end(),
+                              [](const DimensionState &d) { return d.verification == Verification::Verified; }),
+              "pure in-memory rule dimensions are verified");
+
+        const ComponentState *keyword = findComponent("keyword");
+        check(keyword != nullptr, "keyword component present");
+        const LanguageState *zh = nullptr;
+        for (const LanguageState &l : keyword->languages) {
+            if (l.language == "zh") zh = &l;
+        }
+        check(zh != nullptr && zh->pending.empty() == false,
+              "Chinese keyword extraction is recorded as pending");
+        check(zh->dimensions.empty(), "pending Chinese keyword yields no dimension");
+        check(zh->pending[0].kind == "not-implemented", "pending kind is not-implemented");
+
+        const ComponentState *inflector = findComponent("inflector");
+        check(inflector != nullptr, "inflector component present");
+        const LanguageState *enInf = nullptr;
+        for (const LanguageState &l : inflector->languages) {
+            if (l.language == "en") enInf = &l;
+        }
+        check(enInf != nullptr, "inflector declares English");
+        const std::vector<std::string> expectedFeatures{"Degree", "Number", "Person", "Tense", "VerbForm"};
+        check(enInf->analyzeFeatures == expectedFeatures, "inflector/en analyze features match RN set");
+        check(enInf->generateFeatures == expectedFeatures, "inflector/en generate features match RN set");
+        check(enInf->paradigmFeatures.empty(), "inflector/en paradigm carries no feature list");
     }
 
     std::printf("\nengine checks: %d, failures: %d\n", g_checks, g_failures);

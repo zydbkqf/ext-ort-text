@@ -166,6 +166,7 @@ PHP_NEW_EXTENSION([ort_text],
   [src/text.cpp src/text_error.cpp src/core_bridge.cpp src/id_batch.cpp src/zval_parse.cpp \
    src/base/utf8_offset.cpp src/base/word_splitter.cpp src/base/sentence_break.cpp src/base/asset_path.cpp \
    src/base/sha256.cpp src/base/lemma_key.cpp \
+   src/capability_report.cpp \
    src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp src/rule/completer.cpp src/rule/readability.cpp src/rule/lemmatizer.cpp \
    src/tokenizer/tokenizer_adapter.cpp \
    src/engine/fasttext_lid_adapter.cpp src/engine/jieba_adapter.cpp \

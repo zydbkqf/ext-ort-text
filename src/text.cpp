@@ -24,6 +24,7 @@ extern "C" {
 #include "id_batch.h"
 #include "model/backend_contract.h"
 #include "model/model_runner.h"
+#include "capability_report.h"
 #include "text_error.h"
 #include "zval_parse.h"
 
@@ -74,6 +75,7 @@ zend_class_entry *spell_ce = nullptr;
 zend_class_entry *lid_ce = nullptr;
 zend_class_entry *cjk_ce = nullptr;
 zend_class_entry *cjk_spell_ce = nullptr;
+zend_class_entry *onnxtext_ce = nullptr;
 
 zend_object_handlers model_handlers;
 zend_object_handlers rule_handlers;
@@ -3300,6 +3302,125 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_generate, 0, 0, 2)
     ZEND_ARG_INFO(0, features)
 ZEND_END_ARG_INFO()
 
+/* ---- Capability report (static entry) ---------------------------------- */
+
+static void capAddStr(zval *arr, const char *key, const std::string &value) {
+    add_assoc_stringl_ex(arr, key, std::strlen(key), const_cast<char *>(value.c_str()), value.size());
+}
+
+static void capAddStrList(zval *arr, const char *key, const std::vector<std::string> &items) {
+    zval list;
+    array_init(&list);
+    for (const std::string &item : items) add_next_index_stringl(&list, item.c_str(), item.size());
+    add_assoc_zval_ex(arr, key, std::strlen(key), &list);
+}
+
+static void capAddFailure(zval *arr, const char *key,
+                          const std::optional<ortt::capability::VerificationFailure> &failure) {
+    if (!failure) {
+        add_assoc_null_ex(arr, key, std::strlen(key));
+        return;
+    }
+    zval fz;
+    array_init(&fz);
+    capAddStr(&fz, "code", failure->code);
+    capAddStr(&fz, "assetUnit", failure->assetUnit);
+    capAddStr(&fz, "message", failure->message);
+    add_assoc_zval_ex(arr, key, std::strlen(key), &fz);
+}
+
+static void serializeCapabilities(zval *returnValue) {
+    using namespace ortt::capability;
+    array_init(returnValue);
+    for (const ComponentState &component : describeCapabilities()) {
+        zval cz;
+        array_init(&cz);
+        capAddStr(&cz, "component", component.component);
+        add_assoc_stringl_ex(&cz, "status", 6,
+                            const_cast<char *>(component.full() ? "full" : "partial"),
+                            component.full() ? 4 : 7);
+        if (component.indexRevision) {
+            capAddStr(&cz, "indexRevision", *component.indexRevision);
+        } else {
+            add_assoc_null_ex(&cz, "indexRevision", 13);
+        }
+
+        zval langs;
+        array_init(&langs);
+        for (const LanguageState &lang : component.languages) {
+            zval lz;
+            array_init(&lz);
+            capAddStr(&lz, "language", lang.language);
+
+            zval assets;
+            array_init(&assets);
+            for (const UnitState &unit : lang.assets) {
+                zval uz;
+                array_init(&uz);
+                capAddStr(&uz, "unit", unit.unit);
+                capAddStrList(&uz, "serves", unit.serves);
+                const char *avail = availabilityName(unit.availability);
+                add_assoc_stringl_ex(&uz, "availability", 12, const_cast<char *>(avail), std::strlen(avail));
+                const char *verif = verificationName(unit.verification);
+                add_assoc_stringl_ex(&uz, "verification", 12, const_cast<char *>(verif), std::strlen(verif));
+                capAddFailure(&uz, "verificationError", unit.failure);
+                capAddStrList(&uz, "attributes", unit.attributes);
+                add_next_index_zval(&assets, &uz);
+            }
+            add_assoc_zval_ex(&lz, "assets", 6, &assets);
+
+            zval dims;
+            array_init(&dims);
+            for (const DimensionState &dim : lang.dimensions) {
+                zval dz;
+                array_init(&dz);
+                capAddStr(&dz, "dimension", dim.dimension);
+                const char *avail = availabilityName(dim.availability);
+                add_assoc_stringl_ex(&dz, "availability", 12, const_cast<char *>(avail), std::strlen(avail));
+                const char *verif = verificationName(dim.verification);
+                add_assoc_stringl_ex(&dz, "verification", 12, const_cast<char *>(verif), std::strlen(verif));
+                capAddFailure(&dz, "verificationError", dim.failure);
+                add_next_index_zval(&dims, &dz);
+            }
+            add_assoc_zval_ex(&lz, "dimensions", 10, &dims);
+
+            zval pending;
+            array_init(&pending);
+            for (const PendingDimension &p : lang.pending) {
+                zval pz;
+                array_init(&pz);
+                capAddStr(&pz, "dimension", p.dimension);
+                capAddStr(&pz, "kind", p.kind);
+                capAddStr(&pz, "reason", p.reason);
+                add_next_index_zval(&pending, &pz);
+            }
+            add_assoc_zval_ex(&lz, "pending", 7, &pending);
+
+            capAddStrList(&lz, "analyzeFeatures", lang.analyzeFeatures);
+            capAddStrList(&lz, "generateFeatures", lang.generateFeatures);
+            capAddStrList(&lz, "paradigmFeatures", lang.paradigmFeatures);
+            add_next_index_zval(&langs, &lz);
+        }
+        add_assoc_zval_ex(&cz, "languages", 9, &langs);
+        add_next_index_zval(returnValue, &cz);
+    }
+}
+
+static void ZEND_FASTCALL zendAvailableComponents(INTERNAL_FUNCTION_PARAMETERS) {
+    array_init(return_value);
+    for (const std::string &name : ortt::capability::availableComponents()) {
+        add_next_index_stringl(return_value, name.c_str(), name.size());
+    }
+}
+
+static void ZEND_FASTCALL zendCapabilities(INTERNAL_FUNCTION_PARAMETERS) {
+    try {
+        serializeCapabilities(return_value);
+    } catch (...) {
+        convertCppException();
+    }
+}
+
 /* ---- Method tables ----------------------------------------------------- */
 
 #define MODEL_METHODS(load_handler, ids_handler, ids_name)                \
@@ -3448,6 +3569,12 @@ const zend_function_entry cjk_spell_methods[] = {
     PHP_FE_END
 };
 
+const zend_function_entry onnxtext_methods[] = {
+    {"availableComponents", zendAvailableComponents, arginfo_noargs, 0, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC},
+    {"capabilities", zendCapabilities, arginfo_noargs, 0, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC},
+    PHP_FE_END
+};
+
 PHP_MINIT_FUNCTION(ort_text) {
     zend_class_entry ce;
 
@@ -3510,6 +3637,9 @@ PHP_MINIT_FUNCTION(ort_text) {
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "CjkSpellChecker", cjk_spell_methods);
     cjk_spell_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "OnnxText", onnxtext_methods);
+    onnxtext_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     std::memcpy(&model_handlers, zend_get_std_object_handlers(), sizeof(model_handlers));
     model_handlers.offset = offsetof(ortt::zend::ModelObject, std);
