@@ -27,11 +27,11 @@ Task-head fixtures (single `input_ids`, head output `logits`):
   - `text_rerank_pair.onnx`: 2D `[batch, 2]` softmax1 reranker head.
   - `text_nli.onnx`: 2D `[batch, 3]` NLI matcher head.
 
-The 2D head's column c holds the c-th token value; the 3D head's first column
-is the token value and the other columns are its complements against fixed
-constants. Column scores therefore shift with the actual input instead of
-collapsing to a fixed bias order, so the decoder can exercise a different top
-label / rank order rather than a constant bias ranking.
+The 2D head computes `logit_c = mean(ids) * w_c + b_c`, so it stays valid for
+any sequence length and the ranking shifts with the row mean instead of a fixed
+bias order. The 3D head's first column is the token value and the other columns
+are its complements against fixed constants, so the tag switches across the
+sequence.
 
 Regenerate with:  python3 tests/fixtures/gen_text_contract.py
 """
@@ -100,26 +100,23 @@ onnx.save(_pooled_head("input_ids", [static_batch_ids], "text_static_batch"),
           "tests/fixtures/text_static_batch.onnx")
 
 
-def _head_2d(classes, name):
+def _head_2d(classes, name, weights, biases):
     ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [-1, -1])
     cast = helper.make_node("Cast", ["input_ids"], ["cast"], to=TensorProto.FLOAT)
-    # Column c holds the value of the c-th token, so the argmax / rerank score
-    # shifts with the actual input rather than collapsing to a fixed bias order.
-    cols = []
-    nodes = [cast]
-    initializers = []
-    for c in range(classes):
-        sl = f"sl{c}"
-        starts = helper.make_tensor(f"st{c}", TensorProto.INT64, [1], [c])
-        ends = helper.make_tensor(f"en{c}", TensorProto.INT64, [1], [c + 1])
-        axes = helper.make_tensor(f"ax{c}", TensorProto.INT64, [1], [1])
-        nodes.append(helper.make_node("Slice", ["cast", f"st{c}", f"en{c}", f"ax{c}"], [sl]))
-        cols.append(sl)
-        initializers += [starts, ends, axes]
-    logits = helper.make_node("Concat", cols, ["logits"], axis=1)
+    # logit_c = mean(ids) * w_c + b_c.  The row mean keeps the head independent of
+    # the sequence length (a single-token row is valid), while per-class slopes
+    # and biases make the ranking shift with the actual input instead of a fixed
+    # bias order.
+    mean = helper.make_node("ReduceMean", ["cast"], ["mean"], axes=[1], keepdims=1)
+    w = helper.make_tensor("w", TensorProto.FLOAT, [1, classes],
+                           [float(x) for x in weights])
+    b = helper.make_tensor("b", TensorProto.FLOAT, [1, classes],
+                           [float(x) for x in biases])
+    mul = helper.make_node("Mul", ["mean", "w"], ["scaled"])
+    add = helper.make_node("Add", ["scaled", "b"], ["logits"])
     out = helper.make_tensor_value_info("logits", TensorProto.FLOAT, [-1, classes])
-    graph = helper.make_graph(nodes + [logits], name, [ids], [out],
-                              initializer=initializers)
+    graph = helper.make_graph([cast, mean, mul, add], name, [ids], [out],
+                              initializer=[w, b])
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
     onnx.checker.check_model(model)
     return model
@@ -152,11 +149,12 @@ def _head_3d(classes, name):
     return model
 
 
-# 5. Two-dimensional task heads.
-onnx.save(_head_2d(3, "text_cls"), "tests/fixtures/text_cls.onnx")
-onnx.save(_head_2d(1, "text_cls_binary"), "tests/fixtures/text_cls_binary.onnx")
-onnx.save(_head_2d(2, "text_rerank_pair"), "tests/fixtures/text_rerank_pair.onnx")
-onnx.save(_head_2d(3, "text_nli"), "tests/fixtures/text_nli.onnx")
+# 5. Two-dimensional task heads.  Per-class slopes/biases: a low mean favours a
+#    complement column, a high mean favours the slope-positive column.
+onnx.save(_head_2d(3, "text_cls", [1, -1, 0], [0, 4, 2]), "tests/fixtures/text_cls.onnx")
+onnx.save(_head_2d(1, "text_cls_binary", [1], [0]), "tests/fixtures/text_cls_binary.onnx")
+onnx.save(_head_2d(2, "text_rerank_pair", [1, -1], [0, 2]), "tests/fixtures/text_rerank_pair.onnx")
+onnx.save(_head_2d(3, "text_nli", [1, -1, 0], [0, 4, 2]), "tests/fixtures/text_nli.onnx")
 
 # 6. Three-dimensional token-classification heads.
 onnx.save(_head_3d(2, "text_ner"), "tests/fixtures/text_ner.onnx")

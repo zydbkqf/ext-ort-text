@@ -36,7 +36,7 @@ $cls->load([
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'id2label' => ['a', 'b', 'c'], 'activation' => 'softmax',
 ]);
-$clsRows = $cls->classifyIds(['ids' => [[1, 2, 3]]], ['all' => true]);
+$clsRows = $cls->classifyIds(['ids' => [[3, 3, 3]]], ['all' => true]);
 echo 'cls rows=', count($clsRows), ' top=', $clsRows[0]['labels'][0]['label'],
      ' n=', count($clsRows[0]['labels']), ' prob=', (int)$clsRows[0]['isProbability'], "\n";
 
@@ -46,7 +46,7 @@ $bin = new Classifier();
 $bin->load([
     'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls_binary.onnx'),
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
-    'id2label' => ['neg'], 'activation' => 'sigmoid',
+    'id2label' => ['positive'], 'activation' => 'sigmoid',
 ]);
 $binRows = $bin->classifyIds(['ids' => [[1, 2, 3], [0, 0, 0]]], ['all' => true]);
 $binHigh = $binRows[0]['labels'][0];
@@ -61,7 +61,7 @@ $rer->load([
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'scoreMode' => 'softmax1',
 ]);
-$rerRows = $rer->rerankIds(['ids' => [[3, 1], [1, 3]]]);
+$rerRows = $rer->rerankIds(['ids' => [[0, 0], [2, 2]]]);
 $order = implode(',', array_map(fn($r) => $r['index'], $rerRows));
 echo 'rerank n=', count($rerRows), ' prob=', (int)$rerRows[0]['isProbability'], ' order=', $order, "\n";
 
@@ -94,16 +94,31 @@ $posRows = $pos->tagIds([
 $posTags = implode(',', array_map(fn($w) => $w['tag'], $posRows[0]));
 echo 'pos rows=', count($posRows), ' words=', count($posRows[0]), ' tags=', $posTags, "\n";
 
-// 6. NLI matcher head [batch, 3]: bidirectional decision over one reference pair.
-$nli = new SemanticMatcher();
-$nli->load([
+// 6. NLI matcher head [batch, 3]: an asymmetric pair where the forward row
+//    entails strongly and the backward row weakly. `forward` keeps the forward
+//    entailment; `both` takes the weaker backward entailment, so the two
+//    directions resolve to different decisions.
+$nliFwd = new SemanticMatcher();
+$nliFwd->load([
     'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_nli.onnx'),
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'id2label' => ['entailment', 'neutral', 'contradiction'],
-    'references' => ['initial reference'],
+    'references' => ['initial reference'], 'matchDirection' => 'forward',
 ]);
-$match = $nli->matchIds(['ids' => [[1, 2, 3], [4, 5, 6]]]);
-echo 'nli label=', $match['label'], ' best=', $match['bestReferenceIndex'], "\n";
+$fwd = $nliFwd->matchIds(['ids' => [[3, 3, 3], [1, 1, 1]]]);
+echo 'nli forward label=', $fwd['label'], ' score=', round($fwd['score'], 2),
+     ' best=', $fwd['bestReferenceIndex'], "\n";
+
+$nliBoth = new SemanticMatcher();
+$nliBoth->load([
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_nli.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['entailment', 'neutral', 'contradiction'],
+    'references' => ['initial reference'], 'matchDirection' => 'both',
+]);
+$both = $nliBoth->matchIds(['ids' => [[3, 3, 3], [1, 1, 1]]]);
+echo 'nli both label=', $both['label'], ' score=', round($both['score'], 2),
+     ' best=', $both['bestReferenceIndex'], "\n";
 
 // 7. GrammarChecker reuses the 2D classification head; one top label per row.
 $gram = new GrammarChecker();
@@ -157,7 +172,7 @@ echo 'nli width: ', rejects(new SemanticMatcher(), [
 echo 'binary softmax: ', rejects(new Classifier(), [
     'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls_binary.onnx'),
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
-    'id2label' => ['neg'], 'activation' => 'softmax',
+    'id2label' => ['positive'], 'activation' => 'softmax',
 ]), "\n";
 
 // NER / POS must declare id2label to map class ids to labels.
@@ -185,13 +200,14 @@ echo 'nli dup labels: ', rejects(new SemanticMatcher(), [
 ]), "\n";
 ?>
 --EXPECT--
-cls rows=1 top=c n=3 prob=1
-binary rows=2 map=0:neg high=0.73 mid=0.5
-rerank n=2 prob=1 order=1,0
+cls rows=1 top=a n=3 prob=1
+binary rows=2 map=0:positive high=0.88 mid=0.5
+rerank n=2 prob=1 order=0,1
 ner rows=1 entities=1 labels=PER
 pos rows=1 words=2 tags=b,a
-nli label=unrelated best=0
-grammar rows=1 top=c
+nli forward label=partial score=0.67 best=0
+nli both label=unrelated score=0.09 best=0
+grammar rows=1 top=a
 missing output: MODEL_CONTRACT_MISMATCH
 rank mismatch: MODEL_CONTRACT_MISMATCH
 label length: MODEL_CONTRACT_MISMATCH
