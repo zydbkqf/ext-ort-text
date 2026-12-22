@@ -5,7 +5,7 @@ Grammar: real CoLA distilbert acceptability weights decode a binary acceptable/u
 if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
 if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
 $dir = __DIR__ . '/fixtures/real-backlog/grammar_cola';
-if (!file_exists($dir . '/model.onnx')) die('skip Grammar model fixture missing');
+if (!file_exists($dir . '/model_quantized.onnx')) die('skip Grammar model fixture missing');
 if (!file_exists($dir . '/tokenizer.json')) die('skip tokenizer fixture missing');
 ?>
 --FILE--
@@ -24,8 +24,8 @@ $tok->load(['tokenizer' => $dir . '/tokenizer.json']);
 
 $g = new GrammarChecker();
 $g->load([
-    'model' => $dir . '/model.onnx',
-    'session' => new Session($dir . '/model.onnx'),
+    'model' => $dir . '/model_quantized.onnx',
+    'session' => new Session($dir . '/model_quantized.onnx'),
     'tokenizer' => $tok,
     'inputs' => ['inputIds' => 'input_ids', 'attentionMask' => 'attention_mask'],
     'outputs' => ['logits' => 'logits'],
@@ -63,8 +63,8 @@ echo 'probability=', $probability ? 'yes' : 'no', "\n";
 echo 'repeatOk=', $repeatOk ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
-The cat sat on the mat. => acceptable 0.9978 prob=1
-The cat on mat the sat. => unacceptable 0.9918 prob=1
+The cat sat on the mat. => acceptable 0.9976 prob=1
+The cat on mat the sat. => unacceptable 0.9916 prob=1
 known=yes
 finite=yes
 probability=yes

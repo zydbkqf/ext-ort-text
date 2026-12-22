@@ -518,6 +518,6 @@ staticlib build and module link; it installs Hunspell through vcpkg
 `--with-hunspell=<vcpkg installed root>` to exercise the MSVC Hunspell backend
 linkage. It is not a release blocker. The real-model PHPTs run only when their
 local weights are present; the CoLA Grammar ONNX is exported locally from a
-PyTorch checkpoint (no pre-exported ONNX was published), and it stays out of
-the package. The remaining later slice is a periodic CPU-path job. PHPTs skip
+PyTorch checkpoint and dynamically quantized to uint8 (no pre-exported ONNX was
+published), and it stays out of the package. The remaining later slice is a periodic CPU-path job. PHPTs skip
 when the extension or a required asset is absent.
