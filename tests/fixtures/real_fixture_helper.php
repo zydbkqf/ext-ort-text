@@ -92,9 +92,10 @@ function rm_assert_entry(string $model, string $role, $asset): string
 
 /**
  * True when the model weight exists on disk (SKIPIF probe). The manifest,
- * entries, roles and paths are all validated first; a missing tokenizer/config
- * throws (FAIL) even when the model weight is also absent. Only the optional
- * model weight returning absent makes the PHPT SKIP.
+ * entries, roles and paths are all validated first. A missing model weight
+ * means the whole optional fixture is absent, so the PHPT SKIPs and the
+ * companion tokenizer/config are not probed. When the weight is present, a
+ * missing tokenizer or config throws (FAIL) rather than silently skipping.
  */
 function rm_assets_present(string $model): bool
 {
@@ -102,18 +103,25 @@ function rm_assets_present(string $model): bool
     if (!isset($manifest[$model]['assets']) || !is_array($manifest[$model]['assets'])) {
         throw new RuntimeException("real-fixture: manifest has no '$model' assets entry");
     }
-    $missingModel = false;
+    $present = [];
+    $modelPresent = false;
     foreach ($manifest[$model]['assets'] as $role => $asset) {
         $abs = rm_assert_entry($model, $role, $asset);
-        if (!is_file($abs)) {
-            if ($role === 'model') {
-                $missingModel = true;
-                continue;
-            }
-            throw new RuntimeException("real-fixture: required $model/$role missing at {$asset['path']}");
+        $present[$role] = is_file($abs);
+        if ($role === 'model') {
+            $modelPresent = $present[$role];
         }
     }
-    return !$missingModel;
+    if (!$modelPresent) {
+        return false;
+    }
+    foreach ($present as $role => $ok) {
+        if (!$ok) {
+            $path = $manifest[$model]['assets'][$role]['path'];
+            throw new RuntimeException("real-fixture: required $model/$role missing at $path");
+        }
+    }
+    return true;
 }
 
 /**
