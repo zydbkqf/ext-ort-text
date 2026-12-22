@@ -138,7 +138,7 @@
   },
   "parser_dep_ewt": {
     "source": "ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt",
-    "notes": "English biaffine dependency parser + joint UPOS on UD EWT (LAS 93.24, UPOS 97.86, MIT). Contract: input `subwords` int64 [B,W,20] with the ROOT slot token id 1; outputs `s_arc` [B,W,W], `s_rel` [B,W,W,53], `s_pos` [B,W,19] float32; `vocabs.json` holds dense `rel_vocab`/`pos_vocab` str->int tables. ONNX was downloaded fp32 and dynamically quantized to int8. The PHP DependencyParser engine (#351) is not ported yet; this entry is the weights and vocabulary fixture, decode assertions land with the engine.",
+    "notes": "English biaffine dependency parser + joint UPOS on UD EWT (LAS 93.24, UPOS 97.86, MIT). Contract: input `subwords` int64 [B,W,20] with the ROOT slot token id 1; outputs `s_arc` [B,W,W], `s_rel` [B,W,W,53], `s_pos` [B,W,19] float32; `vocabs.json` holds dense `rel_vocab`/`pos_vocab` str->int tables. ONNX was downloaded fp32 and dynamically quantized to int8. The PHP DependencyParser engine (#351) decodes end to end: single-root enforcement, cycle repair, dense id->label tables and ROOT-slot `[CLS]`/`[PAD]` token mapping are exercised by 039.",
     "assets": {
       "model": {
         "path": "real-backlog/parser_dep_ewt/model_quantized.onnx",
@@ -160,7 +160,7 @@
   },
   "punct_distilbert_en": {
     "source": "ldenoue/distilbert-punctuator",
-    "notes": "English DistilBERT WordPiece token-classification punctuator. Native labels: 0 QUESTIONMARK, 1 EXLAMATIONMARK, 2 COMMA, 3 O, 4 PERIOD. Mapping to the frozen 4-label contract (0 none, 1 comma, 2 period, 3 question): QUESTIONMARK->question, COMMA->comma, PERIOD->period, O and EXLAMATIONMARK->none. This merge is lossy, not a lossless remap: EXLAMATIONMARK->none drops exclamation predictions, so this checkpoint cannot restore '!'. Gap to the PHP character-level Punctuator contract: the model is WordPiece subword and its logits have 5 classes; the subword->character alignment and 5->4 label merge are part of the P2-D adaptation. Before P2-D freezes, settle: subword prediction aggregation, whether a vote applies only on the last subword, retention of spaces/line breaks/existing punctuation, chunk-boundary punctuation preservation, and UTF-16 code-unit offsets. The PHP Punctuator engine (#352) is not ported yet; this entry is the weights and tokenizer fixture.",
+    "notes": "English DistilBERT WordPiece token-classification punctuator. Native labels: 0 QUESTIONMARK, 1 EXLAMATIONMARK, 2 COMMA, 3 O, 4 PERIOD. Mapping to the frozen 4-label contract (0 none, 1 comma, 2 period, 3 question): QUESTIONMARK->question, COMMA->comma, PERIOD->period, O and EXLAMATIONMARK->none. This merge is lossy, not a lossless remap: EXLAMATIONMARK->none drops exclamation predictions, so this checkpoint cannot restore '!'. The PHP Punctuator engine (#352) decodes end to end on the WordPiece word-level path: subword logits aggregate per real word (simple/first/max), the raw 5-class winner remaps through `labelMap` to the four contract tags, existing spaces/line breaks/punctuation are preserved verbatim and edit offsets are UTF-16 code units. This is word-level WordPiece aggregation, a deliberate divergence from the character-level RN implementation; a sequence longer than the declared window is truncated like the other word-level tasks.",
     "assets": {
       "model": {
         "path": "real-backlog/punct_distilbert_en/model_quantized.onnx",

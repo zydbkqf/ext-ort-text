@@ -201,6 +201,57 @@ int main() {
         check(rejected, "aggregate rejects a non-finite score");
     }
 
+    /* ---- Punctuation aggregation + raw-to-contract remap ------------------ */
+    {
+        const std::string text = "ab";
+        const std::vector<int32_t> wordIds = {0, 0, -1};
+        const std::vector<Utf16Span> offsets = {{0, 1}, {1, 2}, {0, 0}};
+        const std::vector<std::string> labels = {"none", "comma", "period", "question"};
+        // Raw 5 classes: 0 QUESTIONMARK -> question(3), 1 EXCL -> none(0),
+        // 2 COMMA -> comma(1), 3 O -> none(0), 4 PERIOD -> period(2).
+        const std::vector<int32_t> labelMap = {3, 0, 1, 0, 2};
+
+        // Raw class 4 (PERIOD) wins -> contract period(2).
+        const float period[] = {
+            0, 0, 0, 0, 2.0f,
+            0, 0, 0, 0, 1.0f,
+            0, 0, 0, 0, 0};
+        auto wPeriod = aggregatePunctRow(period, 3, 5, wordIds, offsets, text,
+                                        Activation::None, NerAggregation::Simple, labels, labelMap);
+        check(wPeriod.size() == 1 && wPeriod[0].labelId == 2 && wPeriod[0].label == "period",
+              "punct remaps raw PERIOD to contract period");
+
+        // Raw class 0 (QUESTIONMARK) wins -> contract question(3).
+        const float question[] = {
+            2.0f, 0, 0, 0, 0,
+            1.0f, 0, 0, 0, 0,
+            0, 0, 0, 0, 0};
+        auto wQuestion = aggregatePunctRow(question, 3, 5, wordIds, offsets, text,
+                                          Activation::None, NerAggregation::Simple, labels, labelMap);
+        check(wQuestion.size() == 1 && wQuestion[0].labelId == 3 && wQuestion[0].label == "question",
+              "punct remaps raw QUESTIONMARK to contract question");
+
+        // Raw class 3 (O) wins -> contract none(0).
+        const float o[] = {
+            0, 0, 0, 2.0f, 0,
+            0, 0, 0, 1.0f, 0,
+            0, 0, 0, 0, 0};
+        auto wNone = aggregatePunctRow(o, 3, 5, wordIds, offsets, text,
+                                      Activation::None, NerAggregation::Simple, labels, labelMap);
+        check(wNone.size() == 1 && wNone[0].labelId == 0 && wNone[0].label == "none",
+              "punct remaps raw O to contract none");
+
+        bool rejected = false;
+        try {
+            const float bad[] = {0.0f / 0.0f, 0, 0, 0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0};
+            aggregatePunctRow(bad, 3, 5, wordIds, offsets, text,
+                              Activation::None, NerAggregation::Simple, labels, labelMap);
+        } catch (const ortt::TextError &e) {
+            rejected = e.code() == ortt::TextErrorCode::InferenceFailed;
+        }
+        check(rejected, "punct aggregate rejects a non-finite score");
+    }
+
     /* ---- BIO / BIOES entity merge ---------------------------------------- */
     {
         const std::string input = "abcdefg";  // 7 UTF-16 units

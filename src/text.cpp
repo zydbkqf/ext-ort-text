@@ -64,6 +64,7 @@ zend_class_entry *pos_ce = nullptr;
 zend_class_entry *reranker_ce = nullptr;
 zend_class_entry *grammar_ce = nullptr;
 zend_class_entry *parser_ce = nullptr;
+zend_class_entry *punctuator_ce = nullptr;
 zend_class_entry *matcher_ce = nullptr;
 zend_class_entry *segmenter_ce = nullptr;
 zend_class_entry *keyword_ce = nullptr;
@@ -291,6 +292,7 @@ static const char *taskName(ortt::TaskKind task) {
         case ortt::TaskKind::Nli: return "nli";
         case ortt::TaskKind::Grammar: return "grammar";
         case ortt::TaskKind::Parse: return "parse";
+        case ortt::TaskKind::Punctuation: return "punctuation";
     }
     return "model";
 }
@@ -429,6 +431,7 @@ DEFINE_MODEL_LOAD(zendRerankerLoad, ortt::TaskKind::Reranker)
 DEFINE_MODEL_LOAD(zendGrammarLoad, ortt::TaskKind::Grammar)
 DEFINE_MODEL_LOAD(zendMatcherLoad, ortt::TaskKind::Nli)
 DEFINE_MODEL_LOAD(zendParserLoad, ortt::TaskKind::Parse)
+DEFINE_MODEL_LOAD(zendPunctuatorLoad, ortt::TaskKind::Punctuation)
 
 static void ZEND_FASTCALL zendModelIsLoaded(INTERNAL_FUNCTION_PARAMETERS) {
     modelIsLoaded(getThis(), return_value);
@@ -3165,6 +3168,99 @@ static void ZEND_FASTCALL zendParserParse(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
+namespace {
+const char *kPunctMark[] = {"", ",", ".", "?"};
+
+struct PunctEdit {
+    int32_t position = 0;
+    std::string mark;
+    std::string label;
+};
+}  // namespace
+
+void fillPunctuation(zval *returnValue,
+                     const std::vector<std::vector<ortt::WordPrediction>> &rows,
+                     const std::string &source) {
+    std::vector<PunctEdit> edits;
+    if (!rows.empty()) {
+        for (const auto &word : rows[0]) {
+            if (word.labelId <= 0) continue;  // none carries no punctuation
+            edits.push_back({word.end, kPunctMark[word.labelId], word.label});
+        }
+    }
+    std::stable_sort(edits.begin(), edits.end(),
+                     [](const PunctEdit &a, const PunctEdit &b) { return a.position < b.position; });
+
+    ortt::Utf16ByteIndex units(source);
+    std::string text;
+    text.reserve(source.size() + edits.size());
+    int32_t cursor = 0;
+    size_t i = 0;
+    const int64_t utf16End = ortt::utf16Length(source);
+    while (i < edits.size()) {
+        const int32_t position = edits[i].position;
+        const std::string_view before = units.slice(cursor, position);
+        text.append(before.data(), before.size());
+        while (i < edits.size() && edits[i].position == position) {
+            text += edits[i].mark;
+            ++i;
+        }
+        cursor = position;
+    }
+    const std::string_view tail = units.slice(cursor, static_cast<int32_t>(utf16End));
+    text.append(tail.data(), tail.size());
+
+    array_init(returnValue);
+    add_assoc_stringl_ex(returnValue, "text", 4, text.c_str(), text.size());
+    zval editArr;
+    array_init(&editArr);
+    for (const auto &edit : edits) {
+        zval item;
+        array_init(&item);
+        add_assoc_long_ex(&item, "position", 8, edit.position);
+        add_assoc_stringl_ex(&item, "text", 4, edit.mark.c_str(), edit.mark.size());
+        add_assoc_stringl_ex(&item, "label", 5, edit.label.c_str(), edit.label.size());
+        add_next_index_zval(&editArr, &item);
+    }
+    add_assoc_zval_ex(returnValue, "edits", 5, &editArr);
+}
+
+static void ZEND_FASTCALL zendPunctuatorRestore(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(text)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = modelBackend(getThis(), false);
+        auto state = modelTokenizerState(backend);
+        if (state == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "restore entry needs a loaded tokenizer");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        const std::string source(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(source) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+        backend->state().admitRun();
+        admitted = true;
+        const auto &contract = backend->contract();
+        std::vector<std::string> list{source};
+        ortt::IdBatch batch =
+            buildTextBatch(*state->adapter, contract, list, contract.prefixDefault, true);
+        auto rows = ortt::runPunctuator(backend->sessionRef(), contract, batch);
+        fillPunctuation(return_value, rows, source);
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
 static void ZEND_FASTCALL zendGrammarCheck(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     ZEND_PARSE_PARAMETERS_START(1, 1)
@@ -3545,6 +3641,13 @@ const zend_function_entry parser_methods[] = {
     {"parse", zendParserParse, arginfo_texts, 0, 0},
     PHP_FE_END
 };
+const zend_function_entry punctuator_methods[] = {
+    {"load", zendPunctuatorLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
+    {"restore", zendPunctuatorRestore, arginfo_text, 0, 0},
+    PHP_FE_END
+};
 
 const zend_function_entry segmenter_methods[] = {
     {"load", zendRuleLoad, arginfo_load, 0, 0},
@@ -3673,6 +3776,9 @@ PHP_MINIT_FUNCTION(ort_text) {
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "DependencyParser", parser_methods);
     parser_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Punctuator", punctuator_methods);
+    punctuator_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "SemanticMatcher", matcher_methods);
     matcher_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
@@ -3726,6 +3832,7 @@ PHP_MINIT_FUNCTION(ort_text) {
     reranker_ce->create_object = modelCreateObject;
     grammar_ce->create_object = modelCreateObject;
     parser_ce->create_object = modelCreateObject;
+    punctuator_ce->create_object = modelCreateObject;
     matcher_ce->create_object = modelCreateObject;
 
     std::memcpy(&rule_handlers, zend_get_std_object_handlers(), sizeof(rule_handlers));

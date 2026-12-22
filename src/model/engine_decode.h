@@ -49,6 +49,18 @@ std::vector<WordPrediction> aggregateRow(
     Activation activation, NerAggregation aggregation,
     const std::vector<std::string> &id2label);
 
+/*
+ * Punctuator aggregation: the winner over the raw 5 classes is remapped through
+ * `labelMap` to the frozen 4-label contract id before the label name is read.
+ */
+std::vector<WordPrediction> aggregatePunctRow(
+    const float *logits, size_t sequence, size_t classes,
+    const std::vector<int32_t> &wordIds,
+    const std::vector<Utf16Span> &offsets, const std::string &text,
+    Activation activation, NerAggregation aggregation,
+    const std::vector<std::string> &id2label,
+    const std::vector<int32_t> &labelMap);
+
 /* Turn word-level labels into entities (§8.11).  `scheme` selects the tag
  * alphabet: BIOES honors E/S boundaries, BIO folds E into a continuation and
  * S into a new open. Illegal transitions such as `O → I-X` open a new entity

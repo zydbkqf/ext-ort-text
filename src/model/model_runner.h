@@ -56,6 +56,12 @@ std::vector<std::vector<DecodedEntity>> runNer(zval *sessionZ, const BackendCont
 std::vector<std::vector<WordPrediction>> runPos(zval *sessionZ, const BackendContract &contract,
                                                 const IdBatch &batch);
 
+/* Punctuator: aggregate subword punctuation predictions per word; the raw 5
+ * class winner is remapped to the frozen 4-label contract. */
+std::vector<std::vector<WordPrediction>> runPunctuator(zval *sessionZ,
+                                                       const BackendContract &contract,
+                                                       const IdBatch &batch);
+
 /* Reranker: one score per pair row, transformed by the contract scoreMode,
  * then sorted by score (ties keep the original index). */
 std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &contract,

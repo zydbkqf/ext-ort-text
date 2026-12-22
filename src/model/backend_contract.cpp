@@ -97,6 +97,24 @@ std::vector<std::string> labelListSection(zval *ht, const char *section, const c
     return asLabelList(sec, key);
 }
 
+std::vector<int32_t> asIntList(zval *ht, const char *key) {
+    std::vector<int32_t> values;
+    zval *v = zend_hash_str_find(Z_ARRVAL_P(ht), key, std::strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v)) return values;
+    if (Z_TYPE_P(v) != IS_ARRAY) {
+        throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " must be an array");
+    }
+    zval *entry;
+    ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(v), entry) {
+        if (Z_TYPE_P(entry) != IS_LONG) {
+            throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " entries must be integers");
+        }
+        values.push_back(static_cast<int32_t>(Z_LVAL_P(entry)));
+    }
+    ZEND_HASH_FOREACH_END();
+    return values;
+}
+
 int labelIndex(const std::vector<std::string> &labels, const char *wanted) {
     for (size_t i = 0; i < labels.size(); ++i) {
         if (labels[i] == wanted) return static_cast<int>(i);
@@ -114,6 +132,7 @@ const char *taskName(TaskKind task) {
         case TaskKind::Nli: return "nli";
         case TaskKind::Grammar: return "grammar";
         case TaskKind::Parse: return "parse";
+        case TaskKind::Punctuation: return "punctuation";
     }
     return "model";
 }
@@ -264,6 +283,31 @@ void validateTaskContract(BackendContract &c) {
             }
             break;
         }
+        case TaskKind::Punctuation: {
+            if (c.hasScoreMode) {
+                throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
+            }
+            rejectEmbeddingOutputs(c, task);
+            if (!c.typeIds.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'punctuation' takes no type ids");
+            }
+            if (c.id2label.size() != 4) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'punctuation' needs the four frozen labels");
+            }
+            if (c.punctLabelMap.size() != 5) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'punctuation' needs a 5-class labelMap");
+            }
+            for (const int32_t mapped : c.punctLabelMap) {
+                if (mapped < 0 || mapped >= 4) {
+                    throw TextError(TextErrorCode::ConfigInvalid,
+                                    "labelMap entries must be in the 0..3 label range");
+                }
+            }
+            break;
+        }
     }
 }
 
@@ -345,8 +389,12 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
                                  directionMap, "matchDirection", MatchDirection::Both);
 
     c.id2label = asLabelList(config, "id2label");
+    if (c.task != TaskKind::Parse && c.id2label.empty()) {
+        c.id2label = asLabelList(config, "labels");
+    }
     c.id2deprel = labelListSection(config, "labels", "deprel");
     c.id2upos = labelListSection(config, "labels", "upos");
+    c.punctLabelMap = asIntList(config, "labelMap");
     c.maxBatchSize = asSize(config, "maxBatchSize", 1);
     c.maxSequenceLength = asSize(config, "maxSequenceLength", 0);
     c.maxTokens = asSize(config, "maxTokens", 0);
@@ -497,6 +545,22 @@ void validateContractOutputs(BackendContract &c, zval *sessionZ) {
                 c.id2label.size() != static_cast<size_t>(classes)) {
                 throw TextError(TextErrorCode::ModelContractMismatch,
                                 "id2label length does not match the model's class count");
+            }
+            break;
+        }
+        case TaskKind::Punctuation: {
+            int idx = findOut(c.headOutput);
+            if (idx < 0) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "model has no output '" + c.headOutput + "'");
+            }
+            const CoreOutputInfo &o = outs[idx];
+            requireFloat(o, "punctuation logits");
+            requireRank(o, 3, "punctuation logits");
+            const int64_t classes = o.shape[2];
+            if (classes > 0 && static_cast<size_t>(classes) != 5) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "punctuation logits must carry the 5 raw classes");
             }
             break;
         }

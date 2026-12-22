@@ -105,6 +105,84 @@ std::vector<WordPrediction> aggregateRow(
     return words;
 }
 
+std::vector<WordPrediction> aggregatePunctRow(
+    const float *logits, size_t sequence, size_t classes,
+    const std::vector<int32_t> &wordIds,
+    const std::vector<Utf16Span> &offsets, const std::string &text,
+    Activation activation, NerAggregation aggregation,
+    const std::vector<std::string> &id2label,
+    const std::vector<int32_t> &labelMap) {
+    if (classes == 0) {
+        throw TextError(TextErrorCode::InferenceFailed, "punctuation logits have an empty class axis");
+    }
+    std::vector<WordPrediction> words;
+    Utf16ByteIndex units(text);
+
+    WordRun run;
+    std::vector<double> aggregate(classes, 0.0);
+    bool pendingBreak = false;
+
+    auto flushRun = [&]() {
+        if (run.count == 0) return;
+        if (aggregation == NerAggregation::Simple && run.count > 1) {
+            const double scale = 1.0 / static_cast<double>(run.count);
+            for (size_t c = 0; c < classes; ++c) aggregate[c] *= scale;
+        }
+        std::vector<float> row(classes);
+        for (size_t c = 0; c < classes; ++c) row[c] = static_cast<float>(aggregate[c]);
+        const std::vector<float> scores = activate(row.data(), classes, activation);
+        for (const float value : scores) {
+            if (!std::isfinite(value)) {
+                throw TextError(TextErrorCode::InferenceFailed,
+                                "punctuation logits produced a non-finite score");
+            }
+        }
+        size_t best = 0;
+        for (size_t c = 1; c < classes; ++c) {
+            if (scores[c] > scores[best]) best = c;
+        }
+        const int32_t contractId = labelMap[best];
+        WordPrediction word;
+        word.labelId = contractId;
+        word.score = scores[best];
+        if (contractId < static_cast<int32_t>(id2label.size())) word.label = id2label[contractId];
+        word.start = offsets[run.first].start;
+        word.end = offsets[run.last].end;
+        word.text = std::string(units.slice(word.start, word.end));
+        word.breakBefore = pendingBreak;
+        words.push_back(std::move(word));
+        run = WordRun();
+        pendingBreak = false;
+    };
+
+    for (size_t position = 0; position < sequence; ++position) {
+        const int32_t wordId = wordIds[position];
+        const Utf16Span &span = offsets[position];
+        if (!isWordPosition(wordId, span)) {
+            flushRun();
+            pendingBreak = true;
+            continue;
+        }
+        const float *tokenLogits = logits + position * classes;
+        if (run.count == 0 || run.wordId != wordId) {
+            flushRun();
+            run.wordId = wordId;
+            run.first = position;
+            run.last = position;
+            for (size_t c = 0; c < classes; ++c) aggregate[c] = tokenLogits[c];
+        } else if (aggregation == NerAggregation::Max) {
+            for (size_t c = 0; c < classes; ++c)
+                aggregate[c] = std::max(aggregate[c], static_cast<double>(tokenLogits[c]));
+        } else if (aggregation == NerAggregation::Simple) {
+            for (size_t c = 0; c < classes; ++c) aggregate[c] += tokenLogits[c];
+        }
+        run.last = position;
+        ++run.count;
+    }
+    flushRun();
+    return words;
+}
+
 namespace {
 
 enum class TagKind { Outside, Begin, Inside, End, Single };

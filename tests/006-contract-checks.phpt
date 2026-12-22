@@ -11,6 +11,7 @@ use OnnxRuntime\Text\Reranker;
 use OnnxRuntime\Text\SemanticMatcher;
 use OnnxRuntime\Text\GrammarChecker;
 use OnnxRuntime\Text\DependencyParser;
+use OnnxRuntime\Text\Punctuator;
 
 function rejects(object $model, array $config): string {
     try {
@@ -83,6 +84,30 @@ echo "parser no maxTokens: ", rejects(new DependencyParser(), [
     "model" => "/tmp/x.onnx", "inputs" => ["inputIds" => "subwords"],
     "labels" => ["deprel" => ["root"], "upos" => ["NOUN"]],
 ]), "\n";
+
+// punctuator needs the four frozen labels.
+echo "punct no labels: ", rejects(new Punctuator(), [
+    "model" => "/tmp/x.onnx", "inputs" => $inputs,
+    "outputs" => ["logits" => "logits"], "labelMap" => [3, 0, 1, 0, 2],
+]), "\n";
+
+// punctuator needs a 5-class labelMap.
+echo "punct map short: ", rejects(new Punctuator(), [
+    "model" => "/tmp/x.onnx", "inputs" => $inputs,
+    "labels" => ["none", "comma", "period", "question"], "labelMap" => [3, 0, 1],
+]), "\n";
+
+// labelMap entries must stay in the 0..3 contract range.
+echo "punct map out of range: ", rejects(new Punctuator(), [
+    "model" => "/tmp/x.onnx", "inputs" => $inputs,
+    "labels" => ["none", "comma", "period", "question"], "labelMap" => [4, 0, 1, 0, 2],
+]), "\n";
+
+// punctuator takes no type ids.
+echo "punct with typeIds: ", rejects(new Punctuator(), [
+    "model" => "/tmp/x.onnx", "inputs" => ["inputIds" => "input_ids", "typeIds" => "token_type_ids"],
+    "labels" => ["none", "comma", "period", "question"], "labelMap" => [3, 0, 1, 0, 2],
+]), "\n";
 ?>
 --EXPECT--
 classifier scoreMode: CONFIG_INVALID
@@ -95,3 +120,7 @@ grammar no id2label: CONFIG_INVALID
 parser no deprel: CONFIG_INVALID
 parser with mask: CONFIG_INVALID
 parser no maxTokens: CONFIG_INVALID
+punct no labels: CONFIG_INVALID
+punct map short: CONFIG_INVALID
+punct map out of range: CONFIG_INVALID
+punct with typeIds: CONFIG_INVALID

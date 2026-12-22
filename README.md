@@ -76,6 +76,7 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `GrammarChecker` | model | `load`, `isLoaded`, `unload`, `checkIds`, `check` |
 | `SemanticMatcher` | model | `load`, `isLoaded`, `unload`, `matchIds`, `setReferences`, `match` |
 | `DependencyParser` | model | `load`, `isLoaded`, `unload`, `parse` |
+| `Punctuator` | model | `load`, `isLoaded`, `unload`, `restore` |
 | `SentenceSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
 | `KeywordExtractor` | rule | `load`, `isLoaded`, `unload`, `extract` |
 | `Summarizer` | rule | `load`, `isLoaded`, `unload`, `summarize` |
@@ -326,6 +327,21 @@ No ABI handle or borrowed pointer survives the call.
   (0 = ROOT, otherwise a 1-based in-sentence index), `deprel`, and optional
   `upos`; offsets are UTF-16 code units against the input text.
 
+- **Punctuator** runs a WordPiece token-classification head and aggregates
+  subword logits per real word (`simple` mean, `first` opening subword, `max`)
+  the same way NER/POS do. The winner over the raw checkpoint classes is
+  remapped through `labelMap` (raw class id → frozen contract id) before the
+  label name is read; `labels` lists the four frozen contract tags
+  `none`, `comma`, `period`, `question`, and `labelMap` is the five raw classes'
+  mapping. On this checkpoint the merge is **lossy**: the raw exclamation and
+  `O` classes map to `none`, so `!` cannot be restored. `restore(text)` returns
+  `{text, edits: [{position, text, label}]}`; each edit's `position` is the word
+  end as a UTF-16 code-unit offset, `text` is the inserted mark (`,`, `.`, `?`),
+  and `label` is the contract tag. Existing spaces, line breaks and punctuation
+  are preserved verbatim — only new marks are inserted. This is a word-level
+  WordPiece aggregation, deliberately diverging from the character-level RN
+  implementation; it is not a universal punctuation-recovery contract.
+
 The word splitter here is a general rule-based tokenizer, not the UD/EWT
 training tokenizer: contractions, hyphenated compounds, possessives and mixed
 digit/punctuation expressions may segment differently from what the parser was
@@ -408,6 +424,11 @@ The NLI three columns map by label name (`entailment` / `neutral` /
   `X != Y` closes the prior entity and opens a new one; an unclosed B/I run
   finishes at the sequence end; entities never span padding or unmapped
   special positions.
+- **Punctuator labels:** the four contract tags are frozen `none`, `comma`,
+  `period`, `question`; the raw 5-class winner is remapped through `labelMap`
+  before the label name is read, so a raw class can collapse to `none`. A
+  `none` prediction produces no edit; other tags insert one mark (`,` `.` `?`)
+  at the word's end offset.
 
 ## Load contract
 
@@ -441,6 +462,8 @@ through the injected tokenizer and reuses the same run path:
 - `GrammarChecker::check(text)` runs one classification row.
 - `DependencyParser::parse(texts)` splits and aligns each input, then returns one
   tree per sentence; results align 1:1 with the input texts.
+- `Punctuator::restore(text)` encodes the text, recovers marks per real word, and
+  returns the restored text plus the ordered insertions.
 
 Single-sequence entries accept `options.kind` (`"query"` or `"passage"`); it
 selects the matching role prefix, falling back to `common` when that prefix is
@@ -597,25 +620,23 @@ weights:
 | `030-nli-deberta-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | three-class pair adjudication, label-order mapped by name, both directions |
 | `035-nli-deberta-multiref-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | multi-reference aggregation: per-reference order alignment and `bestReferenceIndex` |
 | `034-grammar-cola-real.phpt` | Grammar | `09panesara/distilbert-base-uncased-finetuned-cola` (ONNX exported locally) | binary acceptable/unacceptable softmax, ids + mask (no type ids), top-1 verdict |
-| `039-parser-dep-ewt-real.phpt` | Parser (pre-engine) | `ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt` | engine not ported yet (#351); fixture verifies assets and the dense `rel_vocab`/`pos_vocab` tables only. Contract: `subwords [B,W,20]` int64 → `s_arc` / `s_rel`(53) / `s_pos`(19) |
-| `040-punct-distilbert-en-real.phpt` | Punctuator (pre-engine) | `ldenoue/distilbert-punctuator` | engine not ported yet (#352); fixture verifies assets and the five-label table only. The 5→4 merge is **lossy**: `EXLAMATIONMARK` and `O` map to `none`, so this checkpoint cannot restore exclamation marks. WordPiece→character alignment and the label merge land with the P2-D engine |
+| `039-parser-dep-ewt-real.phpt` | Parser | `ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt` | biaffine head `subwords [B,W,20]` int64 → `s_arc` / `s_rel`(53) / `s_pos`(19), single-root decoder, dense `rel_vocab`/`pos_vocab` id→label tables and ROOT-slot `[CLS]`/`[PAD]` token mapping |
+| `040-punct-distilbert-en-real.phpt` | Punctuator | `ldenoue/distilbert-punctuator` | WordPiece word-level aggregation over `logits [B,W,5]`, raw 5 classes remapped through `labelMap` to the frozen four tags. The 5→4 merge is **lossy**: `EXLAMATIONMARK` and `O` map to `none`, so this checkpoint cannot restore exclamation marks. Restore round-trips: insertions are UTF-16 word-end offsets, original text is preserved verbatim |
 
-The parser and punctuator rows above are **pre-engine fixtures**: their PHP
-classes and decoders are not ported, so these PHPTs check the asset set,
-sha256 and label/vocabulary tables only; they do not run inference or a decode
-path. The remaining rows above exercise the real tokenizer and decode path end
-to end.
+The real-model PHPTs above exercise the injected tokenizer, name-based input
+contract and decode path end to end; they verify the real-model contract and
+decode path, not a precision threshold.
 
-For #352 (Punctuator), the WordPiece→character adaptation must settle these
-points before the engine is frozen:
-- how predictions are aggregated when one word splits into several subwords;
-- whether a punctuation vote applies only on the word's last subword, or may be
-  influenced by the word's other subwords;
-- the retention rule for spaces, line breaks and punctuation already present in
-  the input;
-- that truncation / long-text chunking does not drop a mark at a segment
-  boundary;
-- that original-text character offsets keep the UTF-16 code-unit contract.
+The Punctuator word-level adaptation settles these points as follows:
+- one word split into several subwords is aggregated with the same `simple`
+  mean / `first` opening subword / `max` policy as NER/POS; a word is not
+  decided by its last subword alone.
+- spaces, line breaks and punctuation already present in the input are kept
+  verbatim; the engine only inserts new marks.
+- edit offsets keep the UTF-16 code-unit contract against the original text.
+- a sequence longer than the declared `maxSequenceLength` / `maxTokens` is
+  truncated like the other word-level tasks; boundary marks are not recovered
+  outside the retained window.
 
 The punctuator label merge is a lossy adaptation, not a remap with no
 information loss: `EXLAMATIONMARK` collapses to `none`, so exclamation marks are

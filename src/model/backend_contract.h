@@ -24,7 +24,7 @@ typedef struct _zval_struct zval;
 
 namespace ortt {
 
-enum class TaskKind { Embedding, Classifier, Ner, Pos, Reranker, Nli, Grammar, Parse };
+enum class TaskKind { Embedding, Classifier, Ner, Pos, Reranker, Nli, Grammar, Parse, Punctuation };
 enum class TypeIdsMode { None, Auto, Zeros };
 
 enum class Pooling { Cls, Mean, Max, None };
@@ -90,6 +90,11 @@ struct BackendContract {
     MatchDirection matchDirection = MatchDirection::Both;
 
     std::vector<std::string> id2label;
+
+    // Punctuator: raw model class id -> frozen 4-label contract id. The model
+    // emits 5 punctuation classes; the lossy merge drops the exclamation class,
+    // so the winner is remapped through this table before decoding.
+    std::vector<int32_t> punctLabelMap;
 
     // Dependency parser label tables: relation labels and UPOS labels, indexed
     // by model class id. Both must be dense 0..n-1 by construction.

@@ -412,6 +412,37 @@ std::vector<std::vector<WordPrediction>> runPos(zval *sessionZ, const BackendCon
     return runTokenClassification(sessionZ, contract, batch);
 }
 
+std::vector<std::vector<WordPrediction>> runPunctuator(zval *sessionZ, const BackendContract &contract,
+                                                       const IdBatch &batch) {
+    if (!batch.hasWordIds || !batch.hasOffsets || !batch.hasTexts) {
+        throw TextError(TextErrorCode::InvalidInput,
+                        "this task requires wordIds, offsets and texts");
+    }
+    std::vector<std::vector<WordPrediction>> out;
+    runInChunks(batch, contract, [&](const IdBatch &part, size_t /*begin*/) {
+        CoreRunResult result = runChunk(sessionZ, contract, part);
+        const CoreOutput &logits = pickOutput(result, contract.headOutput, "punctuation logits");
+        if (logits.shape.size() != 3) {
+            throw TextError(TextErrorCode::InferenceFailed, "punctuation logits are not rank 3");
+        }
+        const size_t rows = static_cast<size_t>(logits.shape[0]);
+        const size_t sequence = static_cast<size_t>(logits.shape[1]);
+        const size_t classes = static_cast<size_t>(logits.shape[2]);
+        const float *data = readFloat(logits, "punctuation logits");
+        if (rows != part.batchSize || sequence != part.seqLength) {
+            throw TextError(TextErrorCode::InferenceFailed, "punctuation logits do not match the batch rectangle");
+        }
+        for (size_t row = 0; row < part.batchSize; ++row) {
+            const float *rowLogits = data + row * sequence * classes;
+            out.push_back(aggregatePunctRow(rowLogits, sequence, classes, part.wordIds[row],
+                                           part.offsets[row], part.texts[row], contract.activation,
+                                           contract.aggregation, contract.id2label,
+                                           contract.punctLabelMap));
+        }
+    });
+    return out;
+}
+
 std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &contract,
                                      const IdBatch &batch, size_t topK) {
     // topK == 0 short-circuits to an empty set before inference (spec §Rerank);
