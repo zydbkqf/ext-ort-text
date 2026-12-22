@@ -10,6 +10,9 @@ if (!rm_assets_present('parser_dep_ewt')) die('skip Parser model fixture missing
 --FILE--
 <?php
 require __DIR__ . '/fixtures/real_fixture_helper.php';
+use OnnxRuntime\Session;
+use OnnxRuntime\Text\Tokenizer;
+use OnnxRuntime\Text\DependencyParser;
 
 $assets = rm_verify('parser_dep_ewt');
 foreach (['model', 'config', 'tokenizer', 'labels'] as $role) {
@@ -48,13 +51,77 @@ $rootOk = ($idToContent[1] ?? null) === '[CLS]'
     && ($idToContent[0] ?? null) === '[PAD]'
     && ($contentToId['[PAD]'] ?? -1) === 0;
 
+// Flip label=>id into an id=>label table ordered by id (dense 0..n-1).
+$deprel = array_values(array_flip($vocabs['rel_vocab']));
+$upos = array_values(array_flip($vocabs['pos_vocab']));
+$deprelSet = array_flip($deprel);
+$uposSet = array_flip($upos);
+
+$tok = new Tokenizer();
+$tok->load(['tokenizer' => $assets['tokenizer']]);
+
+$parser = new DependencyParser();
+$parser->load([
+    'model' => $assets['model'],
+    'session' => new Session($assets['model']),
+    'tokenizer' => $tok,
+    'inputs' => ['inputIds' => 'subwords'],
+    'outputs' => ['arc' => 's_arc', 'rel' => 's_rel', 'pos' => 's_pos'],
+    'labels' => ['deprel' => $deprel, 'upos' => $upos],
+    'maxTokens' => 128,
+    'maxBatchSize' => 1,
+]);
+
+$text = 'The cat sat on the mat.';
+$textLen = rm_utf16_length($text);
+$run = fn() => $parser->parse([$text]);
+$trees = $run()[0];
+$repeat = $run()[0];
+
+$known = true;
+$inRange = true;
+$headsValid = true;
+$roots = 0;
+$tokenCount = 0;
+foreach ($trees as $sentence) {
+    $n = count($sentence);
+    foreach ($sentence as $t) {
+        ++$tokenCount;
+        if (!isset($deprelSet[$t['deprel']]) || !isset($uposSet[$t['upos']])) $known = false;
+        if ($t['start'] < 0 || $t['end'] > $textLen || $t['start'] >= $t['end']) $inRange = false;
+        if ($t['head'] < 0 || $t['head'] > $n) $headsValid = false;
+        if ($t['head'] === 0) ++$roots;
+    }
+}
+$repeatOk = count($repeat) === count($trees);
+if ($repeatOk) {
+    foreach ($trees as $i => $sentence) {
+        foreach ($sentence as $j => $t) {
+            if ($repeat[$i][$j]['text'] !== $t['text'] || $repeat[$i][$j]['head'] !== $t['head'] ||
+                $repeat[$i][$j]['deprel'] !== $t['deprel'] || $repeat[$i][$j]['upos'] !== $t['upos']) {
+                $repeatOk = false;
+            }
+        }
+    }
+}
+
 echo 'roles=', implode(',', array_keys($assets)), "\n";
 echo 'relVocab=', $relOk ? 'yes' : 'no', ' n=', count($vocabs['rel_vocab'] ?? []), "\n";
 echo 'posVocab=', $posOk ? 'yes' : 'no', ' n=', count($vocabs['pos_vocab'] ?? []), "\n";
 echo 'rootSlot=', $rootOk ? 'yes' : 'no', ' cls=', $contentToId['[CLS]'] ?? -1, ' pad=', $contentToId['[PAD]'] ?? -1, "\n";
+echo 'tokens=', $tokenCount, ' roots=', $roots, "\n";
+echo 'known=', $known ? 'yes' : 'no', "\n";
+echo 'inRange=', $inRange ? 'yes' : 'no', "\n";
+echo 'headsValid=', $headsValid ? 'yes' : 'no', "\n";
+echo 'repeatOk=', $repeatOk ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
 roles=model,config,tokenizer,labels
 relVocab=yes n=53
 posVocab=yes n=19
 rootSlot=yes cls=1 pad=0
+tokens=6 roots=1
+known=yes
+inRange=yes
+headsValid=yes
+repeatOk=yes

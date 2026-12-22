@@ -75,6 +75,7 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `Reranker` | model | `load`, `isLoaded`, `unload`, `rerankIds`, `rerank` |
 | `GrammarChecker` | model | `load`, `isLoaded`, `unload`, `checkIds`, `check` |
 | `SemanticMatcher` | model | `load`, `isLoaded`, `unload`, `matchIds`, `setReferences`, `match` |
+| `DependencyParser` | model | `load`, `isLoaded`, `unload`, `parse` |
 | `SentenceSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
 | `KeywordExtractor` | rule | `load`, `isLoaded`, `unload`, `extract` |
 | `Summarizer` | rule | `load`, `isLoaded`, `unload`, `summarize` |
@@ -311,6 +312,19 @@ No ABI handle or borrowed pointer survives the call.
   are supplied in the call (`thresholds: {contradiction, equivalent, partial}`)
   or fall back to the built-in triple; a supplied triple must be complete and
   satisfy `partial <= equivalent`.
+- **DependencyParser** splits the input into sentences, drops whitespace and
+  pure-punctuation tokens, and packs one 3D `subwords` grid `[batch, words, 20]`
+  (int64): the ROOT slot is filled with token id 1 (`[CLS]`), every real word is
+  encoded without special tokens into its 20 slots, and the rest pad with id 0
+  (`[PAD]`). The biaffine heads are `s_arc` `[batch, words, words]`, `s_rel`
+  `[batch, words, words, R]`, and the optional `s_pos` `[batch, words, U]`, all
+  float32. The decoder picks a legal head per word, forces a single ROOT, and
+  repairs cycles; the relation is argmax over the selected head's `s_rel` row, and
+  UPOS argmax over `s_pos` when present. Labels come from `labels.deprel` and
+  `labels.upos` (dense 0..n-1 id→label tables); `maxTokens` caps words per
+  sentence. Each result token carries `index`, `text`, `start`, `end`, `head`
+  (0 = ROOT, otherwise a 1-based in-sentence index), `deprel`, and optional
+  `upos`; offsets are UTF-16 code units against the input text.
 
 Batches are chunked to `maxBatchSize` inside each runner; `BATCH_TOO_LARGE` does
 not escape the method. A declared `maxSequenceLength` rejects rows whose
@@ -415,6 +429,8 @@ through the injected tokenizer and reuses the same run path:
   without running the Session. `SemanticMatcher::match(answer, options?)` encodes
   both directions for every configured reference.
 - `GrammarChecker::check(text)` runs one classification row.
+- `DependencyParser::parse(texts)` splits and aligns each input, then returns one
+  tree per sentence; results align 1:1 with the input texts.
 
 Single-sequence entries accept `options.kind` (`"query"` or `"passage"`); it
 selects the matching role prefix, falling back to `common` when that prefix is

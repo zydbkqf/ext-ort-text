@@ -47,6 +47,7 @@ extern "C" {
 #include "base/sha256.h"
 #include "base/word_splitter.h"
 #include "base/sentence_break.h"
+#include "dependency/dependency_types.h"
 
 namespace {
 
@@ -62,6 +63,7 @@ zend_class_entry *ner_ce = nullptr;
 zend_class_entry *pos_ce = nullptr;
 zend_class_entry *reranker_ce = nullptr;
 zend_class_entry *grammar_ce = nullptr;
+zend_class_entry *parser_ce = nullptr;
 zend_class_entry *matcher_ce = nullptr;
 zend_class_entry *segmenter_ce = nullptr;
 zend_class_entry *keyword_ce = nullptr;
@@ -288,6 +290,7 @@ static const char *taskName(ortt::TaskKind task) {
         case ortt::TaskKind::Reranker: return "rerank";
         case ortt::TaskKind::Nli: return "nli";
         case ortt::TaskKind::Grammar: return "grammar";
+        case ortt::TaskKind::Parse: return "parse";
     }
     return "model";
 }
@@ -425,6 +428,7 @@ DEFINE_MODEL_LOAD(zendPosLoad, ortt::TaskKind::Pos)
 DEFINE_MODEL_LOAD(zendRerankerLoad, ortt::TaskKind::Reranker)
 DEFINE_MODEL_LOAD(zendGrammarLoad, ortt::TaskKind::Grammar)
 DEFINE_MODEL_LOAD(zendMatcherLoad, ortt::TaskKind::Nli)
+DEFINE_MODEL_LOAD(zendParserLoad, ortt::TaskKind::Parse)
 
 static void ZEND_FASTCALL zendModelIsLoaded(INTERNAL_FUNCTION_PARAMETERS) {
     modelIsLoaded(getThis(), return_value);
@@ -2595,6 +2599,34 @@ void fillPos(zval *returnValue, const std::vector<std::vector<ortt::WordPredicti
     }
 }
 
+void fillDependency(zval *returnValue, const std::vector<std::vector<ortt::DependencyTree>> &rows) {
+    array_init(returnValue);
+    for (const auto &sentences : rows) {
+        zval sentencesZv;
+        array_init(&sentencesZv);
+        for (const auto &tree : sentences) {
+            zval tokensZv;
+            array_init(&tokensZv);
+            for (const auto &tok : tree.tokens) {
+                zval item;
+                array_init(&item);
+                add_assoc_long_ex(&item, "index", 5, tok.index);
+                add_assoc_stringl_ex(&item, "text", 4, tok.text.c_str(), tok.text.size());
+                add_assoc_long_ex(&item, "start", 5, tok.start);
+                add_assoc_long_ex(&item, "end", 3, tok.end);
+                add_assoc_long_ex(&item, "head", 4, tok.head);
+                add_assoc_stringl_ex(&item, "deprel", 6, tok.deprel.c_str(), tok.deprel.size());
+                if (tok.upos.has_value()) {
+                    add_assoc_stringl_ex(&item, "upos", 4, tok.upos->c_str(), tok.upos->size());
+                }
+                add_next_index_zval(&tokensZv, &item);
+            }
+            add_next_index_zval(&sentencesZv, &tokensZv);
+        }
+        add_next_index_zval(returnValue, &sentencesZv);
+    }
+}
+
 void fillRerank(zval *returnValue, const std::vector<ortt::RankedScore> &ranked, bool isProbability) {
     array_init(returnValue);
     for (const auto &doc : ranked) {
@@ -3102,6 +3134,37 @@ static void ZEND_FASTCALL zendPosTag(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
+static void ZEND_FASTCALL zendParserParse(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *texts;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(texts)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = modelBackend(getThis(), false);
+        auto state = modelTokenizerState(backend);
+        if (state == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "parse entry needs a loaded tokenizer");
+        }
+        backend->state().admitRun();
+        admitted = true;
+        auto list = ortt::parseStringList(texts, "texts");
+        const auto &contract = backend->contract();
+        ortt::DependencyLabelSet labels;
+        labels.deprel = contract.id2deprel;
+        labels.upos = contract.id2upos;
+        auto trees = ortt::runDependencyParser(backend->sessionRef(), contract, labels,
+                                              *state->adapter, list);
+        fillDependency(return_value, trees);
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
 static void ZEND_FASTCALL zendGrammarCheck(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     ZEND_PARSE_PARAMETERS_START(1, 1)
@@ -3475,6 +3538,14 @@ const zend_function_entry matcher_methods[] = {
     PHP_FE_END
 };
 
+const zend_function_entry parser_methods[] = {
+    {"load", zendParserLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
+    {"parse", zendParserParse, arginfo_texts, 0, 0},
+    PHP_FE_END
+};
+
 const zend_function_entry segmenter_methods[] = {
     {"load", zendRuleLoad, arginfo_load, 0, 0},
     {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
@@ -3599,6 +3670,9 @@ PHP_MINIT_FUNCTION(ort_text) {
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "GrammarChecker", grammar_methods);
     grammar_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "DependencyParser", parser_methods);
+    parser_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "SemanticMatcher", matcher_methods);
     matcher_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
@@ -3651,6 +3725,7 @@ PHP_MINIT_FUNCTION(ort_text) {
     pos_ce->create_object = modelCreateObject;
     reranker_ce->create_object = modelCreateObject;
     grammar_ce->create_object = modelCreateObject;
+    parser_ce->create_object = modelCreateObject;
     matcher_ce->create_object = modelCreateObject;
 
     std::memcpy(&rule_handlers, zend_get_std_object_handlers(), sizeof(rule_handlers));
