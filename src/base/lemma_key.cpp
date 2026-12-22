@@ -1,6 +1,5 @@
 #include "base/lemma_key.h"
 
-#include <cstdlib>
 #include <stdexcept>
 
 #include "base/sha256.h"
@@ -78,7 +77,7 @@ LemmaKeyStatus normalizeLemmaKey(std::string_view input, std::string& out) {
 
     const std::string_view nfc(reinterpret_cast<const char*>(composed), static_cast<std::size_t>(length));
     const LemmaKeyStatus status = appendSimpleLowercase(nfc, out);
-    std::free(composed);
+    utf8proc_free(composed);
     if (status != LemmaKeyStatus::Ok) out.clear();
     return status;
 }

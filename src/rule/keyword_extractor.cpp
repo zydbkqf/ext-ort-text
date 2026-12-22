@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <unordered_map>
 
 #include <utf8proc.h>
@@ -28,7 +27,7 @@ std::string keywordNormalize(std::string_view term) {
         return std::string(term);
     }
     std::string out(reinterpret_cast<const char *>(dst), static_cast<size_t>(len));
-    free(dst);
+    utf8proc_free(dst);
     return out;
 }
 
