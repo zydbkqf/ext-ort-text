@@ -135,5 +135,45 @@
         "sha256": "99e552efd3b68340ef1b1106ea152526659a9c525992f008fe4c182a5a587234"
       }
     }
+  },
+  "parser_dep_ewt": {
+    "source": "ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt",
+    "notes": "English biaffine dependency parser + joint UPOS on UD EWT (LAS 93.24, UPOS 97.86, MIT). Contract: input `subwords` int64 [B,W,20] with the ROOT slot token id 1; outputs `s_arc` [B,W,W], `s_rel` [B,W,W,53], `s_pos` [B,W,19] float32; `vocabs.json` holds dense `rel_vocab`/`pos_vocab` str->int tables. ONNX was downloaded fp32 and dynamically quantized to int8. The PHP DependencyParser engine (#351) is not ported yet; this entry is the weights and vocabulary fixture, decode assertions land with the engine.",
+    "assets": {
+      "model": {
+        "path": "real-backlog/parser_dep_ewt/model_quantized.onnx",
+        "sha256": "b2959a836dafd2a943efc49ecef99cdd5ff2626d520b4046f5a16db99e29b4b4"
+      },
+      "config": {
+        "path": "real-backlog/parser_dep_ewt/config.json",
+        "sha256": "2317cac5cf55b7f0146b07b86f6b00736ef1e3b107100319893a681ac55fa761"
+      },
+      "tokenizer": {
+        "path": "real-backlog/parser_dep_ewt/tokenizer.json",
+        "sha256": "7fb827d15550c884144bec6129b81d7ee7cc42c7181a678aa6b408c04a03d764"
+      },
+      "labels": {
+        "path": "real-backlog/parser_dep_ewt/vocabs.json",
+        "sha256": "f11c440d9d5dc89be9a2c352e80add521af7144484056bf50e14f84cdc1f03af"
+      }
+    }
+  },
+  "punct_distilbert_en": {
+    "source": "ldenoue/distilbert-punctuator",
+    "notes": "English DistilBERT WordPiece token-classification punctuator. Native labels: 0 QUESTIONMARK, 1 EXLAMATIONMARK, 2 COMMA, 3 O, 4 PERIOD. Mapping to the frozen 4-label contract (0 none, 1 comma, 2 period, 3 question): QUESTIONMARK->question, COMMA->comma, PERIOD->period, O and EXLAMATIONMARK->none. Gap to the PHP character-level Punctuator contract: the model is WordPiece subword and its logits have 5 classes; the subword->character alignment and 5->4 label merge are part of the P2-D adaptation. The PHP Punctuator engine (#352) is not ported yet; this entry is the weights and tokenizer fixture.",
+    "assets": {
+      "model": {
+        "path": "real-backlog/punct_distilbert_en/model_quantized.onnx",
+        "sha256": "39c99d61694332364c710a92988a591502f60d932cf5c28f18b92be0ad1c01ba"
+      },
+      "config": {
+        "path": "real-backlog/punct_distilbert_en/config.json",
+        "sha256": "8737ce981c79355a5a3c5ff734d908b9501c5ef5ce73cbe6b748a964b12bfa96"
+      },
+      "tokenizer": {
+        "path": "real-backlog/punct_distilbert_en/tokenizer.json",
+        "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+      }
+    }
   }
 }

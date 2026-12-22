@@ -571,10 +571,18 @@ weights:
 | `030-nli-deberta-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | three-class pair adjudication, label-order mapped by name, both directions |
 | `035-nli-deberta-multiref-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | multi-reference aggregation: per-reference order alignment and `bestReferenceIndex` |
 | `034-grammar-cola-real.phpt` | Grammar | `09panesara/distilbert-base-uncased-finetuned-cola` (ONNX exported locally) | binary acceptable/unacceptable softmax, ids + mask (no type ids), top-1 verdict |
+| `039-parser-dep-ewt-real.phpt` | Parser (pre-engine) | `ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt` | engine not ported yet (#351); fixture verifies assets and the dense `rel_vocab`/`pos_vocab` tables only. Contract: `subwords [B,W,20]` int64 → `s_arc` / `s_rel`(53) / `s_pos`(19) |
+| `040-punct-distilbert-en-real.phpt` | Punctuator (pre-engine) | `ldenoue/distilbert-punctuator` | engine not ported yet (#352); fixture verifies assets and the five-label table only. WordPiece→character alignment and the 5→4 label merge land with the P2-D engine |
 
-These verify the real-model contract and decode path only; they do not assert a
-precision threshold. A periodic CPU-path real-model CI job is a P2 engineering
-follow-up, not a runtime contract item.
+The parser and punctuator rows above are **pre-engine fixtures**: their PHP
+classes and decoders are not ported, so these PHPTs check the asset set,
+sha256 and label/vocabulary tables only; they do not run inference or a decode
+path. The remaining rows above exercise the real tokenizer and decode path end
+to end.
+
+The decoded-path models above verify the real-model contract and decode path
+only; they do not assert a precision threshold. A periodic CPU-path real-model
+CI job is a P2 engineering follow-up, not a runtime contract item.
 
 The tracked `fixtures/real-model-manifest.json` pins each model, config and
 tokenizer asset by sha256. A missing model weight means the whole optional

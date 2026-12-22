@@ -41,8 +41,8 @@ function rm_manifest(): array
     return $cache;
 }
 
-/** Allowed asset roles. */
-const RM_ROLES = ['model', 'config', 'tokenizer'];
+/** Allowed asset roles. `labels` carries a dependency parser's rel/pos vocabulary file. */
+const RM_ROLES = ['model', 'config', 'tokenizer', 'labels'];
 
 /**
  * Reject absolute paths and `..` traversal segments; the manifest paths must be

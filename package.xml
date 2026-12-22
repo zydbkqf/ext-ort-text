@@ -227,6 +227,8 @@
    <file name="tests/036-keyword-stopword-tfidf.phpt" role="test"/>
    <file name="tests/037-keyword-casefold.phpt" role="test"/>
    <file name="tests/038-capability-report.phpt" role="test"/>
+   <file name="tests/039-parser-dep-ewt-real.phpt" role="test"/>
+   <file name="tests/040-punct-distilbert-en-real.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
