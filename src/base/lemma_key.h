@@ -14,8 +14,8 @@
 namespace ortt {
 
 // Unicode version of the simple lowercase mapping and NFC tables this build
-// actually contains (utf8proc 2.9.0).
-inline constexpr std::string_view kLemmaUnicodeVersion = "15.1.0";
+// actually contains (utf8proc 2.12.0, Unicode 18.0.0).
+inline constexpr std::string_view kLemmaUnicodeVersion = "18.0.0";
 
 enum class LemmaKeyStatus {
     Ok,
@@ -31,7 +31,7 @@ LemmaKeyStatus normalizeLemmaKey(std::string_view input, std::string& out);
 // as a constant because the walk is expensive and the answer cannot change in a
 // process.
 inline constexpr const char* kLowercaseMappingDigest =
-    "fe1114e9f5bdbed13dd3a3ebd16f22e2705cd6c5be35ca19b585b33af12fa650";
+    "69d07ee5e2b6f7ad1df6960094564cd7d0d5b678064546af292cff214dd2a893";
 
 // Index revision shared by every lexicon keyed through `normalizeLemmaKey`.
 // `dataDigest` is the digest of the bytes that were loaded, not of the parsed

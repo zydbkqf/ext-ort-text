@@ -440,17 +440,23 @@ int main() {
                   "Latin tail stays one token");
         }
 
-        // CJK Ext I (U+2EBF0, assigned in Unicode 15.1) is a single token
-        // spanning two UTF-16 units; CJK Ext J (U+323B0, Unicode 18) is still
-        // unassigned under the bundled 15.1 data and must not become a token.
+        // CJK Ext I (U+2EBF0) and Ext J (U+323B0, Unicode 18) are assigned
+        // under the bundled Unicode 18 data: each is one two-UTF-16-unit token.
         auto extI = splitWords("\xF0\xAB\xAF\xB0");
         check(extI.status == WordSplitStatus::Ok, "splitter accepts Ext I ideograph");
         check(extI.tokens.size() == 1 && extI.tokens[0].start == 0 &&
                   extI.tokens[0].end == 2,
               "Ext I ideograph is one two-unit token");
         auto extJ = splitWords("\xF0\xB2\x8E\xB0");
-        check(extJ.status == WordSplitStatus::Ok, "splitter rejects unassigned Ext J silently");
-        check(extJ.tokens.empty(), "unassigned Ext J code point is not a word token");
+        check(extJ.status == WordSplitStatus::Ok, "splitter accepts Ext J ideograph");
+        check(extJ.tokens.size() == 1 && extJ.tokens[0].start == 0 &&
+                  extJ.tokens[0].end == 2,
+              "Ext J ideograph is one two-unit token");
+        // An unassigned block hole (Cn, U+3347F inside the Ext J range) must
+        // not become a word token.
+        auto hole = splitWords("\xF0\xB3\x91\xBF");
+        check(hole.status == WordSplitStatus::Ok, "splitter rejects unassigned hole");
+        check(hole.tokens.empty(), "unassigned CJK code point is not a word token");
 
         // Strict UTF-8: overlong encoding, UTF-16 surrogate and out-of-range
         // code point are all rejected, not silently decoded.

@@ -37,8 +37,8 @@ went|go|dict|12-16
 running|run|rule|17-24
 bigger|big|dict|25-31
 normalizationOrder=nfc-then-lower
-unicodeVersion=15.1.0
-mappingDigest=fe1114e9f5bdbed13dd3a3ebd16f22e2705cd6c5be35ca19b585b33af12fa650
+unicodeVersion=18.0.0
+mappingDigest=69d07ee5e2b6f7ad1df6960094564cd7d0d5b678064546af292cff214dd2a893
 dictDigestLen=64
 revisionLen=16
 headwordList=1

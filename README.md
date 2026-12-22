@@ -107,11 +107,11 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   `tf*idf` `score`, where `tf` is the term count over the words left after
   stopword filtering; without a corpus the score falls back to normalised
   within-call frequency. It splits on the full Unicode letter, mark and number
-  categories (utf8proc) as words; CJK ideographs (Unified, Ext A–I and
-  Compatibility) stay single-character tokens and never join an adjacent
-  Latin/digit run. The bundled utf8proc data is Unicode 15.1, so CJK Ext J
-  (Unicode 18) code points that are still unassigned are not treated as words
-  until that data is upgraded.
+  categories (utf8proc) as words; CJK ideographs (Unified, Compatibility and
+  Ext A–J) stay single-character tokens and never join an adjacent
+  Latin/digit run. The bundled utf8proc 2.12.0 data is Unicode 18.0.0;
+  unassigned code points (category Cn, including block holes) are rejected
+  rather than treated as words.
 - **`Summarizer`** runs TextRank over sentence-to-sentence term overlap. The
   algorithm is frozen to the reference implementation: uniform teleport,
   damping `0.85`, `30` fixed iterations (no convergence threshold), initial
@@ -547,9 +547,6 @@ P2 / out-of-contract follow-ups (no decode path in this slice): seq2seq
 correction generation (T5/ByT5-style autoregressive decoding) and GECToR-style
 edit-tag prediction (`$KEEP`/`$DELETE`/`$REPLACE`). Both need a new task kind and
 a dedicated decoder, and are rejected by the current load-time contract.
-Upgrading the bundled utf8proc data past Unicode 15.1 would activate CJK Ext J
-and other newer assigned code points; until then those unassigned code points
-are rejected rather than treated as words.
 
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this
