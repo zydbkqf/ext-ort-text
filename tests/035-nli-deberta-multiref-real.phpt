@@ -23,7 +23,9 @@ $tok = new Tokenizer();
 $tok->load(['tokenizer' => $assets['tokenizer']]);
 
 // Three references in a fixed order: a related sentence, a contradictory one,
-// and an unrelated one. The answer matches the first reference.
+// and an unrelated one. The answer matches the first reference. The matcher
+// builds a forward + backward pair per reference (3 refs = 6 pairs), which
+// maxBatchSize 6 has to hold.
 $refs = [
     'The cat sat on the mat.',
     'A dog ran outside in the rain.',
@@ -52,6 +54,8 @@ $known = in_array($res['label'], $verdicts, true);
 $finite = rm_probability($res['score']);
 $order = array_map(fn($pr) => $pr['index'], $res['perReference']);
 $orderAligned = $order === [0, 1, 2];
+// Indices must be unique and cover [0, 1, 2] exactly.
+$coverage = count(array_unique($order)) === 3 && $orderAligned;
 
 $byIndex = [];
 foreach ($res['perReference'] as $pr) {
@@ -60,13 +64,28 @@ foreach ($res['perReference'] as $pr) {
 }
 $best = $res['bestReferenceIndex'];
 $bestIsTop = isset($byIndex[$best]);
-// Winner's entailment must be the highest, matching the aggregation rule.
-$bestEntIsMax = true;
-foreach ($byIndex as $i => $pr) {
-    if ($byIndex[$best]['entailment'] < $pr['entailment']) $bestEntIsMax = false;
+$bestEntIsMax = false;
+$ref0EntWins = false;
+$ref1ContWins = false;
+$ref2ContWins = false;
+if ($bestIsTop) {
+    // Winner's entailment must be the highest, matching the aggregation rule.
+    $bestEntIsMax = true;
+    foreach ($byIndex as $pr) {
+        if ($byIndex[$best]['entailment'] < $pr['entailment']) {
+            $bestEntIsMax = false;
+        }
+    }
 }
-$ref0EntWins = $byIndex[0]['entailment'] > $byIndex[0]['contradiction'];
-$ref1ContWins = $byIndex[1]['contradiction'] > $byIndex[1]['entailment'];
+if (isset($byIndex[0])) {
+    $ref0EntWins = $byIndex[0]['entailment'] > $byIndex[0]['contradiction'];
+}
+if (isset($byIndex[1])) {
+    $ref1ContWins = $byIndex[1]['contradiction'] > $byIndex[1]['entailment'];
+}
+if (isset($byIndex[2])) {
+    $ref2ContWins = $byIndex[2]['contradiction'] > $byIndex[2]['entailment'];
+}
 $repeatOk = json_encode($repeat) === json_encode($res);
 
 echo 'labels=', count($labels), "\n";
@@ -74,10 +93,12 @@ echo 'refs=', count($res['perReference']), "\n";
 echo 'best=', $best, "\n";
 echo 'order=', implode(',', $order), "\n";
 echo 'orderAligned=', $orderAligned ? 'yes' : 'no', "\n";
+echo 'coverage=', $coverage ? 'yes' : 'no', "\n";
 echo 'bestIsTop=', $bestIsTop ? 'yes' : 'no', "\n";
 echo 'bestEntIsMax=', $bestEntIsMax ? 'yes' : 'no', "\n";
 echo 'ref0EntWins=', $ref0EntWins ? 'yes' : 'no', "\n";
 echo 'ref1ContWins=', $ref1ContWins ? 'yes' : 'no', "\n";
+echo 'ref2ContWins=', $ref2ContWins ? 'yes' : 'no', "\n";
 echo 'topLabel=', $res['label'], "\n";
 echo 'known=', $known ? 'yes' : 'no', "\n";
 echo 'finite=', $finite ? 'yes' : 'no', "\n";
@@ -89,10 +110,12 @@ refs=3
 best=0
 order=0,1,2
 orderAligned=yes
+coverage=yes
 bestIsTop=yes
 bestEntIsMax=yes
 ref0EntWins=yes
 ref1ContWins=yes
+ref2ContWins=yes
 topLabel=partial
 known=yes
 finite=yes

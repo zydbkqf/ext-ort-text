@@ -41,26 +41,60 @@ function rm_manifest(): array
     return $cache;
 }
 
+/** Allowed asset roles. */
+const RM_ROLES = ['model', 'config', 'tokenizer'];
+
 /**
- * Validate one manifest entry: required path/sha256 present and the sha256 is a
+ * Reject absolute paths and `..` traversal segments; the manifest paths must be
+ * relative to the fixture root. Throws (FAIL) on a non-relative or unsafe path.
+ */
+function rm_assert_safe_path(string $model, string $role, $path): void
+{
+    if (!is_string($path) || $path === '') {
+        throw new RuntimeException("real-fixture: manifest entry $model/$role path must be a non-empty string");
+    }
+    if ($path[0] === '/' || str_starts_with($path, '\\\\') || preg_match('/^[A-Za-z]:/', $path)) {
+        throw new RuntimeException("real-fixture: manifest entry $model/$role path must be relative: $path");
+    }
+    if (strpos($path, '\\') !== false) {
+        throw new RuntimeException("real-fixture: manifest entry $model/$role path must use forward slashes: $path");
+    }
+    foreach (explode('/', $path) as $segment) {
+        if ($segment === '..' || $segment === '') {
+            throw new RuntimeException("real-fixture: manifest entry $model/$role path has a traversal or empty segment: $path");
+        }
+    }
+}
+
+/**
+ * Validate one manifest entry: role is allowed, path is a safe non-empty
+ * relative string, required path/sha256 are present, and the sha256 is a
  * 64-char lowercase hex string. Returns the absolute asset path. Throws (FAIL)
  * on a malformed entry.
  */
-function rm_assert_entry(string $model, string $role, array $asset): string
+function rm_assert_entry(string $model, string $role, $asset): string
 {
+    if (!in_array($role, RM_ROLES, true)) {
+        throw new RuntimeException("real-fixture: manifest entry $model/$role has an unknown role");
+    }
+    if (!is_array($asset)) {
+        throw new RuntimeException("real-fixture: manifest entry $model/$role must be an array");
+    }
     if (!isset($asset['path'], $asset['sha256'])) {
         throw new RuntimeException("real-fixture: manifest entry $model/$role missing path or sha256");
     }
-    if (!preg_match('/^[0-9a-f]{64}$/', $asset['sha256'])) {
+    rm_assert_safe_path($model, $role, $asset['path']);
+    if (!is_string($asset['sha256']) || !preg_match('/^[0-9a-f]{64}$/', $asset['sha256'])) {
         throw new RuntimeException("real-fixture: manifest entry $model/$role sha256 is not a 64-char hex string");
     }
     return rm_fixture_root() . '/' . $asset['path'];
 }
 
 /**
- * True when the model weight exists on disk (SKIPIF probe). A broken manifest,
- * malformed entry, or a missing tokenizer/config throws (FAIL); only the
- * optional model weight returning absent makes the PHPT SKIP.
+ * True when the model weight exists on disk (SKIPIF probe). The manifest,
+ * entries, roles and paths are all validated first; a missing tokenizer/config
+ * throws (FAIL) even when the model weight is also absent. Only the optional
+ * model weight returning absent makes the PHPT SKIP.
  */
 function rm_assets_present(string $model): bool
 {
@@ -68,16 +102,18 @@ function rm_assets_present(string $model): bool
     if (!isset($manifest[$model]['assets']) || !is_array($manifest[$model]['assets'])) {
         throw new RuntimeException("real-fixture: manifest has no '$model' assets entry");
     }
+    $missingModel = false;
     foreach ($manifest[$model]['assets'] as $role => $asset) {
         $abs = rm_assert_entry($model, $role, $asset);
         if (!is_file($abs)) {
             if ($role === 'model') {
-                return false;
+                $missingModel = true;
+                continue;
             }
             throw new RuntimeException("real-fixture: required $model/$role missing at {$asset['path']}");
         }
     }
-    return true;
+    return !$missingModel;
 }
 
 /**
@@ -88,7 +124,7 @@ function rm_assets_present(string $model): bool
 function rm_verify(string $model): array
 {
     $manifest = rm_manifest();
-    if (!isset($manifest[$model]['assets'])) {
+    if (!isset($manifest[$model]['assets']) || !is_array($manifest[$model]['assets'])) {
         throw new RuntimeException("real-fixture: unknown model '$model'");
     }
     $resolved = [];
