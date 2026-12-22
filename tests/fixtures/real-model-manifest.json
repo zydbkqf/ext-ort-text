@@ -175,5 +175,27 @@
         "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
       }
     }
+  },
+  "rewriter_gec_t5": {
+    "source": "Unbabel/gec-t5_small",
+    "notes": "English GEC sentence-rewrite seq2seq (T5-small, encoder-decoder). Two int8 dynamically quantized graphs: encoder takes `input_ids`/`attention_mask` int64 and returns encoder hidden states; decoder takes `decoder_input_ids` int64 + `encoder_hidden_states` float32 and returns logits `[1,D,32128]`. No past KV cache: the decoder re-runs the whole prefix each greedy step. Special tokens from config: decoderStart=0, eos=1, pad=0, vocabSize=32128, d_model=512. Exported fp32 then dynamically quantized to int8 (MatMul+Gather); a 10-sentence probe matched the fp32 pair on every decoded id. This fixture backs the Rewriter engine (#350): encoder/decoder sessions, greedy decode, eos/maxNewTokens stop, memory-budget guard and trailing-ellipsis guard.",
+    "assets": {
+      "encoder": {
+        "path": "real-backlog/gec_t5_small/encoder.onnx",
+        "sha256": "3348f6a50d09b7e5fd6edb96effe5d76d1df219c3f515745a24e2218facf2da9"
+      },
+      "decoder": {
+        "path": "real-backlog/gec_t5_small/decoder.onnx",
+        "sha256": "132a5611a2ee5fddba7510d9996d6159f954d1d0bc402a9e9984aa26831b4af4"
+      },
+      "config": {
+        "path": "real-backlog/gec_t5_small/config.json",
+        "sha256": "e8bfc0458801752c6189f00596f9f1cec18536fdf48b31b147e5fda1c9fa6fe9"
+      },
+      "tokenizer": {
+        "path": "real-backlog/gec_t5_small/tokenizer.json",
+        "sha256": "1d414b072d20c1205df8fcf92a0c5f8e1d84aca21c7380dad14f7044cf8a59c9"
+      }
+    }
   }
 }

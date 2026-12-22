@@ -40,6 +40,8 @@ src/base/sha256.cpp \
 src/base/lemma_key.cpp \
 src/dependency/dependency_aligner.cpp \
 src/dependency/dependency_decoder.cpp \
+src/rewrite/rewrite_decode.cpp \
+src/rewrite/rewrite_guard.cpp \
 src/capability_report.cpp \
 src/text_error.cpp"
 

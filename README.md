@@ -77,6 +77,7 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `SemanticMatcher` | model | `load`, `isLoaded`, `unload`, `matchIds`, `setReferences`, `match` |
 | `DependencyParser` | model | `load`, `isLoaded`, `unload`, `parse` |
 | `Punctuator` | model | `load`, `isLoaded`, `unload`, `restore` |
+| `Rewriter` | model | `load`, `isLoaded`, `unload`, `rewrite` |
 | `SentenceSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
 | `KeywordExtractor` | rule | `load`, `isLoaded`, `unload`, `extract` |
 | `Summarizer` | rule | `load`, `isLoaded`, `unload`, `summarize` |
@@ -331,16 +332,46 @@ No ABI handle or borrowed pointer survives the call.
   subword logits per real word (`simple` mean, `first` opening subword, `max`)
   the same way NER/POS do. The winner over the raw checkpoint classes is
   remapped through `labelMap` (raw class id → frozen contract id) before the
-  label name is read; `labels` lists the four frozen contract tags
-  `none`, `comma`, `period`, `question`, and `labelMap` is the five raw classes'
-  mapping. On this checkpoint the merge is **lossy**: the raw exclamation and
-  `O` classes map to `none`, so `!` cannot be restored. `restore(text)` returns
+  label name is read; `labels` must list the four frozen contract tags
+  `none`, `comma`, `period`, `question` in exactly this order, and `labelMap`
+  is the five raw classes' mapping. On this checkpoint the merge is **lossy**:
+  the raw exclamation and `O` classes map to `none`, so `!` cannot be restored.
+  Pure-punctuation and whitespace tokens are existing text structure, not words
+  to recover a mark after: they are skipped, so a punctuation already present in
+  the input is never doubled by a new insertion. `restore(text)` returns
   `{text, edits: [{position, text, label}]}`; each edit's `position` is the word
   end as a UTF-16 code-unit offset, `text` is the inserted mark (`,`, `.`, `?`),
   and `label` is the contract tag. Existing spaces, line breaks and punctuation
   are preserved verbatim — only new marks are inserted. This is a word-level
   WordPiece aggregation, deliberately diverging from the character-level RN
   implementation; it is not a universal punctuation-recovery contract.
+
+- **Rewriter** is an encoder-decoder seq2seq engine for sentence-level GEC. It
+  takes **two** core Sessions (encoder + decoder) and the artifact tokenizer;
+  the encoder runs once to produce the hidden states, then the decoder loops
+  autoregressively over the whole prefix (no past-KV cache: each step re-runs
+  the prefix). Decoding is greedy, ties go to the lowest token id so the result
+  does not depend on the execution provider. The caller passes a sentence, not
+  a prompt; `promptPrefix` is prepended verbatim when the catalog entry needs
+  a task prefix. The source is encoded without special tokens and the source
+  eos id is appended before the encoder runs.
+
+  The decoder stops on `eos` or when `maxNewTokens` is reached. A budget cut
+  (`truncated`) or an untokenizable decode (`decodeFailed`) returns the
+  original sentence rather than a half-decoded string: a partial correction
+  shown as a fix is worse than no correction. The only output guard strips a
+  stray trailing ellipsis the source did not have (restoring the source's
+  terminal punctuation); it does not judge over-correction — that stays with
+  the caller. `rewrite(text)` returns `{text, truncated, decodeFailed, guard}`
+  where `guard` is `none` or `trailing-ellipsis`.
+
+  Load contract: `specialTokens.decoderStart/eos/pad` are non-negative ids
+  inside `vocabSize`, and `decoderStart` must differ from `eos`; the encoder
+  must declare `input_ids`/`attention_mask` (int64) and the decoder
+  `decoder_input_ids` (int64) + `encoder_hidden_states` (float32); the decoder
+  logits are checked as `[1, positions, vocabSize]` float32. `maxSequenceLength`
+  caps encoder source tokens, `maxNewTokens` caps generated tokens, and
+  `memoryBudgetBytes` rejects a run whose estimated activations exceed the cap.
 
 The word splitter here is a general rule-based tokenizer, not the UD/EWT
 training tokenizer: contractions, hyphenated compounds, possessives and mixed
@@ -424,11 +455,12 @@ The NLI three columns map by label name (`entailment` / `neutral` /
   `X != Y` closes the prior entity and opens a new one; an unclosed B/I run
   finishes at the sequence end; entities never span padding or unmapped
   special positions.
-- **Punctuator labels:** the four contract tags are frozen `none`, `comma`,
-  `period`, `question`; the raw 5-class winner is remapped through `labelMap`
-  before the label name is read, so a raw class can collapse to `none`. A
-  `none` prediction produces no edit; other tags insert one mark (`,` `.` `?`)
-  at the word's end offset.
+- **Punctuator labels:** the four contract tags are frozen and must match by
+  name and order: `none`, `comma`, `period`, `question`; renaming or reordering
+  them is rejected at load. The raw 5-class winner is remapped through
+  `labelMap` before the label name is read, so a raw class can collapse to
+  `none`. A `none` prediction produces no edit; other tags insert one mark
+  (`,` `.` `?`) at the word's end offset.
 
 ## Load contract
 
@@ -464,6 +496,9 @@ through the injected tokenizer and reuses the same run path:
   tree per sentence; results align 1:1 with the input texts.
 - `Punctuator::restore(text)` encodes the text, recovers marks per real word, and
   returns the restored text plus the ordered insertions.
+- `Rewriter::rewrite(text)` encodes the sentence, runs the encoder-decoder loop,
+  and returns the rewritten sentence with the `truncated` / `decodeFailed` /
+  `guard` flags described above.
 
 Single-sequence entries accept `options.kind` (`"query"` or `"passage"`); it
 selects the matching role prefix, falling back to `common` when that prefix is
@@ -622,6 +657,7 @@ weights:
 | `034-grammar-cola-real.phpt` | Grammar | `09panesara/distilbert-base-uncased-finetuned-cola` (ONNX exported locally) | binary acceptable/unacceptable softmax, ids + mask (no type ids), top-1 verdict |
 | `039-parser-dep-ewt-real.phpt` | Parser | `ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt` | biaffine head `subwords [B,W,20]` int64 → `s_arc` / `s_rel`(53) / `s_pos`(19), single-root decoder, dense `rel_vocab`/`pos_vocab` id→label tables and ROOT-slot `[CLS]`/`[PAD]` token mapping |
 | `040-punct-distilbert-en-real.phpt` | Punctuator | `ldenoue/distilbert-punctuator` | WordPiece word-level aggregation over `logits [B,W,5]`, raw 5 classes remapped through `labelMap` to the frozen four tags. The 5→4 merge is **lossy**: `EXLAMATIONMARK` and `O` map to `none`, so this checkpoint cannot restore exclamation marks. Restore round-trips: insertions are UTF-16 word-end offsets, original text is preserved verbatim |
+| `041-rewriter-gec-t5-real.phpt` | Rewriter | `Unbabel/gec-t5_small` (int8) | two graphs: encoder `input_ids`/`attention_mask` int64 → hidden, decoder `decoder_input_ids` int64 + `encoder_hidden_states` fp32 → `logits [1,D,32128]`. Greedy autoregressive decode, eos/maxNewTokens stop, trailing-ellipsis guard, truncated/decodeFailed fall back to the source |
 
 The real-model PHPTs above exercise the injected tokenizer, name-based input
 contract and decode path end to end; they verify the real-model contract and
@@ -632,7 +668,8 @@ The Punctuator word-level adaptation settles these points as follows:
   mean / `first` opening subword / `max` policy as NER/POS; a word is not
   decided by its last subword alone.
 - spaces, line breaks and punctuation already present in the input are kept
-  verbatim; the engine only inserts new marks.
+  verbatim; punctuation/whitespace-only tokens are skipped instead of being
+  re-predicted, so an existing mark is never doubled by a new insertion.
 - edit offsets keep the UTF-16 code-unit contract against the original text.
 - a sequence longer than the declared `maxSequenceLength` / `maxTokens` is
   truncated like the other word-level tasks; boundary marks are not recovered
@@ -669,10 +706,12 @@ multi-reference NLI case (`035`) verifies per-reference scores stay aligned
 with the reference order and `bestReferenceIndex` points at the winning
 reference.
 
-P2 / out-of-contract follow-ups (no decode path in this slice): seq2seq
-correction generation (T5/ByT5-style autoregressive decoding) and GECToR-style
-edit-tag prediction (`$KEEP`/`$DELETE`/`$REPLACE`). Both need a new task kind and
-a dedicated decoder, and are rejected by the current load-time contract.
+P2 / out-of-contract follow-ups (no decode path in this slice): GECToR-style
+edit-tag prediction (`$KEEP`/`$DELETE`/`$REPLACE`). It needs a new task kind and
+a dedicated decoder, and is rejected by the current load-time contract. The
+Rewriter seq2seq path (encoder-decoder greedy GEC, fixture `Unbabel/gec-t5_small`,
+int8 encoder/decoder graphs + tokenizer, manifest `rewriter_gec_t5`) is
+implemented and covered by `041-rewriter-gec-t5-real.phpt` (#350).
 
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this

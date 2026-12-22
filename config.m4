@@ -181,6 +181,7 @@ PHP_NEW_EXTENSION([ort_text],
    thirdparty/fasttext/src/vector.cc \
    src/model/backend_contract.cpp src/model/engine_numeric.cpp src/model/engine_decode.cpp \
    src/model/engine_score.cpp src/model/engine_match.cpp src/model/model_runner.cpp \
-   src/dependency/dependency_aligner.cpp src/dependency/dependency_decoder.cpp],
+   src/dependency/dependency_aligner.cpp src/dependency/dependency_decoder.cpp \
+   src/rewrite/rewrite_decode.cpp src/rewrite/rewrite_guard.cpp src/rewrite/rewrite_engine.cpp src/rewrite/rewrite_profile.cpp],
   [$ext_shared],,
   [-DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])

@@ -24,7 +24,7 @@ typedef struct _zval_struct zval;
 
 namespace ortt {
 
-enum class TaskKind { Embedding, Classifier, Ner, Pos, Reranker, Nli, Grammar, Parse, Punctuation };
+enum class TaskKind { Embedding, Classifier, Ner, Pos, Reranker, Nli, Grammar, Parse, Punctuation, Rewrite };
 enum class TypeIdsMode { None, Auto, Zeros };
 
 enum class Pooling { Cls, Mean, Max, None };
@@ -127,6 +127,18 @@ struct BackendContract {
     int32_t inputIdsDtype = 7;  // PHP_ORT_TENSOR_INT64
     int32_t maskDtype = 7;
     int32_t typeIdsDtype = 7;
+
+    // Rewriter: encoder-decoder seq2seq contract.  The three special ids come
+    // from the catalog entry, never from the tokenizer defaults; the vocabulary
+    // size is checked against the decoder logits at run time.
+    size_t vocabSize = 0;
+    size_t maxNewTokens = 1;
+    int32_t decoderStart = 0;
+    int32_t eos = 0;
+    int32_t pad = 0;
+    bool hasSpecialTokens = false;
+    std::string promptPrefix;
+    size_t memoryBudgetBytes = 0;
 };
 
 /* Parse the PHP config array into a contract.  Throws TextError(CONFIG_INVALID)

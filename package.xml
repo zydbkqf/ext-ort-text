@@ -66,6 +66,14 @@
    <file name="src/dependency/dependency_aligner.cpp" role="src"/>
    <file name="src/dependency/dependency_decoder.h" role="src"/>
    <file name="src/dependency/dependency_decoder.cpp" role="src"/>
+   <file name="src/rewrite/rewrite_decode.h" role="src"/>
+   <file name="src/rewrite/rewrite_decode.cpp" role="src"/>
+   <file name="src/rewrite/rewrite_guard.h" role="src"/>
+   <file name="src/rewrite/rewrite_guard.cpp" role="src"/>
+   <file name="src/rewrite/rewrite_engine.h" role="src"/>
+   <file name="src/rewrite/rewrite_engine.cpp" role="src"/>
+   <file name="src/rewrite/rewrite_profile.h" role="src"/>
+   <file name="src/rewrite/rewrite_profile.cpp" role="src"/>
    <file name="src/base/utf8_offset.h" role="src"/>
    <file name="src/base/utf8_offset.cpp" role="src"/>
    <file name="src/base/word_splitter.h" role="src"/>
@@ -234,6 +242,7 @@
    <file name="tests/038-capability-report.phpt" role="test"/>
    <file name="tests/039-parser-dep-ewt-real.phpt" role="test"/>
    <file name="tests/040-punct-distilbert-en-real.phpt" role="test"/>
+   <file name="tests/041-rewriter-gec-t5-real.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>

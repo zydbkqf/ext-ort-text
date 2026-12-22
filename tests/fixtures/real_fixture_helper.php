@@ -41,8 +41,9 @@ function rm_manifest(): array
     return $cache;
 }
 
-/** Allowed asset roles. `labels` carries a dependency parser's rel/pos vocabulary file. */
-const RM_ROLES = ['model', 'config', 'tokenizer', 'labels'];
+/** Allowed asset roles. `labels` carries a dependency parser's rel/pos vocabulary file;
+ *  `encoder`/`decoder` carry the Rewriter's two seq2seq graphs. */
+const RM_ROLES = ['model', 'config', 'tokenizer', 'labels', 'encoder', 'decoder'];
 
 /**
  * Reject absolute paths and `..` traversal segments; the manifest paths must be
@@ -108,7 +109,7 @@ function rm_assets_present(string $model): bool
     foreach ($manifest[$model]['assets'] as $role => $asset) {
         $abs = rm_assert_entry($model, $role, $asset);
         $present[$role] = is_file($abs);
-        if ($role === 'model') {
+        if ($role === 'model' || $role === 'encoder') {
             $modelPresent = $present[$role];
         }
     }

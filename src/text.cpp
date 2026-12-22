@@ -48,6 +48,7 @@ extern "C" {
 #include "base/word_splitter.h"
 #include "base/sentence_break.h"
 #include "dependency/dependency_types.h"
+#include "rewrite/rewrite_profile.h"
 
 namespace {
 
@@ -65,6 +66,7 @@ zend_class_entry *reranker_ce = nullptr;
 zend_class_entry *grammar_ce = nullptr;
 zend_class_entry *parser_ce = nullptr;
 zend_class_entry *punctuator_ce = nullptr;
+zend_class_entry *rewriter_ce = nullptr;
 zend_class_entry *matcher_ce = nullptr;
 zend_class_entry *segmenter_ce = nullptr;
 zend_class_entry *keyword_ce = nullptr;
@@ -293,6 +295,7 @@ static const char *taskName(ortt::TaskKind task) {
         case ortt::TaskKind::Grammar: return "grammar";
         case ortt::TaskKind::Parse: return "parse";
         case ortt::TaskKind::Punctuation: return "punctuation";
+        case ortt::TaskKind::Rewrite: return "rewrite";
     }
     return "model";
 }
@@ -1225,6 +1228,14 @@ static std::shared_ptr<TokenizerState> tokenizerState(ortt::ModelBackend *backen
     if (!engine) return nullptr;
     return std::static_pointer_cast<TokenizerState>(engine);
 }
+
+// Rewriter owns the encoder-decoder engine and shares the injected tokenizer's
+// state (the shared_ptr copy keeps the adapter alive for this object's life).
+struct RewriteSession {
+    std::shared_ptr<TokenizerState> tokenizer;
+    std::shared_ptr<ortt::Seq2SeqEngine> engine;
+    ortt::RewriteConfig config;
+};
 
 static void throwTokenizerError(ortt::TokenizerError err) {
     using E = ortt::TextErrorCode;
@@ -3261,9 +3272,142 @@ static void ZEND_FASTCALL zendPunctuatorRestore(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-static void ZEND_FASTCALL zendGrammarCheck(INTERNAL_FUNCTION_PARAMETERS) {
+static zend_result rewriterLoad(zval *object, HashTable *config) {
+    ortt::ModelBackend *backend = modelBackend(object, true);
+    try {
+        backend->state().claimLoad();
+        backend->setTask("rewrite");
+
+        zval configZv;
+        ZVAL_ARR(&configZv, config);
+        ortt::BackendContract contract =
+            ortt::parseBackendContract(&configZv, ortt::TaskKind::Rewrite);
+
+        zval *encZ = zend_hash_str_find(config, "encoder", sizeof("encoder") - 1);
+        zval *decZ = zend_hash_str_find(config, "decoder", sizeof("decoder") - 1);
+        if (encZ == nullptr || Z_ISUNDEF_P(encZ)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "encoder session is required: the caller supplies a valid core Session");
+        }
+        if (decZ == nullptr || Z_ISUNDEF_P(decZ)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "decoder session is required: the caller supplies a valid core Session");
+        }
+        std::string encErr, decErr;
+        if (ortt::resolveSession(encZ, encErr) == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
+                                  "encoder session is not a valid core session: " +
+                                      (encErr.empty() ? "unresolvable" : encErr));
+        }
+        if (ortt::resolveSession(decZ, decErr) == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
+                                  "decoder session is not a valid core session: " +
+                                      (decErr.empty() ? "unresolvable" : decErr));
+        }
+
+        zval *tokZ = zend_hash_str_find(config, "tokenizer", sizeof("tokenizer") - 1);
+        if (tokZ == nullptr || Z_ISUNDEF_P(tokZ) || Z_TYPE_P(tokZ) != IS_OBJECT ||
+            !instanceof_function(Z_OBJCE_P(tokZ), tokenizer_ce)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "tokenizer must be a loaded Tokenizer instance");
+        }
+        ortt::ModelBackend *tokBackend = ruleBackend(tokZ, false);
+        auto tokState = modelTokenizerState(tokBackend);
+        if (tokState == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "tokenizer is not loaded");
+        }
+
+        ortt::Seq2SeqLimits limits;
+        limits.ids.decoderStart = contract.decoderStart;
+        limits.ids.eos = contract.eos;
+        limits.ids.pad = contract.pad;
+        limits.vocabSize = contract.vocabSize;
+        limits.maxSourceTokens = contract.maxSequenceLength;
+        limits.maxNewTokens = contract.maxNewTokens;
+        limits.memoryBudgetBytes = contract.memoryBudgetBytes;
+        auto engine = std::make_shared<ortt::Seq2SeqEngine>(encZ, decZ, limits);
+
+        auto session = std::make_shared<RewriteSession>();
+        session->tokenizer = tokState;
+        session->engine = engine;
+        session->config.promptPrefix = contract.promptPrefix;
+        session->config.appendSourceEos = true;
+        session->config.sourceEosId = contract.eos;
+
+        backend->setContract(std::move(contract));
+        backend->setEngine(session);
+
+        const char *detail = "rewriter";
+        if (zval *model = zend_hash_str_find(config, "model", sizeof("model") - 1);
+            model != nullptr && Z_TYPE_P(model) == IS_STRING) {
+            detail = Z_STRVAL_P(model);
+        }
+        backend->registry().setCore(ortt::coreApiValid() ? ortt::CoreDimension::Available
+                                                         : ortt::CoreDimension::Missing);
+        backend->registry().setSessionLoaded(true);
+        backend->registry().setAsset(ortt::AssetState::Provided, detail);
+        backend->registry().setContract(ortt::ContractDimension::Matched);
+        backend->state().finishLoad();
+    } catch (...) {
+        backend->state().failLoad();
+        backend->clearEngine();
+        convertCppException();
+    }
+    return SUCCESS;
+}
+
+static void ZEND_FASTCALL zendRewriterLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+    rewriterLoad(getThis(), Z_ARRVAL_P(config));
+}
+
+static void ZEND_FASTCALL zendRewriterRewrite(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(text)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = modelBackend(getThis(), false);
+        auto session = backend == nullptr ? nullptr
+                                          : std::static_pointer_cast<RewriteSession>(backend->engine());
+        if (session == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "load() has not completed");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        const std::string source(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(source) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+        backend->state().admitRun();
+        admitted = true;
+
+        auto result = ortt::rewriteSentence(*session->engine, *session->tokenizer->adapter,
+                                            session->config, source);
+        const char *guard = result.guard == ortt::RewriteOutputGuard::TrailingEllipsis
+                                ? "trailing-ellipsis"
+                                : "none";
+        array_init(return_value);
+        add_assoc_stringl_ex(return_value, "text", 4, result.text.c_str(), result.text.size());
+        add_assoc_bool(return_value, "truncated", result.truncated);
+        add_assoc_bool(return_value, "decodeFailed", result.decodeFailed);
+        add_assoc_string(return_value, "guard", guard);
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void ZEND_FASTCALL zendGrammarCheck(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;    ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_ZVAL(text)
     ZEND_PARSE_PARAMETERS_END();
 
@@ -3649,6 +3793,14 @@ const zend_function_entry punctuator_methods[] = {
     PHP_FE_END
 };
 
+const zend_function_entry rewriter_methods[] = {
+    {"load", zendRewriterLoad, arginfo_load, 0, 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
+    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
+    {"rewrite", zendRewriterRewrite, arginfo_text, 0, 0},
+    PHP_FE_END
+};
+
 const zend_function_entry segmenter_methods[] = {
     {"load", zendRuleLoad, arginfo_load, 0, 0},
     {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
@@ -3779,6 +3931,9 @@ PHP_MINIT_FUNCTION(ort_text) {
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Punctuator", punctuator_methods);
     punctuator_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "Rewriter", rewriter_methods);
+    rewriter_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Text", "SemanticMatcher", matcher_methods);
     matcher_ce = registerClassWithFlags(&ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
@@ -3833,6 +3988,7 @@ PHP_MINIT_FUNCTION(ort_text) {
     grammar_ce->create_object = modelCreateObject;
     parser_ce->create_object = modelCreateObject;
     punctuator_ce->create_object = modelCreateObject;
+    rewriter_ce->create_object = modelCreateObject;
     matcher_ce->create_object = modelCreateObject;
 
     std::memcpy(&rule_handlers, zend_get_std_object_handlers(), sizeof(rule_handlers));

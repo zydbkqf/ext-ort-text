@@ -31,6 +31,8 @@
 #include "capability_report.h"
 #include "dependency/dependency_aligner.h"
 #include "dependency/dependency_decoder.h"
+#include "rewrite/rewrite_decode.h"
+#include "rewrite/rewrite_guard.h"
 #include "utf8proc.h"
 
 namespace {
@@ -250,6 +252,65 @@ int main() {
             rejected = e.code() == ortt::TextErrorCode::InferenceFailed;
         }
         check(rejected, "punct aggregate rejects a non-finite score");
+
+        // labelMap must match the class axis; a size mismatch is a contract
+        // error, not an out-of-bounds map lookup.
+        bool mapRejected = false;
+        try {
+            const std::vector<int32_t> shortMap = {3, 0, 1, 0};
+            aggregatePunctRow(period, 3, 5, wordIds, offsets, text,
+                              Activation::None, NerAggregation::Simple, labels, shortMap);
+        } catch (const ortt::TextError &e) {
+            mapRejected = e.code() == ortt::TextErrorCode::ModelContractMismatch;
+        }
+        check(mapRejected, "punct rejects labelMap size mismatch");
+
+        // A pure-punctuation token (valid word id but no word character) is
+        // existing text structure: it must not surface a recoverable mark.
+        {
+            const std::string punctText = "a.";
+            const std::vector<int32_t> pWordIds = {0, 1};
+            const std::vector<Utf16Span> pOffsets = {{0, 1}, {1, 2}};
+            const float pLogits[] = {
+                0, 0, 0, 0, 2.0f,  // "a"
+                0, 0, 0, 0, 2.0f}; // "."
+            auto w = aggregatePunctRow(pLogits, 2, 5, pWordIds, pOffsets, punctText,
+                                      Activation::None, NerAggregation::Simple, labels, labelMap);
+            check(w.size() == 1 && w[0].text == "a" && w[0].start == 0 && w[0].end == 1,
+                  "punct skips a pure-punctuation token");
+        }
+
+        // First keeps the opening subword; Max takes the strongest per-class vote.
+        {
+            const std::vector<int32_t> twoWordIds = {0, 0, -1};
+            const std::vector<Utf16Span> twoOffsets = {{0, 1}, {1, 2}, {0, 0}};
+            // token0 leans class 0, token1 leans class 4.
+            const float firstMax[] = {
+                2.0f, 0, 0, 0, 0.0f,
+                0.1f, 0, 0, 0, 3.0f,
+                0, 0, 0, 0, 0};
+            auto first = aggregatePunctRow(firstMax, 3, 5, twoWordIds, twoOffsets, text,
+                                          Activation::None, NerAggregation::First, labels, labelMap);
+            check(first.size() == 1 && first[0].labelId == 3,
+                  "punct first aggregation keeps the opening subword");
+            auto max = aggregatePunctRow(firstMax, 3, 5, twoWordIds, twoOffsets, text,
+                                        Activation::None, NerAggregation::Max, labels, labelMap);
+            check(max.size() == 1 && max[0].labelId == 2,
+                  "punct max aggregation takes the strongest per-class vote");
+        }
+
+        // A supplementary-plane ideograph occupies two UTF-16 units; the span
+        // must keep the code-unit offsets, not byte or code-point length.
+        {
+            const std::string supp = "𠀀";
+            const std::vector<int32_t> sWordIds = {0};
+            const std::vector<Utf16Span> sOffsets = {{0, 2}};
+            const float sLogits[] = {0, 0, 0, 0, 2.0f};
+            auto w = aggregatePunctRow(sLogits, 1, 5, sWordIds, sOffsets, supp,
+                                       Activation::None, NerAggregation::Simple, labels, labelMap);
+            check(w.size() == 1 && w[0].start == 0 && w[0].end == 2 && w[0].text == supp,
+                  "punct keeps supplementary-plane UTF-16 span");
+        }
     }
 
     /* ---- BIO / BIOES entity merge ---------------------------------------- */
@@ -945,6 +1006,21 @@ int main() {
         auto res9 = decodeDependencySentence(nanSent, arcNone, {0}, nullptr, labels, 512);
         check(res9.status == DependencyDecodeStatus::NoValidHead, "parser: no usable head");
 
+        // Non-ROOT heads are usable, but the ROOT column is unusable for every
+        // token: the decoder must reject rather than force the first token to ROOT.
+        DependencySentence noRootAvailable;
+        for (const char *w : {"a", "b"}) {
+            DependencyTokenSpan t;
+            t.text = w;
+            noRootAvailable.tokens.push_back(t);
+        }
+        // row0: ROOT NEG, self NEG, head b 8; row1: ROOT NEG, head a 8, self NEG.
+        std::vector<float> arcNoRootAvailable = {NEG, NEG, 8.f, NEG, 8.f, NEG};
+        auto res10 = decodeDependencySentence(noRootAvailable, arcNoRootAvailable,
+                                             {0, 1}, nullptr, labels, 512);
+        check(res10.status == DependencyDecodeStatus::NoValidHead,
+              "parser: unusable ROOT column rejects instead of forcing a root");
+
         // Aligner: whitespace/pure-punctuation tokens are dropped, spans kept.
         auto spans = splitSentences("Hello world!");
         check(spans.status == SentenceBreakStatus::Ok, "aligner: sentence split ok");
@@ -957,6 +1033,105 @@ int main() {
             check(s.tokens.size() == 2 && s.tokens[0].text == "Hello" &&
                       s.tokens[1].text == "world",
                   "aligner: word texts");
+        }
+    }
+
+    {
+        using namespace ortt;
+        GreedySettings s;
+        s.ids.decoderStart = 0;
+        s.ids.eos = 4;
+        s.ids.pad = 0;
+        s.vocabSize = 5;
+        s.maxNewTokens = 5;
+
+        // eos early stop: step0 winner 2, step1 winner eos(4).
+        {
+            std::vector<std::vector<float>> rows = {
+                {0.f, 0.f, 1.f, 0.f, 0.f},
+                {0.f, 0.f, 0.f, 0.f, 2.f},
+            };
+            size_t step = 0;
+            auto out = greedyDecode(s, [&](const std::vector<int32_t> &) { return rows[step++]; });
+            check(out.ids.size() == 1 && out.ids[0] == 2 && out.finish == Seq2SeqFinish::Eos,
+                  "rewrite: eos stops the decode");
+        }
+
+        // Budget cut: winner 2 every step, the sentence may be incomplete.
+        {
+            auto out = greedyDecode(s, [&](const std::vector<int32_t> &) {
+                return std::vector<float>{0.f, 0.f, 1.f, 0.f, 0.f};
+            });
+            check(out.ids.size() == 5 && out.finish == Seq2SeqFinish::MaxNewTokens,
+                  "rewrite: budget cut reports max-new-tokens");
+        }
+
+        // Non-finite logit rejected (NaN would silently emit token 0 forever).
+        {
+            bool rejected = false;
+            try {
+                greedyDecode(s, [&](const std::vector<int32_t> &) {
+                    return std::vector<float>{0.f, NAN, 0.f, 0.f, 0.f};
+                });
+            } catch (const TextError &e) {
+                rejected = e.code() == TextErrorCode::ModelContractMismatch;
+            }
+            check(rejected, "rewrite: non-finite logit rejected");
+        }
+
+        // Logit width must match the declared vocabulary.
+        {
+            bool rejected = false;
+            try {
+                greedyDecode(s, [&](const std::vector<int32_t> &) {
+                    return std::vector<float>{0.f, 1.f, 0.f};  // 3 != 5
+                });
+            } catch (const TextError &e) {
+                rejected = e.code() == TextErrorCode::ModelContractMismatch;
+            }
+            check(rejected, "rewrite: logit width mismatch rejected");
+        }
+
+        // Tie goes to the lowest id: ids 1 and 2 tie, winner 1.
+        {
+            auto out = greedyDecode(s, [&](const std::vector<int32_t> &) {
+                return std::vector<float>{0.f, 1.f, 1.f, 0.f, 0.f};
+            });
+            check(!out.ids.empty() && out.ids[0] == 1, "rewrite: tie breaks to lowest id");
+        }
+
+        // maxNewTokens 0 is an invalid config.
+        {
+            bool rejected = false;
+            GreedySettings bad = s;
+            bad.maxNewTokens = 0;
+            try {
+                greedyDecode(bad, [&](const std::vector<int32_t> &) {
+                    return std::vector<float>{0.f, 0.f, 0.f, 0.f, 0.f};
+                });
+            } catch (const TextError &e) {
+                rejected = e.code() == TextErrorCode::ConfigInvalid;
+            }
+            check(rejected, "rewrite: maxNewTokens 0 rejected");
+        }
+
+        // Output guard.
+        {
+            auto g1 = guardRewriteOutput("She goes to school.", "She goes to school...");
+            check(g1.guard == RewriteOutputGuard::TrailingEllipsis && g1.text == "She goes to school.",
+                  "rewrite guard: strips stray ellipsis and restores period");
+
+            auto g2 = guardRewriteOutput("Wait...", "Wait...");
+            check(g2.guard == RewriteOutputGuard::None && g2.text == "Wait...",
+                  "rewrite guard: source ellipsis left untouched");
+
+            auto g3 = guardRewriteOutput("Hello.", "...");
+            check(g3.guard == RewriteOutputGuard::TrailingEllipsis && g3.text == "Hello.",
+                  "rewrite guard: bare ellipsis falls back to source");
+
+            auto g4 = guardRewriteOutput("I has a apple.", "I have an apple.");
+            check(g4.guard == RewriteOutputGuard::None && g4.text == "I have an apple.",
+                  "rewrite guard: clean decode passes through");
         }
     }
 

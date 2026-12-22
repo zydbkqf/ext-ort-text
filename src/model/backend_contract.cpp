@@ -133,6 +133,7 @@ const char *taskName(TaskKind task) {
         case TaskKind::Grammar: return "grammar";
         case TaskKind::Parse: return "parse";
         case TaskKind::Punctuation: return "punctuation";
+        case TaskKind::Rewrite: return "rewrite";
     }
     return "model";
 }
@@ -292,9 +293,12 @@ void validateTaskContract(BackendContract &c) {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "task 'punctuation' takes no type ids");
             }
-            if (c.id2label.size() != 4) {
+            static const std::vector<std::string> kPunctLabels =
+                {"none", "comma", "period", "question"};
+            if (c.id2label != kPunctLabels) {
                 throw TextError(TextErrorCode::ConfigInvalid,
-                                "task 'punctuation' needs the four frozen labels");
+                                "task 'punctuation' labels must be the frozen "
+                                "none/comma/period/question in order");
             }
             if (c.punctLabelMap.size() != 5) {
                 throw TextError(TextErrorCode::ConfigInvalid,
@@ -305,6 +309,40 @@ void validateTaskContract(BackendContract &c) {
                     throw TextError(TextErrorCode::ConfigInvalid,
                                     "labelMap entries must be in the 0..3 label range");
                 }
+            }
+            break;
+        }
+        case TaskKind::Rewrite: {
+            if (c.hasScoreMode) {
+                throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
+            }
+            if (c.vocabSize == 0) {
+                throw TextError(TextErrorCode::ConfigInvalid, "task 'rewrite' needs vocabSize");
+            }
+            if (c.maxNewTokens == 0) {
+                throw TextError(TextErrorCode::ConfigInvalid, "task 'rewrite' needs maxNewTokens >= 1");
+            }
+            if (!c.hasSpecialTokens) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'rewrite' needs specialTokens.decoderStart/eos/pad");
+            }
+            const auto idInRange = [&](int32_t id, const char *name) {
+                if (id < 0) {
+                    throw TextError(TextErrorCode::ConfigInvalid,
+                                    std::string("specialTokens.") + name + " must be non-negative");
+                }
+                if (static_cast<size_t>(id) >= c.vocabSize) {
+                    throw TextError(TextErrorCode::ConfigInvalid,
+                                    std::string("specialTokens.") + name +
+                                        " must fall inside the declared vocabulary");
+                }
+            };
+            idInRange(c.decoderStart, "decoderStart");
+            idInRange(c.eos, "eos");
+            idInRange(c.pad, "pad");
+            if (c.decoderStart == c.eos) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "decoderStart and eos cannot be the same id");
             }
             break;
         }
@@ -398,6 +436,23 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
     c.maxBatchSize = asSize(config, "maxBatchSize", 1);
     c.maxSequenceLength = asSize(config, "maxSequenceLength", 0);
     c.maxTokens = asSize(config, "maxTokens", 0);
+
+    // Rewriter: seq2seq catalog fields.  The special-token ids are validated
+    // against the declared vocabulary in the Rewrite task cross-check below.
+    if (zval *special = zend_hash_str_find(Z_ARRVAL_P(config), "specialTokens",
+                                           sizeof("specialTokens") - 1);
+        special != nullptr && Z_TYPE_P(special) == IS_ARRAY) {
+        c.hasSpecialTokens = true;
+        c.decoderStart = asInt32(special, "decoderStart", 0);
+        c.eos = asInt32(special, "eos", 0);
+        c.pad = asInt32(special, "pad", 0);
+    }
+    c.vocabSize = asSize(config, "vocabSize", 0);
+    c.maxNewTokens = asSize(config, "maxNewTokens", 1);
+    if (const char *prefix = asString(config, "promptPrefix"); prefix != nullptr) {
+        c.promptPrefix = prefix;
+    }
+    c.memoryBudgetBytes = asSize(config, "memoryBudgetBytes", 0);
 
     c.arcOutput = enumString(config, "outputs", "arc");
     if (c.arcOutput.empty()) c.arcOutput = "s_arc";

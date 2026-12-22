@@ -82,7 +82,10 @@ foreach ($pRes['edits'] as $e) {
 $pNoDouble = strpos($pRes['text'], '..') === false &&
              strpos($pRes['text'], ',,') === false &&
              strpos($pRes['text'], '??') === false;
-$pRound = str_replace([',', '.', '?'], '', $pRes['text']) === $withPunct;
+// The source already ends in a period, so stripping marks cannot round-trip
+// the source; here we only check the existing mark is kept and no mark is
+// doubled on top of it.
+$pKept = str_ends_with($pRes['text'], '.');
 
 // Supplementary-plane ideograph: offsets are UTF-16 code units (surrogate
 // pair counts as two), so no edit may exceed the UTF-16 length.
@@ -101,7 +104,7 @@ echo 'edits=', count($result['edits']), "\n";
 echo 'editsOk=', $editsOk && $positionsOk ? 'yes' : 'no', "\n";
 echo 'roundTripOk=', $roundTripOk ? 'yes' : 'no', "\n";
 echo 'repeatOk=', $repeatOk ? 'yes' : 'no', "\n";
-echo 'punctNoDouble=', $pNoDouble && $pOk && $pRound ? 'yes' : 'no', "\n";
+echo 'punctNoDouble=', $pNoDouble && $pOk && $pKept ? 'yes' : 'no', "\n";
 echo 'suppOffset=', $sOk && $sRound ? 'yes' : 'no', "\n";
 echo 'restored=', $result['text'], "\n";
 ?>

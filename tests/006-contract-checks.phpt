@@ -12,6 +12,7 @@ use OnnxRuntime\Text\SemanticMatcher;
 use OnnxRuntime\Text\GrammarChecker;
 use OnnxRuntime\Text\DependencyParser;
 use OnnxRuntime\Text\Punctuator;
+use OnnxRuntime\Text\Rewriter;
 
 function rejects(object $model, array $config): string {
     try {
@@ -108,6 +109,41 @@ echo "punct with typeIds: ", rejects(new Punctuator(), [
     "model" => "/tmp/x.onnx", "inputs" => ["inputIds" => "input_ids", "typeIds" => "token_type_ids"],
     "labels" => ["none", "comma", "period", "question"], "labelMap" => [3, 0, 1, 0, 2],
 ]), "\n";
+
+// frozen labels must match by name and order, not only by count.
+echo "punct labels mismatch: ", rejects(new Punctuator(), [
+    "model" => "/tmp/x.onnx", "inputs" => $inputs,
+    "labels" => ["x", "comma", "period", "question"], "labelMap" => [3, 0, 1, 0, 2],
+]), "\n";
+
+echo "punct labels order: ", rejects(new Punctuator(), [
+    "model" => "/tmp/x.onnx", "inputs" => $inputs,
+    "labels" => ["comma", "none", "period", "question"], "labelMap" => [3, 0, 1, 0, 2],
+]), "\n";
+
+// rewriter needs a declared vocabulary.
+echo "rewriter no vocab: ", rejects(new Rewriter(), [
+    "model" => "/tmp/x.onnx",
+    "specialTokens" => ["decoderStart" => 0, "eos" => 1, "pad" => 0],
+    "maxNewTokens" => 64,
+]), "\n";
+
+// rewriter needs its special-token ids.
+echo "rewriter no specials: ", rejects(new Rewriter(), [
+    "model" => "/tmp/x.onnx", "vocabSize" => 32128, "maxNewTokens" => 64,
+]), "\n";
+
+// decoderStart and eos cannot be the same id.
+echo "rewriter start==eos: ", rejects(new Rewriter(), [
+    "model" => "/tmp/x.onnx", "vocabSize" => 32128, "maxNewTokens" => 64,
+    "specialTokens" => ["decoderStart" => 1, "eos" => 1, "pad" => 0],
+]), "\n";
+
+// a special id must stay inside the declared vocabulary.
+echo "rewriter id out of vocab: ", rejects(new Rewriter(), [
+    "model" => "/tmp/x.onnx", "vocabSize" => 8, "maxNewTokens" => 64,
+    "specialTokens" => ["decoderStart" => 0, "eos" => 1, "pad" => 9],
+]), "\n";
 ?>
 --EXPECT--
 classifier scoreMode: CONFIG_INVALID
@@ -124,3 +160,9 @@ punct no labels: CONFIG_INVALID
 punct map short: CONFIG_INVALID
 punct map out of range: CONFIG_INVALID
 punct with typeIds: CONFIG_INVALID
+punct labels mismatch: CONFIG_INVALID
+punct labels order: CONFIG_INVALID
+rewriter no vocab: CONFIG_INVALID
+rewriter no specials: CONFIG_INVALID
+rewriter start==eos: CONFIG_INVALID
+rewriter id out of vocab: CONFIG_INVALID
