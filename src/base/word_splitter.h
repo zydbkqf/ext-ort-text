@@ -1,8 +1,8 @@
 /*
- * Rule-based word splitter shared by the rule engines.  P0 covers ASCII
- * letters/digits as one word and CJK ideographs as single-character tokens;
- * full Unicode letter/number/mark categories (utf8proc) are a P1 addition.
- * Spans are UTF-16 code units against the original text.
+ * Rule-based word splitter shared by the rule engines.  Letters, marks and
+ * numbers (all Unicode letter, mark and number categories via utf8proc) join
+ * a word; CJK ideographs are single-character tokens.  Spans are UTF-16 code
+ * units against the original text.
  */
 
 #ifndef ORTT_WORD_SPLITTER_H

@@ -393,6 +393,21 @@ int main() {
                   "CJK ideographs are single-character tokens");
         }
 
+        // Non-ASCII letters, combining marks and digits join a word via the
+        // full Unicode category set, not the ASCII/P0 hand-written subset.
+        auto uni = splitWords("café naïve привет αβγ a\xCC\x81 123");
+        check(uni.status == WordSplitStatus::Ok, "splitter accepts Unicode letters");
+        check(uni.tokens.size() == 6, "six Unicode words stay intact");
+        if (uni.tokens.size() == 6) {
+            check(uni.tokens[0].text == "café", "precomposed é keeps a Latin word");
+            check(uni.tokens[1].text == "naïve", "ï keeps a Latin word");
+            check(uni.tokens[2].text == "привет", "Cyrillic letters keep one word");
+            check(uni.tokens[3].text == "αβγ", "Greek letters keep one word");
+            check(uni.tokens[4].text == "a\xCC\x81",
+                  "decomposed letter and combining mark join one token");
+            check(uni.tokens[5].text == "123", "digits stay one token");
+        }
+
         // Strict UTF-8: overlong encoding, UTF-16 surrogate and out-of-range
         // code point are all rejected, not silently decoded.
         const std::string overlong = "\xC0\x80";

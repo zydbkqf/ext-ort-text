@@ -101,8 +101,9 @@ All public classes live in `OnnxRuntime\Text`; the exception is
   `useDefaultStopwords => false` keeps only the caller list. An optional
   `documents` corpus supplies IDF weights: with a corpus each candidate reports
   `tf`, `idf` and a `tf*idf` `score`; without one the score falls back to
-  normalised within-call frequency. It recognises ASCII alphanumeric words and
-  single CJK ideographs.
+  normalised within-call frequency. It splits on the full Unicode letter, mark
+  and number categories (utf8proc) as words, with CJK ideographs kept as
+  single-character tokens.
 - **`Summarizer`** runs TextRank over sentence-to-sentence term overlap. The
   algorithm is frozen to the reference implementation: uniform teleport,
   damping `0.85`, `30` fixed iterations (no convergence threshold), initial

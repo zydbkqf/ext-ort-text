@@ -2,22 +2,30 @@
 
 #include <limits>
 
+#include <utf8proc.h>
+
 #include "base/utf8_offset.h"
 
 namespace ortt {
 
 namespace {
 
-bool isAsciiWord(int32_t cp) {
-    return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') ||
-           (cp >= '0' && cp <= '9');
-}
-
 bool isCjkIdeograph(int32_t cp) {
-    return cp >= 0x4E00 && cp <= 0x9FFF;
+    return (cp >= 0x3400 && cp <= 0x4DBF) ||   // CJK Ext A
+           (cp >= 0x4E00 && cp <= 0x9FFF) ||   // CJK Unified
+           (cp >= 0xF900 && cp <= 0xFAFF);     // CJK Compatibility
 }
 
-bool isWordCodePoint(int32_t cp) { return isAsciiWord(cp) || isCjkIdeograph(cp); }
+bool isWordCodePoint(int32_t cp) {
+    const utf8proc_category_t cat = utf8proc_category(static_cast<utf8proc_int32_t>(cp));
+    return cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LL ||
+           cat == UTF8PROC_CATEGORY_LT || cat == UTF8PROC_CATEGORY_LM ||
+           cat == UTF8PROC_CATEGORY_LO ||
+           cat == UTF8PROC_CATEGORY_MN || cat == UTF8PROC_CATEGORY_MC ||
+           cat == UTF8PROC_CATEGORY_ME ||
+           cat == UTF8PROC_CATEGORY_ND || cat == UTF8PROC_CATEGORY_NL ||
+           cat == UTF8PROC_CATEGORY_NO;
+}
 
 bool isApostrophe(int32_t cp) { return cp == 0x0027 || cp == 0x2019; }
 
