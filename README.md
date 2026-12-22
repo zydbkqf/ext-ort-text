@@ -53,6 +53,14 @@ make -j"$(nproc)"
 # The module lands in modules/ort_text.so (or ort_text.dll on Windows).
 ```
 
+On Windows the optional Hunspell backend is enabled with
+`--with-hunspell=<vcpkg installed root>` (e.g. `C:\vcpkg\installed\x64-windows`);
+vcpkg lays the headers out under `include\hunspell\` and ships the import library
+`hunspell-1.7.lib` under `lib\`. This is a dynamic link, so the released module
+must ship the matching Hunspell/iconv/charset DLLs from the vcpkg `bin\`
+directory alongside the module. A build without the backend degrades to
+`FEATURE_UNAVAILABLE`.
+
 ## Namespace and classes
 
 All public classes live in `OnnxRuntime\Text`; the exception is
