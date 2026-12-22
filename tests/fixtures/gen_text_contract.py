@@ -18,6 +18,18 @@ weights so its output reveals whether each buffer reached its correct slot.
   - `text_static_batch.onnx`: `input_ids` int64 `[2, 128]` with a static batch
     dimension; run-time batch sizes must match it.
 
+Task-head fixtures (single `input_ids`, head output `logits`):
+
+  - `text_cls.onnx`: 2D `[batch, 3]` multi-class classifier head.
+  - `text_cls_binary.onnx`: 2D `[batch, 1]` single-logit binary head.
+  - `text_ner.onnx`: 3D `[batch, sequence, 2]` token-classification head.
+  - `text_pos.onnx`: 3D `[batch, sequence, 3]` part-of-speech head.
+  - `text_rerank_pair.onnx`: 2D `[batch, 2]` softmax1 reranker head.
+  - `text_nli.onnx`: 2D `[batch, 3]` NLI matcher head.
+
+Every head row is `mean(ids) + column_bias`, so columns are distinguishable
+without trained weights.
+
 Regenerate with:  python3 tests/fixtures/gen_text_contract.py
 """
 
@@ -84,4 +96,46 @@ static_batch_ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64,
 onnx.save(_pooled_head("input_ids", [static_batch_ids], "text_static_batch"),
           "tests/fixtures/text_static_batch.onnx")
 
-print("wrote text_contract, text_multi_input, text_static_seq, text_static_batch fixtures")
+
+def _head_2d(classes, name):
+    ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [-1, -1])
+    cast = helper.make_node("Cast", ["input_ids"], ["cast"], to=TensorProto.FLOAT)
+    mean = helper.make_node("ReduceMean", ["cast"], ["mean"], axes=[1], keepdims=1)
+    bias = helper.make_tensor("bias", TensorProto.FLOAT, [1, classes],
+                             [float(c) for c in range(classes)])
+    add = helper.make_node("Add", ["mean", "bias"], ["logits"])
+    out = helper.make_tensor_value_info("logits", TensorProto.FLOAT, [-1, classes])
+    graph = helper.make_graph([cast, mean, add], name, [ids], [out], initializer=[bias])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    onnx.checker.check_model(model)
+    return model
+
+
+def _head_3d(classes, name):
+    ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [-1, -1])
+    cast = helper.make_node("Cast", ["input_ids"], ["cast"], to=TensorProto.FLOAT)
+    axes = helper.make_tensor("axes", TensorProto.INT64, [1], [2])
+    unsq = helper.make_node("Unsqueeze", ["cast", "axes"], ["unsq"])
+    bias = helper.make_tensor("bias", TensorProto.FLOAT, [1, 1, classes],
+                             [float(c) for c in range(classes)])
+    add = helper.make_node("Add", ["unsq", "bias"], ["logits"])
+    out = helper.make_tensor_value_info("logits", TensorProto.FLOAT, [-1, -1, classes])
+    graph = helper.make_graph([cast, unsq, add], name, [ids], [out],
+                              initializer=[axes, bias])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    onnx.checker.check_model(model)
+    return model
+
+
+# 5. Two-dimensional task heads.
+onnx.save(_head_2d(3, "text_cls"), "tests/fixtures/text_cls.onnx")
+onnx.save(_head_2d(1, "text_cls_binary"), "tests/fixtures/text_cls_binary.onnx")
+onnx.save(_head_2d(2, "text_rerank_pair"), "tests/fixtures/text_rerank_pair.onnx")
+onnx.save(_head_2d(3, "text_nli"), "tests/fixtures/text_nli.onnx")
+
+# 6. Three-dimensional token-classification heads.
+onnx.save(_head_3d(2, "text_ner"), "tests/fixtures/text_ner.onnx")
+onnx.save(_head_3d(3, "text_pos"), "tests/fixtures/text_pos.onnx")
+
+print("wrote text_contract, text_multi_input, text_static_seq, text_static_batch")
+print("wrote text_cls, text_cls_binary, text_rerank_pair, text_nli, text_ner, text_pos")

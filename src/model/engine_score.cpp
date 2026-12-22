@@ -6,7 +6,7 @@
 
 namespace ortt {
 
-double combineScore(const float *row, size_t classes, ScoreMode mode) {
+double combineScore(const float *row, size_t classes, ScoreMode mode, int32_t positiveClass) {
     switch (mode) {
         case ScoreMode::Logit:
             return classes == 1 ? static_cast<double>(row[0]) : std::nan("");
@@ -19,12 +19,14 @@ double combineScore(const float *row, size_t classes, ScoreMode mode) {
         }
         case ScoreMode::Softmax1: {
             if (classes != 2) return std::nan("");
+            if (positiveClass < 0 || static_cast<size_t>(positiveClass) >= classes) return std::nan("");
             const double a = static_cast<double>(row[0]);
             const double b = static_cast<double>(row[1]);
             const double max = std::max(a, b);
             const double ea = std::exp(a - max);
             const double eb = std::exp(b - max);
-            return eb / (ea + eb);
+            const double positive = positiveClass == 1 ? eb : ea;
+            return positive / (ea + eb);
         }
     }
     return std::nan("");

@@ -52,6 +52,17 @@ struct CoreInputInfo {
 CoreInputInfo sessionInputInfo(zval *sessionZ, size_t index);
 size_t sessionInputCount(zval *sessionZ, std::string &error);
 
+struct CoreOutputInfo {
+    bool valid = false;
+    int32_t dtype = PHP_ORT_TENSOR_UNDEFINED;
+    std::vector<int64_t> shape;
+    std::string name;
+    std::string error;
+};
+
+CoreOutputInfo sessionOutputInfo(zval *sessionZ, size_t index);
+size_t sessionOutputCount(zval *sessionZ, std::string &error);
+
 /* One input tensor descriptor for a raw-buffer `run`. `data` is borrowed for
  * the call only: the core deep-copies the payload, so the caller may release
  * its buffer once `runDescs` returns. */

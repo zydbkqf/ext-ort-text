@@ -26,7 +26,8 @@ bool validateMatchThresholds(const MatchThresholds &t, std::string *error) {
     return true;
 }
 
-MatchDecision decideMatch(const std::vector<PairJudgement> &pairs, const MatchThresholds &t) {
+MatchDecision decideMatch(const std::vector<PairJudgement> &pairs,
+                          const MatchThresholds &t, MatchDirection direction) {
     MatchDecision decision;
     decision.perReference.reserve(pairs.size());
 
@@ -34,8 +35,13 @@ MatchDecision decideMatch(const std::vector<PairJudgement> &pairs, const MatchTh
         const PairJudgement &pair = pairs[i];
         ReferenceVerdict verdict;
         verdict.index = static_cast<int>(i);
-        verdict.entailment = std::min(pair.fwdEntailment, pair.bwdEntailment);
-        verdict.contradiction = std::max(pair.fwdContradiction, pair.bwdContradiction);
+        if (direction == MatchDirection::Forward) {
+            verdict.entailment = pair.fwdEntailment;
+            verdict.contradiction = pair.fwdContradiction;
+        } else {
+            verdict.entailment = std::min(pair.fwdEntailment, pair.bwdEntailment);
+            verdict.contradiction = std::max(pair.fwdContradiction, pair.bwdContradiction);
+        }
         verdict.score = verdict.entailment;
         decision.perReference.push_back(verdict);
     }

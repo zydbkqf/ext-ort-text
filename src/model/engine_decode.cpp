@@ -180,13 +180,19 @@ private:
 std::vector<DecodedEntity> decodeEntities(
     const std::vector<WordPrediction> &words, const std::string &input,
     NerScheme scheme) {
-    (void)scheme;  // bio tolerates BIOES tags as well; the parser handles both.
     std::vector<DecodedEntity> out;
     EntityBuilder builder{out, input};
     std::string openType;
 
     for (const WordPrediction &word : words) {
-        const ParsedTag tag = parseTag(word.label);
+        ParsedTag tag = parseTag(word.label);
+        // BIO has no E/S boundary markers: fold an E into a continuation and
+        // an S into a new open.  BIOES keeps E as the entity tail and S as a
+        // one-word entity.
+        if (scheme == NerScheme::Bio) {
+            if (tag.kind == TagKind::End) tag.kind = TagKind::Inside;
+            else if (tag.kind == TagKind::Single) tag.kind = TagKind::Begin;
+        }
         switch (tag.kind) {
             case TagKind::Outside:
                 builder.flush();

@@ -46,9 +46,10 @@ std::vector<WordPrediction> aggregateRow(
     Activation activation, NerAggregation aggregation,
     const std::vector<std::string> &id2label);
 
-/* Turn word-level labels into entities (§8.11). Illegal transitions such as
- * `O → I-X` open a new entity instead of being dropped; an unmatched `E-X`
- * emits on its own. */
+/* Turn word-level labels into entities (§8.11).  `scheme` selects the tag
+ * alphabet: BIOES honors E/S boundaries, BIO folds E into a continuation and
+ * S into a new open. Illegal transitions such as `O → I-X` open a new entity
+ * instead of being dropped; an unmatched `E-X` emits on its own. */
 std::vector<DecodedEntity> decodeEntities(
     const std::vector<WordPrediction> &words, const std::string &input,
     NerScheme scheme);

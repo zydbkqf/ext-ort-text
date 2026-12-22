@@ -33,6 +33,9 @@ enum class ScoreMode { Logit, Sigmoid, Softmax1 };
 enum class NerScheme { Bio, Bioes };
 enum class PosScheme { Ud, Penn };
 enum class NerAggregation { First, Simple, Max };
+// NLI bidirectional aggregation: Both entails only when both directions hold;
+// Forward reads the forward (reference -> answer) direction alone.
+enum class MatchDirection { Both, Forward };
 
 struct BackendContract {
     TaskKind task = TaskKind::Classifier;
@@ -61,6 +64,11 @@ struct BackendContract {
     std::string pooledEmbedding;
     std::string logits;
 
+    // Resolved task-head output name: `outputs.outputName` when present, else
+    // `outputs.logits`.  The runner reads this single name; no positional or
+    // count-based fallback is applied.
+    std::string headOutput;
+
     Pooling pooling = Pooling::None;
     bool normalize = true;
     Activation activation = Activation::Softmax;
@@ -69,6 +77,10 @@ struct BackendContract {
     NerScheme labelScheme = NerScheme::Bio;
     PosScheme tagset = PosScheme::Ud;
     NerAggregation aggregation = NerAggregation::Simple;
+
+    // Reranker C=2 softmax1 positive-class index; -1 means "default to 1".
+    int32_t positiveClass = -1;
+    MatchDirection matchDirection = MatchDirection::Both;
 
     std::vector<std::string> id2label;
 

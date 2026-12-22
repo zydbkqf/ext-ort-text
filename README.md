@@ -239,7 +239,9 @@ No ABI handle or borrowed pointer survives the call.
   scope.
 - **SemanticMatcher** runs NLI over an interleaved batch of `2N` rows (row `2i`
   forward, row `2i+1` backward for reference `i`). Per reference, entailment is
-  `min(fwd, bwd)` and contradiction is `max(fwd, bwd)`; the label
+  `min(fwd, bwd)` and contradiction is `max(fwd, bwd)` under the default
+  `matchDirection: both`; `matchDirection: forward` reads only the forward
+  (reference → answer) direction. The label
   (`equivalent` / `partial` / `contradiction` / `unrelated`) is decided from the
   NLI result and the resolved thresholds, never read from a model head. Thresholds
   are supplied in the call (`thresholds: {contradiction, equivalent, partial}`)
@@ -263,6 +265,33 @@ request total may exceed a static batch dimension as long as each chunk matches
 it (e.g. static batch 2, batch 4, chunk 2 runs two chunks); only the per-chunk
 batch shape is checked, not the request total. `maxSequenceLength` is a length
 cap only and does not substitute for this static-shape check.
+
+### Output head contract
+
+The task head is read by the declared name, never by position or output count:
+`outputs.outputName` wins, otherwise `outputs.logits`. An output declared in the
+config that does not exist on the model, or whose rank/width/dtype disagrees with
+the task, is rejected at load as `MODEL_CONTRACT_MISMATCH`; extra undeclared
+outputs (hidden states, auxiliary logits) are ignored and do not error.
+
+- **dtype:** every task head is expected to be a float32 logits tensor. A
+  float16, double, integer class-id, or bool head is a different output contract
+  and is rejected at load; this extension does not downcast per decoder.
+- **rank/width:** Encoder pooled embedding is `[batch, hidden]`, token
+  embeddings `[batch, sequence, hidden]`; Classifier / Grammar / Reranker / NLI
+  heads are `[batch, classes]`, NER / POS heads are `[batch, sequence, classes]`.
+  A Reranker head has 1 or 2 classes; an NLI head has exactly 3 columns. When the
+  class axis is static, `id2label` length must equal it.
+- **Reranker mode:** a 1-class head uses `logit` or `sigmoid`; a 2-class head
+  must use `softmax1`, and `positiveClass` (default `1`) selects the relevant
+  column index in range `[0, classes)`.
+- **NER scheme:** `labelScheme` is `bio` (default) or `bioes`; it drives entity
+  merging, it is not inferred from label spelling.
+- **NLI direction:** `matchDirection` is `both` (default) or `forward` (see the
+  SemanticMatcher bullet above).
+
+The NLI three columns map by label name (`entailment` / `neutral` /
+`contradiction`) rather than by a fixed column order.
 
 ## Load contract
 
@@ -427,8 +456,10 @@ bash tests/run-engine-tests.sh
 The PHPTs use synthetic, weight-free ONNX fixtures (small Cast/ReduceMean/Add
 graphs), not trained models. They exercise the load contract, name-based input
 mapping, per-input dtype, static-shape matching and batch validation against a
-real core ABI session, but they do not validate model accuracy or a real
-text/tokenizer pipeline.
+real core ABI session, plus the six task-head decode paths (multi-class and
+single-logit classifier, softmax1 reranker, NLI, NER and POS) and load-time
+head-output rejection for a missing, rank-mismatched, wrong-dtype or width-mismatched
+head; they do not validate model accuracy or a real text/tokenizer pipeline.
 
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this

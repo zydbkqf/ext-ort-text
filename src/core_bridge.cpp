@@ -343,6 +343,97 @@ std::vector<std::string> sessionOutputNames(zval *sessionZ, std::string &error) 
     return names;
 }
 
+namespace {
+
+php_ort_session_t resolveSessionHandle(zval *sessionZ, const php_ort_core_api_v1 *api,
+                                       std::string &error) {
+    char *err = nullptr;
+    php_ort_session_t session = api->session_from_zval(sessionZ, &err);
+    if (err != nullptr) {
+        error = err;
+        api->err_release(err);
+        return nullptr;
+    }
+    return session;
+}
+
+}  // namespace
+
+size_t sessionOutputCount(zval *sessionZ, std::string &error) {
+    const php_ort_core_api_v1 *api = coreApi();
+    if (api == nullptr) {
+        error = g_invalidReason.empty() ? "core API unavailable" : g_invalidReason;
+        return 0;
+    }
+    char *err = nullptr;
+    php_ort_session_t session = resolveSessionHandle(sessionZ, api, error);
+    if (session == nullptr) return 0;
+    size_t count = api->output_count(session, &err);
+    if (err != nullptr) {
+        error = err;
+        api->err_release(err);
+        return 0;
+    }
+    return count;
+}
+
+CoreOutputInfo sessionOutputInfo(zval *sessionZ, size_t index) {
+    CoreOutputInfo res;
+    const php_ort_core_api_v1 *api = coreApi();
+    if (api == nullptr) {
+        res.error = g_invalidReason.empty() ? "core API unavailable" : g_invalidReason;
+        return res;
+    }
+    std::string error;
+    php_ort_session_t session = resolveSessionHandle(sessionZ, api, error);
+    if (session == nullptr) {
+        res.error = error;
+        return res;
+    }
+
+    char *err = nullptr;
+    size_t count = api->output_count(session, &err);
+    if (err != nullptr) {
+        res.error = err;
+        api->err_release(err);
+        return res;
+    }
+    if (index >= count) {
+        res.error = "output index out of range";
+        return res;
+    }
+
+    const char *name = api->output_name(session, index, &err);
+    if (err != nullptr) {
+        res.error = err;
+        api->err_release(err);
+        return res;
+    }
+    res.name = name != nullptr ? name : "";
+
+    res.dtype = api->output_dtype(session, index, &err);
+    if (err != nullptr) {
+        res.error = err;
+        api->err_release(err);
+        return res;
+    }
+
+    size_t rank = 0;
+    const int64_t *shape = api->output_shape(session, index, &rank, &err);
+    if (err != nullptr) {
+        res.error = err;
+        api->err_release(err);
+        return res;
+    }
+    if (shape == nullptr || rank == 0) {
+        res.error = "output tensor shape unavailable";
+        return res;
+    }
+    res.shape.assign(shape, shape + rank);
+    res.valid = true;
+    return res;
+}
+
 CoreRunResult runDescs(zval *sessionZ, const std::vector<RunInputDesc> &descs) {
     CoreRunResult res;
     const php_ort_core_api_v1 *api = coreApi();

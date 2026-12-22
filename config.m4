@@ -21,13 +21,28 @@ if test "$PHP_HUNSPELL" != "no"; then
   ORTT_HUNSPELL_DIR=""
   if test "$PHP_HUNSPELL" != "yes"; then
     ORTT_HUNSPELL_DIR="$PHP_HUNSPELL"
-    PHP_ADD_INCLUDE([$ORTT_HUNSPELL_DIR/include])
   fi
   if test -n "$ORTT_HUNSPELL_DIR"; then
-    if test ! -f "$ORTT_HUNSPELL_DIR/include/hunspell.hxx"; then
+    if test -f "$ORTT_HUNSPELL_DIR/include/hunspell/hunspell.hxx"; then
+      PHP_ADD_INCLUDE([$ORTT_HUNSPELL_DIR/include/hunspell])
+    elif test -f "$ORTT_HUNSPELL_DIR/include/hunspell.hxx"; then
+      PHP_ADD_INCLUDE([$ORTT_HUNSPELL_DIR/include])
+    else
       AC_MSG_ERROR([hunspell.hxx not found under $ORTT_HUNSPELL_DIR/include; pass a valid Hunspell prefix])
     fi
-    PHP_ADD_LIBRARY([hunspell], [1], [ORT_TEXT_SHARED_LIBADD])
+    ortt_hs_libname=""
+    for ortt_hs_cand in hunspell-1.7 hunspell-1 hunspell; do
+      for ortt_hs_suf in dylib so a; do
+        if test -f "$ORTT_HUNSPELL_DIR/lib/lib$ortt_hs_cand.$ortt_hs_suf"; then
+          ortt_hs_libname="$ortt_hs_cand"
+          break 2
+        fi
+      done
+    done
+    if test -z "$ortt_hs_libname"; then
+      AC_MSG_ERROR([hunspell library not found under $ORTT_HUNSPELL_DIR/lib])
+    fi
+    ORT_TEXT_SHARED_LIBADD="$ORT_TEXT_SHARED_LIBADD -L$ORTT_HUNSPELL_DIR/lib -l$ortt_hs_libname"
     AC_DEFINE([HAVE_ORT_TEXT_HUNSPELL], [1], [Define to 1 to link the system Hunspell backend.])
   else
     PKG_CHECK_MODULES([HUNSPELL], [hunspell],

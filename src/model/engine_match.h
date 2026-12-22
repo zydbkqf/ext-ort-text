@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "model/backend_contract.h"
+
 namespace ortt {
 
 struct MatchThresholds {
@@ -48,10 +50,13 @@ struct MatchDecision {
  * violation into `error` and returns false when invalid. */
 bool validateMatchThresholds(const MatchThresholds &thresholds, std::string *error);
 
-/* §8.3: entailment = min(fwd, bwd), contradiction = max(fwd, bwd); argmax
+/* §8.3: `Both` entails = min(fwd, bwd), contradiction = max(fwd, bwd);
+ * `Forward` reads only the forward (reference -> answer) direction.  Argmax
  * keeps the lowest index on ties; the contradiction gate binds to the best
- * reference only. An empty pair list yields unrelated / score 0 / bestIndex -1. */
-MatchDecision decideMatch(const std::vector<PairJudgement> &pairs, const MatchThresholds &thresholds);
+ * reference only.  An empty pair list yields unrelated / score 0 / bestIndex
+ * -1. */
+MatchDecision decideMatch(const std::vector<PairJudgement> &pairs,
+                         const MatchThresholds &thresholds, MatchDirection direction);
 
 }  // namespace ortt
 

@@ -43,6 +43,16 @@ size_t asSize(zval *ht, const char *key, size_t fallback) {
     return static_cast<size_t>(n);
 }
 
+// Signed optional integer; `missing` is returned when the key is absent.
+int32_t asInt32(zval *ht, const char *key, int32_t missing) {
+    zval *v = zend_hash_str_find(Z_ARRVAL_P(ht), key, std::strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v)) return missing;
+    if (Z_TYPE_P(v) != IS_LONG) {
+        throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " must be an integer");
+    }
+    return static_cast<int32_t>(Z_LVAL_P(v));
+}
+
 std::string enumString(zval *ht, const char *section, const char *key) {
     zval *sec = zend_hash_str_find(Z_ARRVAL_P(ht), section, std::strlen(section));
     if (sec == nullptr || Z_TYPE_P(sec) != IS_ARRAY) return {};
@@ -125,6 +135,10 @@ void validateTaskContract(BackendContract &c) {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "task 'rerank' needs scoreMode ('logit' / 'sigmoid' / 'softmax1')");
             }
+            if (c.positiveClass >= 0 && c.scoreMode != ScoreMode::Softmax1) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "positiveClass only applies to scoreMode 'softmax1'");
+            }
             if (c.typeIdsMode == TypeIdsMode::Zeros) {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "typeIds 'zeros' is not allowed for pair tasks; use 'auto' or 'none'");
@@ -144,6 +158,9 @@ void validateTaskContract(BackendContract &c) {
                 throw TextError(TextErrorCode::ConfigInvalid, "pooling does not apply to task 'nli'");
             }
             rejectEmbeddingOutputs(c, task);
+            if (c.headOutput.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid, "task 'nli' needs outputs.logits or outputs.outputName");
+            }
             c.nliEntailment = labelIndex(c.id2label, "entailment");
             c.nliNeutral = labelIndex(c.id2label, "neutral");
             c.nliContradiction = labelIndex(c.id2label, "contradiction");
@@ -179,6 +196,10 @@ void validateTaskContract(BackendContract &c) {
             if (c.hasScoreMode) {
                 throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
             }
+            if (c.headOutput.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                std::string(task) + " needs outputs.logits or outputs.outputName");
+            }
             rejectEmbeddingOutputs(c, task);
             break;
         }
@@ -187,8 +208,8 @@ void validateTaskContract(BackendContract &c) {
                 throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
             }
             rejectEmbeddingOutputs(c, task);
-            if (c.logits.empty()) {
-                throw TextError(TextErrorCode::ConfigInvalid, "grammar needs outputs.logits");
+            if (c.headOutput.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid, "grammar needs outputs.logits or outputs.outputName");
             }
             if (c.id2label.empty()) {
                 throw TextError(TextErrorCode::ConfigInvalid, "grammar needs id2label");
@@ -228,6 +249,8 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
     c.tokenEmbeddings = enumString(config, "outputs", "tokenEmbeddings");
     c.pooledEmbedding = enumString(config, "outputs", "pooledEmbedding");
     c.logits = enumString(config, "outputs", "logits");
+    const std::string outputName = enumString(config, "outputs", "outputName");
+    c.headOutput = !outputName.empty() ? outputName : c.logits;
 
     static const std::unordered_map<std::string, Pooling> poolingMap = {
         {"cls", Pooling::Cls}, {"mean", Pooling::Mean},
@@ -251,6 +274,9 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
         {"simple", NerAggregation::Simple}, {"first", NerAggregation::First},
         {"max", NerAggregation::Max},
     };
+    static const std::unordered_map<std::string, MatchDirection> directionMap = {
+        {"both", MatchDirection::Both}, {"forward", MatchDirection::Forward},
+    };
 
     c.pooling = parseEnum(asString(config, "pooling") ? asString(config, "pooling") : "",
                           poolingMap, "pooling", Pooling::None);
@@ -266,6 +292,9 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
                          tagsetMap, "tagset", PosScheme::Ud);
     c.aggregation = parseEnum(asString(config, "aggregation") ? asString(config, "aggregation") : "",
                               aggMap, "aggregation", NerAggregation::Simple);
+    c.positiveClass = asInt32(config, "positiveClass", -1);
+    c.matchDirection = parseEnum(asString(config, "matchDirection") ? asString(config, "matchDirection") : "",
+                                 directionMap, "matchDirection", MatchDirection::Both);
 
     c.id2label = asLabelList(config, "id2label");
     c.maxBatchSize = asSize(config, "maxBatchSize", 1);
@@ -317,6 +346,152 @@ namespace {
 int32_t resolveIntTokenDtype(int32_t dtype) {
     if (dtype == PHP_ORT_TENSOR_INT32 || dtype == PHP_ORT_TENSOR_INT64) return dtype;
     return -1;
+}
+
+// Load-time head-output validation against the session metadata: existence,
+// rank, float32 dtype and the task's class-axis shape.  A missing head output
+// or a dtype/shape mismatch is rejected here, not deferred to the first
+// inference.  Undeclared extra outputs (hidden states, auxiliary logits) are
+// left untouched.
+void validateContractOutputs(BackendContract &c, zval *sessionZ) {
+    std::string err;
+    const size_t outCount = sessionOutputCount(sessionZ, err);
+    if (outCount == 0) {
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        "session output metadata unavailable: " +
+                        (err.empty() ? "model declares no outputs" : err));
+    }
+
+    std::vector<CoreOutputInfo> outs;
+    std::unordered_map<std::string, size_t> byName;
+    for (size_t i = 0; i < outCount; ++i) {
+        CoreOutputInfo o = sessionOutputInfo(sessionZ, i);
+        if (!o.valid) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            "session output metadata unavailable: " + o.error);
+        }
+        byName[o.name] = i;
+        outs.push_back(std::move(o));
+    }
+
+    auto findOut = [&](const std::string &name) -> int {
+        auto it = byName.find(name);
+        return it == byName.end() ? -1 : static_cast<int>(it->second);
+    };
+
+    auto requireFloat = [&](const CoreOutputInfo &o, const char *what) {
+        if (o.dtype != PHP_ORT_TENSOR_FLOAT) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            std::string(what) + " output dtype must be float32");
+        }
+    };
+
+    auto requireRank = [&](const CoreOutputInfo &o, size_t rank, const char *what) {
+        if (o.shape.size() != rank) {
+            throw TextError(TextErrorCode::ModelContractMismatch,
+                            std::string(what) + " output is not rank " + std::to_string(rank));
+        }
+    };
+
+    switch (c.task) {
+        case TaskKind::Embedding: {
+            if (!c.tokenEmbeddings.empty()) {
+                int idx = findOut(c.tokenEmbeddings);
+                if (idx < 0) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "model has no output '" + c.tokenEmbeddings + "'");
+                }
+                const CoreOutputInfo &o = outs[idx];
+                requireFloat(o, "token embeddings");
+                requireRank(o, 3, "token embeddings");
+                if (o.shape[2] <= 0) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "token embeddings hidden dimension is not positive");
+                }
+            } else {
+                int idx = findOut(c.pooledEmbedding);
+                if (idx < 0) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "model has no output '" + c.pooledEmbedding + "'");
+                }
+                const CoreOutputInfo &o = outs[idx];
+                requireFloat(o, "pooled embedding");
+                requireRank(o, 2, "pooled embedding");
+                if (o.shape[1] <= 0) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "pooled embedding hidden dimension is not positive");
+                }
+            }
+            break;
+        }
+        case TaskKind::Ner:
+        case TaskKind::Pos: {
+            int idx = findOut(c.headOutput);
+            if (idx < 0) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "model has no output '" + c.headOutput + "'");
+            }
+            const CoreOutputInfo &o = outs[idx];
+            requireFloat(o, "token logits");
+            requireRank(o, 3, "token logits");
+            const int64_t classes = o.shape[2];
+            if (classes > 0 && !c.id2label.empty() &&
+                c.id2label.size() != static_cast<size_t>(classes)) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "id2label length does not match the model's class count");
+            }
+            break;
+        }
+        case TaskKind::Classifier:
+        case TaskKind::Grammar:
+        case TaskKind::Reranker:
+        case TaskKind::Nli: {
+            int idx = findOut(c.headOutput);
+            if (idx < 0) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "model has no output '" + c.headOutput + "'");
+            }
+            const CoreOutputInfo &o = outs[idx];
+            requireFloat(o, "head logits");
+            requireRank(o, 2, "head logits");
+            const int64_t classes = o.shape[1];
+
+            if (c.task == TaskKind::Reranker) {
+                if (classes > 0) {
+                    if (classes != 1 && classes != 2) {
+                        throw TextError(TextErrorCode::ModelContractMismatch,
+                                        "rerank head must have 1 or 2 classes");
+                    }
+                    if (classes == 1 && c.scoreMode == ScoreMode::Softmax1) {
+                        throw TextError(TextErrorCode::ModelContractMismatch,
+                                        "scoreMode 'softmax1' needs a 2-class head");
+                    }
+                    if (classes == 2 && c.scoreMode != ScoreMode::Softmax1) {
+                        throw TextError(TextErrorCode::ModelContractMismatch,
+                                        "a 2-class rerank head must use scoreMode 'softmax1'");
+                    }
+                }
+                if (c.scoreMode == ScoreMode::Softmax1) {
+                    const int32_t pos = c.positiveClass < 0 ? 1 : c.positiveClass;
+                    if (classes > 0 && (pos < 0 || pos >= classes)) {
+                        throw TextError(TextErrorCode::ModelContractMismatch,
+                                        "positiveClass is outside the rerank class range");
+                    }
+                    c.positiveClass = pos;
+                }
+            } else if (c.task == TaskKind::Nli) {
+                if (classes > 0 && classes != 3) {
+                    throw TextError(TextErrorCode::ModelContractMismatch,
+                                    "NLI head must have 3 columns");
+                }
+            } else if (classes > 0 && !c.id2label.empty() &&
+                       c.id2label.size() != static_cast<size_t>(classes)) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "id2label length does not match the model's class count");
+            }
+            break;
+        }
+    }
 }
 
 }  // namespace
@@ -423,6 +598,7 @@ void resolveContractInputs(BackendContract &contract, zval *sessionZ) {
                             "maxSequenceLength exceeds the model's static sequence dimension");
         }
     }
+    validateContractOutputs(contract, sessionZ);
     contract.inputCount = count;
 }
 

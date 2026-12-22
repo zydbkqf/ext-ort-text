@@ -321,7 +321,7 @@ std::vector<ClassifyRow> runClassifier(zval *sessionZ, const BackendContract &co
 
     runInChunks(batch, contract, [&](const IdBatch &part, size_t /*begin*/) {
         CoreRunResult result = runChunk(sessionZ, contract, part);
-        const CoreOutput &logits = pickOutput(result, contract.logits, "classification logits");
+        const CoreOutput &logits = pickOutput(result, contract.headOutput, "classification logits");
         if (logits.shape.size() != 2) {
             throw TextError(TextErrorCode::InferenceFailed, "classification logits are not rank 2");
         }
@@ -364,7 +364,7 @@ static std::vector<std::vector<WordPrediction>> runTokenClassification(
     std::vector<std::vector<WordPrediction>> out;
     runInChunks(batch, contract, [&](const IdBatch &part, size_t /*begin*/) {
         CoreRunResult result = runChunk(sessionZ, contract, part);
-        const CoreOutput &logits = pickOutput(result, contract.logits, "token logits");
+        const CoreOutput &logits = pickOutput(result, contract.headOutput, "token logits");
         if (logits.shape.size() != 3) {
             throw TextError(TextErrorCode::InferenceFailed, "token logits are not rank 3");
         }
@@ -414,7 +414,7 @@ std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &cont
     std::vector<RankedScore> ranked;
     runInChunks(batch, contract, [&](const IdBatch &part, size_t begin) {
         CoreRunResult result = runChunk(sessionZ, contract, part);
-        const CoreOutput &logits = pickOutput(result, contract.logits, "rerank logits");
+        const CoreOutput &logits = pickOutput(result, contract.headOutput, "rerank logits");
         if (logits.shape.size() != 2) {
             throw TextError(TextErrorCode::InferenceFailed, "rerank logits are not rank 2");
         }
@@ -426,7 +426,8 @@ std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &cont
                             "rerank logits do not match the batch");
         }
         for (size_t row = 0; row < part.batchSize; ++row) {
-            const double score = combineScore(data + row * classes, classes, contract.scoreMode);
+            const double score = combineScore(data + row * classes, classes, contract.scoreMode,
+                                             contract.positiveClass);
             if (!std::isfinite(score)) {
                 throw TextError(TextErrorCode::ModelContractMismatch,
                                 "rerank scoreMode does not agree with the output class count");
@@ -460,7 +461,7 @@ MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
         const size_t count = std::min(rowChunk, batch.batchSize - begin);
         IdBatch part = sliceBatch(batch, begin, count);
         CoreRunResult result = runChunk(sessionZ, contract, part);
-        const CoreOutput &logits = pickOutput(result, contract.logits, "nli logits");
+        const CoreOutput &logits = pickOutput(result, contract.headOutput, "nli logits");
         if (logits.shape.size() != 2) {
             throw TextError(TextErrorCode::InferenceFailed, "nli logits are not rank 2");
         }
@@ -492,7 +493,7 @@ MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
         pair.bwdContradiction = all[i + 1].contradiction;
         pairs.push_back(pair);
     }
-    return decideMatch(pairs, thresholds);
+    return decideMatch(pairs, thresholds, contract.matchDirection);
 }
 
 }  // namespace ortt

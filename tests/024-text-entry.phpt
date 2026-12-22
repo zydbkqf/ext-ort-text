@@ -5,6 +5,7 @@ Text entry: inject a loaded Tokenizer, encode texts through the adapter and run 
 if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
 if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
 if (!file_exists(__DIR__ . '/fixtures/text_contract.onnx')) die('skip contract fixture missing');
+if (!file_exists(__DIR__ . '/fixtures/text_nli.onnx')) die('skip nli fixture missing');
 if (!file_exists(__DIR__ . '/fixtures/tiny_bpe_tokenizer.json')) die('skip tokenizer fixture missing');
 ?>
 --FILE--
@@ -72,6 +73,7 @@ try {
 
 // Reranker: empty documents short-circuit to an empty ranked list (no Session run).
 $pairSession = new Session(__DIR__ . '/fixtures/text_multi_input.onnx');
+$nliSession = new Session(__DIR__ . '/fixtures/text_nli.onnx');
 $reranker = new \OnnxRuntime\Text\Reranker();
 $reranker->load([
     "model" => "/tmp/x.onnx",
@@ -95,11 +97,11 @@ foreach ($loadCases as $label => $refs) {
         $m = new \OnnxRuntime\Text\SemanticMatcher();
         $cfg = [
             "model" => "/tmp/x.onnx",
-            "session" => $pairSession,
+            "session" => $nliSession,
             "tokenizer" => $tokenizer,
             "id2label" => ["entailment", "neutral", "contradiction"],
-            "inputs" => ["inputIds" => "input_ids", "attentionMask" => "attention_mask", "typeIds" => "token_type_ids"],
-            "outputs" => ["logits" => "pooler_output"],
+            "inputs" => ["inputIds" => "input_ids"],
+            "outputs" => ["logits" => "logits"],
         ];
         if ($refs !== null) {
             $cfg["references"] = $refs;
@@ -115,12 +117,12 @@ foreach ($loadCases as $label => $refs) {
 $matcher = new \OnnxRuntime\Text\SemanticMatcher();
 $matcher->load([
     "model" => "/tmp/x.onnx",
-    "session" => $pairSession,
+    "session" => $nliSession,
     "tokenizer" => $tokenizer,
     "references" => ["initial reference"],
     "id2label" => ["entailment", "neutral", "contradiction"],
-    "inputs" => ["inputIds" => "input_ids", "attentionMask" => "attention_mask", "typeIds" => "token_type_ids"],
-    "outputs" => ["logits" => "pooler_output"],
+    "inputs" => ["inputIds" => "input_ids"],
+    "outputs" => ["logits" => "logits"],
 ]);
 try {
     $matcher->setReferences([]);

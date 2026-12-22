@@ -23,9 +23,10 @@ struct RankedScore {
 /*
  * §3.4 score transform. `C == 1` covers `logit` / `sigmoid`, `C == 2` covers
  * `softmax1`; a NaN result means the width and scoreMode disagree, which the
- * runner turns into MODEL_CONTRACT_MISMATCH.
+ * runner turns into MODEL_CONTRACT_MISMATCH.  For `softmax1`, `positiveClass`
+ * is the positive-class index (the runner resolves the default of 1).
  */
-double combineScore(const float *row, size_t classes, ScoreMode mode);
+double combineScore(const float *row, size_t classes, ScoreMode mode, int32_t positiveClass);
 
 /* Score descending, ties by original index.  Total order; `topK` keeps the
  * prefix (0 means keep everything here). */

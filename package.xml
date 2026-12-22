@@ -212,6 +212,7 @@
    <file name="tests/023-cjk-spell.phpt" role="test"/>
    <file name="tests/024-text-entry.phpt" role="test"/>
    <file name="tests/025-hunspell.phpt" role="test"/>
+   <file name="tests/026-text-heads.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
@@ -222,6 +223,12 @@
    <file name="tests/fixtures/text_multi_input.onnx" role="test"/>
    <file name="tests/fixtures/text_static_seq.onnx" role="test"/>
    <file name="tests/fixtures/text_static_batch.onnx" role="test"/>
+   <file name="tests/fixtures/text_cls.onnx" role="test"/>
+   <file name="tests/fixtures/text_cls_binary.onnx" role="test"/>
+   <file name="tests/fixtures/text_rerank_pair.onnx" role="test"/>
+   <file name="tests/fixtures/text_nli.onnx" role="test"/>
+   <file name="tests/fixtures/text_ner.onnx" role="test"/>
+   <file name="tests/fixtures/text_pos.onnx" role="test"/>
    <file name="tests/fixtures/completer_dict.txt" role="test"/>
    <file name="tests/fixtures/syllable_dict.txt" role="test"/>
    <file name="tests/fixtures/lemma_dict.txt" role="test"/>

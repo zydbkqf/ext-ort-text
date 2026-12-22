@@ -324,23 +324,6 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
         }
         backend->setSession(session);
 
-        ortt::resolveContractInputs(contract, backend->sessionRef());
-        backend->setContract(std::move(contract));
-
-        zval *tokZ = zend_hash_str_find(config, "tokenizer", sizeof("tokenizer") - 1);
-        if (tokZ != nullptr && !Z_ISUNDEF_P(tokZ)) {
-            if (Z_TYPE_P(tokZ) != IS_OBJECT ||
-                !instanceof_function(Z_OBJCE_P(tokZ), tokenizer_ce)) {
-                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
-                                      "tokenizer must be a loaded Tokenizer instance");
-            }
-            ortt::ModelBackend *tokBackend = ruleBackend(tokZ, false);
-            if (tokBackend == nullptr || !tokBackend->state().isLoaded()) {
-                throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "tokenizer is not loaded");
-            }
-            backend->setEngine(tokBackend->engine());
-        }
-
         zval *refs = zend_hash_str_find(config, "references", sizeof("references") - 1);
         if (refs != nullptr && !Z_ISUNDEF_P(refs)) {
             if (Z_TYPE_P(refs) != IS_ARRAY) {
@@ -359,6 +342,23 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
         if (task == ortt::TaskKind::Nli && backend->references().empty()) {
             throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
                                   "references are required for the matcher");
+        }
+
+        ortt::resolveContractInputs(contract, backend->sessionRef());
+        backend->setContract(std::move(contract));
+
+        zval *tokZ = zend_hash_str_find(config, "tokenizer", sizeof("tokenizer") - 1);
+        if (tokZ != nullptr && !Z_ISUNDEF_P(tokZ)) {
+            if (Z_TYPE_P(tokZ) != IS_OBJECT ||
+                !instanceof_function(Z_OBJCE_P(tokZ), tokenizer_ce)) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                      "tokenizer must be a loaded Tokenizer instance");
+            }
+            ortt::ModelBackend *tokBackend = ruleBackend(tokZ, false);
+            if (tokBackend == nullptr || !tokBackend->state().isLoaded()) {
+                throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "tokenizer is not loaded");
+            }
+            backend->setEngine(tokBackend->engine());
         }
 
         backend->registry().setCore(ortt::coreApiValid()

@@ -1,0 +1,152 @@
+--TEST--
+Task-head fixtures: classifier / binary / rerank softmax1 / NER / POS / NLI decode paths and load-time output rejection
+--SKIPIF--
+<?php
+if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
+if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
+foreach (['text_cls', 'text_cls_binary', 'text_rerank_pair', 'text_nli', 'text_ner', 'text_pos', 'text_contract'] as $f) {
+    if (!file_exists(__DIR__ . "/fixtures/$f.onnx")) die("skip $f fixture missing");
+}
+?>
+--FILE--
+<?php
+use OnnxRuntime\Session;
+use OnnxRuntime\Text\Classifier;
+use OnnxRuntime\Text\Reranker;
+use OnnxRuntime\Text\Ner;
+use OnnxRuntime\Text\Pos;
+use OnnxRuntime\Text\SemanticMatcher;
+
+function rejects(object $model, array $config): string {
+    try {
+        $model->load($config);
+        return 'NO-THROW';
+    } catch (\OnnxRuntime\Text\TextException $t) {
+        return explode(':', $t->getMessage())[0];
+    }
+}
+
+$base = __DIR__ . '/fixtures/';
+
+// 1. Multi-class classifier head [batch, 3]: softmax, top label and full list.
+$cls = new Classifier();
+$cls->load([
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['a', 'b', 'c'], 'activation' => 'softmax',
+]);
+$clsRows = $cls->classifyIds(['ids' => [[1, 2, 3]]], ['all' => true]);
+echo 'cls rows=', count($clsRows), ' top=', $clsRows[0]['labels'][0]['label'],
+     ' n=', count($clsRows[0]['labels']), ' prob=', (int)$clsRows[0]['isProbability'], "\n";
+
+// 2. Single-logit binary head [batch, 1]: sigmoid, one label.
+$bin = new Classifier();
+$bin->load([
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls_binary.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['neg'], 'activation' => 'sigmoid',
+]);
+$binRows = $bin->classifyIds(['ids' => [[1, 2, 3]]], ['all' => true]);
+echo 'binary rows=', count($binRows), ' top=', $binRows[0]['labels'][0]['label'],
+     ' n=', count($binRows[0]['labels']), ' prob=', (int)$binRows[0]['isProbability'], "\n";
+
+// 3. Two-class reranker head [batch, 2]: softmax1 positive class, kept order.
+$rer = new Reranker();
+$rer->load([
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_rerank_pair.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'scoreMode' => 'softmax1',
+]);
+$rerRows = $rer->rerankIds(['ids' => [[1, 2, 3], [4, 5, 6]]]);
+$order = implode(',', array_map(fn($r) => $r['index'], $rerRows));
+echo 'rerank n=', count($rerRows), ' prob=', (int)$rerRows[0]['isProbability'], ' order=', $order, "\n";
+
+// 4. NER token-classification head [batch, sequence, 2]: word-level entities.
+$ner = new Ner();
+$ner->load([
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_ner.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['O', 'PER'], 'labelScheme' => 'bio',
+]);
+$nerRows = $ner->extractEntitiesIds([
+    'ids' => [[1, 2, 3]], 'wordIds' => [[0, 0, 1]], 'texts' => ['ab'],
+    'offsets' => [[[0, 1], [0, 1], [1, 2]]],
+]);
+$nerLabels = implode(',', array_map(fn($e) => $e['label'], $nerRows[0]));
+echo 'ner rows=', count($nerRows), ' entities=', count($nerRows[0]), ' labels=', $nerLabels, "\n";
+
+// 5. POS token-classification head [batch, sequence, 3]: word-level tags.
+$pos = new Pos();
+$pos->load([
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_pos.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['a', 'b', 'c'],
+]);
+$posRows = $pos->tagIds([
+    'ids' => [[1, 2, 3]], 'wordIds' => [[0, 0, 1]], 'texts' => ['ab'],
+    'offsets' => [[[0, 1], [0, 1], [1, 2]]],
+]);
+$posTags = implode(',', array_map(fn($w) => $w['tag'], $posRows[0]));
+echo 'pos rows=', count($posRows), ' words=', count($posRows[0]), ' tags=', $posTags, "\n";
+
+// 6. NLI matcher head [batch, 3]: bidirectional decision over one reference pair.
+$nli = new SemanticMatcher();
+$nli->load([
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_nli.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['entailment', 'neutral', 'contradiction'],
+    'references' => ['initial reference'],
+]);
+$match = $nli->matchIds(['ids' => [[1, 2, 3], [4, 5, 6]]]);
+echo 'nli label=', $match['label'], ' best=', $match['bestReferenceIndex'], "\n";
+
+// --- Load-time output contract rejection -----------------------------------
+
+// Head output name does not exist on the model.
+echo 'missing output: ', rejects(new Classifier(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'ghost'],
+    'id2label' => ['a', 'b', 'c'],
+]), "\n";
+
+// NER expects a rank-3 head; a pooled rank-2 output is rejected.
+echo 'rank mismatch: ', rejects(new Ner(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_contract.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'pooler_output'],
+    'id2label' => ['O', 'PER'],
+]), "\n";
+
+// id2label length must match the static class axis.
+echo 'label length: ', rejects(new Classifier(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['a', 'b'],
+]), "\n";
+
+// A two-class rerank head must use softmax1; logit disagrees with the width.
+echo 'rerank mode: ', rejects(new Reranker(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_rerank_pair.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'scoreMode' => 'logit',
+]), "\n";
+
+// NLI head must have three columns; a single-column head is rejected.
+echo 'nli width: ', rejects(new SemanticMatcher(), [
+    'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_cls_binary.onnx'),
+    'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
+    'id2label' => ['entailment', 'neutral', 'contradiction'],
+    'references' => ['reference'],
+]), "\n";
+?>
+--EXPECT--
+cls rows=1 top=c n=3 prob=1
+binary rows=1 top=neg n=1 prob=1
+rerank n=2 prob=1 order=0,1
+ner rows=1 entities=2 labels=PER,PER
+pos rows=1 words=2 tags=c,c
+nli label=unrelated best=0
+missing output: MODEL_CONTRACT_MISMATCH
+rank mismatch: MODEL_CONTRACT_MISMATCH
+label length: MODEL_CONTRACT_MISMATCH
+rerank mode: MODEL_CONTRACT_MISMATCH
+nli width: MODEL_CONTRACT_MISMATCH

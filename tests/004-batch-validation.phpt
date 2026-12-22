@@ -5,6 +5,7 @@
 if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
 if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
 if (!file_exists(__DIR__ . '/fixtures/text_contract.onnx')) die('skip contract fixture missing');
+if (!file_exists(__DIR__ . '/fixtures/text_ner.onnx')) die('skip ner fixture missing');
 ?>
 --FILE--
 <?php
@@ -13,6 +14,7 @@ use OnnxRuntime\Text\Encoder;
 use OnnxRuntime\Text\Ner;
 
 $session = new Session(__DIR__ . '/fixtures/text_contract.onnx');
+$nerSession = new Session(__DIR__ . '/fixtures/text_ner.onnx');
 
 $e = new Encoder();
 $e->load([
@@ -39,7 +41,7 @@ foreach ($cases as $label => $fn) {
 $n = new Ner();
 $n->load([
     "model" => "/tmp/n.onnx",
-    "session" => $session,
+    "session" => $nerSession,
     "inputs" => ["inputIds" => "input_ids"],
     "outputs" => ["logits" => "logits"],
     "id2label" => ["O", "PER"],

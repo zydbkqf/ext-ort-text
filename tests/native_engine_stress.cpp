@@ -201,18 +201,18 @@ int main() {
     {
         const float one[] = {0.75f};
         const float zero[] = {0.0f};
-        check(approx(combineScore(one, 1, ScoreMode::Logit), 0.75),
+        check(approx(combineScore(one, 1, ScoreMode::Logit, 0), 0.75),
               "logit mode returns the single score as-is");
-        check(approx(combineScore(zero, 1, ScoreMode::Sigmoid), 0.5),
+        check(approx(combineScore(zero, 1, ScoreMode::Sigmoid, 0), 0.5),
               "sigmoid(0) = 0.5");
 
         const float two[] = {1.0f, 1.0f};
-        check(approx(combineScore(two, 2, ScoreMode::Softmax1), 0.5),
+        check(approx(combineScore(two, 2, ScoreMode::Softmax1, 1), 0.5),
               "softmax1 splits a two-column tie");
 
-        check(!std::isfinite(combineScore(two, 2, ScoreMode::Logit)),
+        check(!std::isfinite(combineScore(two, 2, ScoreMode::Logit, 0)),
               "logit rejects a two-column output");
-        check(!std::isfinite(combineScore(one, 1, ScoreMode::Softmax1)),
+        check(!std::isfinite(combineScore(one, 1, ScoreMode::Softmax1, 1)),
               "softmax1 rejects a one-column output");
 
         std::vector<RankedScore> ranked = {{0, 0.3}, {1, 0.9}, {2, 0.9}};
@@ -261,7 +261,7 @@ int main() {
             {0.8, 0.7, 0.1, 0.2},
             {0.9, 0.85, 0.05, 0.05},
         };
-        auto decision = decideMatch(pairs, builtin);
+        auto decision = decideMatch(pairs, builtin, MatchDirection::Both);
         check(decision.label == "equivalent" && decision.bestIndex == 1 &&
                   approx(decision.score, 0.85),
               "decide picks the highest entailment reference as equivalent");
@@ -272,17 +272,17 @@ int main() {
 
         // Conflict gate: high entailment but contradiction above the gate.
         std::vector<PairJudgement> conflict = {{0.95, 0.9, 0.95, 0.9}};
-        auto cd = decideMatch(conflict, builtin);
+        auto cd = decideMatch(conflict, builtin, MatchDirection::Both);
         check(cd.label == "contradiction" && cd.bestIndex == 0,
               "contradiction gate binds before the entailment bands");
 
         // Tie keeps the lowest index.
         std::vector<PairJudgement> tied = {{0.6, 0.6, 0.1, 0.1}, {0.6, 0.6, 0.1, 0.1}};
-        auto td = decideMatch(tied, builtin);
+        auto td = decideMatch(tied, builtin, MatchDirection::Both);
         check(td.bestIndex == 0 && td.label == "partial",
               "entailment tie keeps the earlier reference; partial band applies");
 
-        auto empty = decideMatch({}, builtin);
+        auto empty = decideMatch({}, builtin, MatchDirection::Both);
         check(empty.label == "unrelated" && empty.bestIndex == -1 && empty.score == 0.0,
               "an empty pair list yields unrelated with no best reference");
     }
