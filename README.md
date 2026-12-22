@@ -498,13 +498,15 @@ weights:
 | PHPT | Head | Model | Contract covered |
 | --- | --- | --- | --- |
 | `027-ner-bert-real.phpt` | NER | `Xenova/bert-base-NER` | three-input BERT (`input_ids` / `attention_mask` / `token_type_ids`, int64, zero type ids), BIO decoding |
+| `032-pos-esperberto-real.phpt` | POS | `Xenova/EsperBERTo-small-pos` | UD six-class token tags, ids + mask (no type ids), word-level offsets |
 | `028-cls-sst2-real.phpt` | Classifier | `Xenova/distilbert-base-uncased-finetuned-sst-2-english` | two-class softmax, ids + mask (no type ids) |
+| `031-cls-sentiment-real.phpt` | Classifier | `Xenova/bert-base-multilingual-uncased-sentiment` | five-class softmax, three-input BERT with zero type ids |
 | `029-rerank-msmarco-real.phpt` | Reranker | `Xenova/ms-marco-MiniLM-L-6-v2` | cross-encoder query/document pairs, pair type ids, raw logit scores |
 | `030-nli-deberta-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | three-class pair adjudication, label-order mapped by name, both directions |
 
 These verify the real-model contract and decode path only; they do not assert a
-precision threshold. The POS and Grammar heads, a wider multi-class classifier,
-and a periodic CPU-path job remain later slices.
+precision threshold. The Grammar head and a periodic CPU-path job remain later
+slices.
 
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this
