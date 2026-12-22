@@ -509,6 +509,22 @@ weights:
 These verify the real-model contract and decode path only; they do not assert a
 precision threshold. A periodic CPU-path job remains a later slice.
 
+The tracked `fixtures/real-model-manifest.json` pins each model, config and
+tokenizer asset by sha256. A PHPT SKIPs when an asset is absent (so CI and clean
+installs do not download weights), but fails loudly when a present asset's hash
+does not match, so a swapped or re-exported model cannot silently reuse stale
+expectations. The assertions keep the deterministic semantic facts — labels,
+entities, spans, tags and ranking order — and check probabilities only for
+finite, in-range values and the expected label/score relationship; they do not
+pin scores to four decimals, since ORT version, CPU instruction set, quantized
+kernels and execution provider can move the last digits. Exact-score baselines
+belong in a benchmark fixed to one ORT/CPU environment, not in this suite.
+
+The Chinese POS model tokenizes per character, so its PHPT exercises single-
+char offsets and tags rather than word-level Chinese POS quality. A later slice
+adds a multi-reference NLI case to verify per-reference scores and
+`bestReferenceIndex` stay aligned when several references are aggregated.
+
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this
 extension, runs the Zend-free engine harness (ASan/UBSan), and then the PHPT

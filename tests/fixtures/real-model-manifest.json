@@ -1,0 +1,139 @@
+{
+  "bert_ner": {
+    "source": "Xenova/bert-base-NER",
+    "assets": {
+      "model": {
+        "path": "real-backlog/bert_ner/onnx_model_quantized.onnx",
+        "sha256": "caaee70a5518ec7f9e46e5308fcc9263a8c227703a9ce46cf61c69a552349648"
+      },
+      "config": {
+        "path": "real-backlog/bert_ner/config.json",
+        "sha256": "a73a2eccc921bbdea95a94b49a157d3694b5c2abbae7a6f3000e14404a9c31a8"
+      },
+      "tokenizer": {
+        "path": "bert_ner/tokenizer.json",
+        "sha256": "343989712a36cd8b253efeaf8baf6a08b9d2583f78e395e83832e8ee9f8d8ee1"
+      }
+    }
+  },
+  "cls_sst2": {
+    "source": "Xenova/distilbert-base-uncased-finetuned-sst-2-english",
+    "assets": {
+      "model": {
+        "path": "real-backlog/cls_sst2/model_quantized.onnx",
+        "sha256": "79b45c7fd8c2673aa53615aba07caeb2de798f63a95a2393a365982429c94f7f"
+      },
+      "config": {
+        "path": "real-backlog/cls_sst2/config.json",
+        "sha256": "b0e9ec981125ef799f31847b1410053069e7708078bb2236ae05239efdd4d428"
+      },
+      "tokenizer": {
+        "path": "real-backlog/cls_sst2/tokenizer.json",
+        "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+      }
+    }
+  },
+  "cls_sentiment": {
+    "source": "Xenova/bert-base-multilingual-uncased-sentiment",
+    "assets": {
+      "model": {
+        "path": "real-backlog/cls_sentiment/model_quantized.onnx",
+        "sha256": "aefeb9b1f7e84d525d0a91f9f06d0d12bb7270186194a421436b728d6be55643"
+      },
+      "config": {
+        "path": "real-backlog/cls_sentiment/config.json",
+        "sha256": "b27932c748cc010fb94185879253a7c708fc627e7dafa2b24e07e827e8421a33"
+      },
+      "tokenizer": {
+        "path": "real-backlog/cls_sentiment/tokenizer.json",
+        "sha256": "11aaf894a4ccf3d95e8830e27c0f8152791fbbff2b988e29a265580b86edd216"
+      }
+    }
+  },
+  "rerank_msmarco": {
+    "source": "Xenova/ms-marco-MiniLM-L-6-v2",
+    "assets": {
+      "model": {
+        "path": "real-backlog/rerank_msmarco/model_quantized.onnx",
+        "sha256": "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe"
+      },
+      "config": {
+        "path": "real-backlog/rerank_msmarco/config.json",
+        "sha256": "d827779a72d27ae68cf878a6fc2e954542663fe21ca515d9f4783fc96be2d37e"
+      },
+      "tokenizer": {
+        "path": "real-backlog/rerank_msmarco/tokenizer.json",
+        "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+      }
+    }
+  },
+  "nli_deberta": {
+    "source": "Xenova/nli-deberta-v3-small",
+    "assets": {
+      "model": {
+        "path": "real-backlog/nli_deberta/model_quantized.onnx",
+        "sha256": "4edae6adf6ef735d3983a052113e8a235da2e9ac6a6cadf33f3fc088117e6051"
+      },
+      "config": {
+        "path": "real-backlog/nli_deberta/config.json",
+        "sha256": "95300a238aaea78dfa0b100a3b53bf8bc233da8e7f3da54dc077135340d76b4f"
+      },
+      "tokenizer": {
+        "path": "real-backlog/nli_deberta/tokenizer.json",
+        "sha256": "a86f883318afa11c8c10466f1bf4efaeb6ded28a52cbe57217a8fa0d0a2a87df"
+      }
+    }
+  },
+  "pos_esperberto": {
+    "source": "Xenova/EsperBERTo-small-pos",
+    "assets": {
+      "model": {
+        "path": "real-backlog/pos_esperberto/model_quantized.onnx",
+        "sha256": "283f2b0300cc6e49c2b8dda8c10364c7c274df4e6e4470708ea957a7e1e88b47"
+      },
+      "config": {
+        "path": "real-backlog/pos_esperberto/config.json",
+        "sha256": "14280cf9e0e5b9a7497f27969db9c0409e3485a77bf74d315d10b56dec752cc4"
+      },
+      "tokenizer": {
+        "path": "real-backlog/pos_esperberto/tokenizer.json",
+        "sha256": "a0af9e81705244b9571b02c9abf5cd9456740e7f4fec62d2d02d4ad08110095b"
+      }
+    }
+  },
+  "pos_zh": {
+    "source": "Xenova/bert-base-chinese-pos",
+    "assets": {
+      "model": {
+        "path": "real-backlog/pos_zh/model_quantized.onnx",
+        "sha256": "573667749bd5372c3989418530f1f45f8b0c07274100d04f1be8bc542f42afc2"
+      },
+      "config": {
+        "path": "real-backlog/pos_zh/config.json",
+        "sha256": "f68b5f8d858be75e4732a62ae3416370326714593c73138854578d044f16d5b7"
+      },
+      "tokenizer": {
+        "path": "real-backlog/pos_zh/tokenizer.json",
+        "sha256": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26"
+      }
+    }
+  },
+  "grammar_cola": {
+    "source": "09panesara/distilbert-base-uncased-finetuned-cola",
+    "notes": "ONNX exported locally from the PyTorch checkpoint, then dynamically quantized to uint8. The config stores no id2label; the exported logit column order was confirmed by probe: column 0 = unacceptable, column 1 = acceptable.",
+    "assets": {
+      "model": {
+        "path": "real-backlog/grammar_cola/model_quantized.onnx",
+        "sha256": "53c50cc912c292b7a82f4854fb00c50e310c61a044183b6b4f42657703a10bc0"
+      },
+      "config": {
+        "path": "real-backlog/grammar_cola/config.json",
+        "sha256": "536a78ad1e2a5a61082757608c3e987dcb47476d7aa5de04e99722dc5500555a"
+      },
+      "tokenizer": {
+        "path": "real-backlog/grammar_cola/tokenizer.json",
+        "sha256": "99e552efd3b68340ef1b1106ea152526659a9c525992f008fe4c182a5a587234"
+      }
+    }
+  }
+}
