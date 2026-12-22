@@ -51,7 +51,7 @@ std::vector<WordPrediction> aggregateRow(
 
 /*
  * Punctuator aggregation: the winner over the raw 5 classes is remapped through
- * `labelMap` to the frozen 4-label contract id before the label name is read.
+ * `labelMap` to the frozen 5-label contract id before the label name is read.
  */
 std::vector<WordPrediction> aggregatePunctRow(
     const float *logits, size_t sequence, size_t classes,

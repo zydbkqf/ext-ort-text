@@ -86,39 +86,39 @@ echo "parser no maxTokens: ", rejects(new DependencyParser(), [
     "labels" => ["deprel" => ["root"], "upos" => ["NOUN"]],
 ]), "\n";
 
-// punctuator needs the four frozen labels.
+// punctuator needs the five frozen labels.
 echo "punct no labels: ", rejects(new Punctuator(), [
     "model" => "/tmp/x.onnx", "inputs" => $inputs,
-    "outputs" => ["logits" => "logits"], "labelMap" => [3, 0, 1, 0, 2],
+    "outputs" => ["logits" => "logits"], "labelMap" => [3, 4, 1, 0, 2],
 ]), "\n";
 
 // punctuator needs a 5-class labelMap.
 echo "punct map short: ", rejects(new Punctuator(), [
     "model" => "/tmp/x.onnx", "inputs" => $inputs,
-    "labels" => ["none", "comma", "period", "question"], "labelMap" => [3, 0, 1],
+    "labels" => ["none", "comma", "period", "question", "exclamation"], "labelMap" => [3, 0, 1],
 ]), "\n";
 
-// labelMap entries must stay in the 0..3 contract range.
+// labelMap entries must stay in the 0..4 contract range.
 echo "punct map out of range: ", rejects(new Punctuator(), [
     "model" => "/tmp/x.onnx", "inputs" => $inputs,
-    "labels" => ["none", "comma", "period", "question"], "labelMap" => [4, 0, 1, 0, 2],
+    "labels" => ["none", "comma", "period", "question", "exclamation"], "labelMap" => [5, 0, 1, 0, 2],
 ]), "\n";
 
 // punctuator takes no type ids.
 echo "punct with typeIds: ", rejects(new Punctuator(), [
     "model" => "/tmp/x.onnx", "inputs" => ["inputIds" => "input_ids", "typeIds" => "token_type_ids"],
-    "labels" => ["none", "comma", "period", "question"], "labelMap" => [3, 0, 1, 0, 2],
+    "labels" => ["none", "comma", "period", "question", "exclamation"], "labelMap" => [3, 4, 1, 0, 2],
 ]), "\n";
 
 // frozen labels must match by name and order, not only by count.
 echo "punct labels mismatch: ", rejects(new Punctuator(), [
     "model" => "/tmp/x.onnx", "inputs" => $inputs,
-    "labels" => ["x", "comma", "period", "question"], "labelMap" => [3, 0, 1, 0, 2],
+    "labels" => ["x", "comma", "period", "question", "exclamation"], "labelMap" => [3, 4, 1, 0, 2],
 ]), "\n";
 
 echo "punct labels order: ", rejects(new Punctuator(), [
     "model" => "/tmp/x.onnx", "inputs" => $inputs,
-    "labels" => ["comma", "none", "period", "question"], "labelMap" => [3, 0, 1, 0, 2],
+    "labels" => ["comma", "none", "period", "question", "exclamation"], "labelMap" => [3, 4, 1, 0, 2],
 ]), "\n";
 
 // rewriter needs a declared vocabulary.

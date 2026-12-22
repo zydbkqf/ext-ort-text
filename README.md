@@ -675,11 +675,9 @@ The Punctuator word-level adaptation settles these points as follows:
   truncated like the other word-level tasks; boundary marks are not recovered
   outside the retained window.
 
-The punctuator label merge is a lossy adaptation, not a remap with no
-information loss: `EXLAMATIONMARK` collapses to `none`, so exclamation marks are
-not restored by this checkpoint. The four-label contract (`none`/`comma`/
-`period`/`question`) is frozen to match the RN engine; if exclamation recovery
-is wanted, that is a separate contract change to discuss before freezing P2-D.
+The punctuator label table freezes five contract tags (`none`/`comma`/
+`period`/`question`/`exclamation`); the raw `EXLAMATIONMARK` class remaps to
+`exclamation` and restores `!` instead of collapsing to `none`.
 
 The decoded-path models above verify the real-model contract and decode path
 only; they do not assert a precision threshold. A periodic CPU-path real-model

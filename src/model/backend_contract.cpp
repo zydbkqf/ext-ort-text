@@ -297,20 +297,20 @@ void validateTaskContract(BackendContract &c) {
                                 "task 'punctuation' takes no type ids");
             }
             static const std::vector<std::string> kPunctLabels =
-                {"none", "comma", "period", "question"};
+                {"none", "comma", "period", "question", "exclamation"};
             if (c.id2label != kPunctLabels) {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "task 'punctuation' labels must be the frozen "
-                                "none/comma/period/question in order");
+                                "none/comma/period/question/exclamation in order");
             }
             if (c.punctLabelMap.size() != 5) {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "task 'punctuation' needs a 5-class labelMap");
             }
             for (const int32_t mapped : c.punctLabelMap) {
-                if (mapped < 0 || mapped >= 4) {
+                if (mapped < 0 || mapped >= 5) {
                     throw TextError(TextErrorCode::ConfigInvalid,
-                                    "labelMap entries must be in the 0..3 label range");
+                                    "labelMap entries must be in the 0..4 label range");
                 }
             }
             break;

@@ -1,5 +1,5 @@
 --TEST--
-Punctuator (DistilBERT EN) real fixture: 5-class label table, WordPiece word-level aggregation and an end-to-end restore. The raw 5 classes are lossy-merged to the frozen 4 labels (none/comma/period/question); the exclamation class maps to none, so this checkpoint cannot restore '!'. SKIP if the weights are absent.
+Punctuator (DistilBERT EN) real fixture: 5-class label table, WordPiece word-level aggregation and an end-to-end restore. The raw 5 classes remap through labelMap to the frozen 5 labels (none/comma/period/question/exclamation); the exclamation class restores '!'. SKIP if the weights are absent.
 --SKIPIF--
 <?php
 require __DIR__ . '/fixtures/real_fixture_helper.php';
@@ -27,8 +27,8 @@ $id2label = $config['id2label'] ?? [];
 $expected = ['QUESTIONMARK', 'EXLAMATIONMARK', 'COMMA', 'O', 'PERIOD'];
 $labelsOk = array_values($id2label) === $expected;
 
-// Raw class id -> frozen 4-label contract id:
-// 0 QUESTIONMARK -> question(3), 1 EXLAMATIONMARK -> none(0), 2 COMMA -> comma(1),
+// Raw class id -> frozen 5-label contract id:
+// 0 QUESTIONMARK -> question(3), 1 EXLAMATIONMARK -> exclamation(4), 2 COMMA -> comma(1),
 // 3 O -> none(0), 4 PERIOD -> period(2).
 $tok = new Tokenizer();
 $tok->load(['tokenizer' => $assets['tokenizer']]);
@@ -40,8 +40,8 @@ $punct->load([
     'tokenizer' => $tok,
     'inputs' => ['inputIds' => 'input_ids', 'attentionMask' => 'attention_mask'],
     'outputs' => ['logits' => 'logits'],
-    'labels' => ['none', 'comma', 'period', 'question'],
-    'labelMap' => [3, 0, 1, 0, 2],
+    'labels' => ['none', 'comma', 'period', 'question', 'exclamation'],
+    'labelMap' => [3, 4, 1, 0, 2],
     'maxBatchSize' => 1,
     'padding' => ['tokenId' => 0],
 ]);
@@ -52,7 +52,7 @@ $run = fn() => $punct->restore($text);
 $result = $run();
 $repeat = $run();
 
-$legal = ['none', 'comma', 'period', 'question'];
+$legal = ['none', 'comma', 'period', 'question', 'exclamation'];
 $editsOk = true;
 $positions = [];
 foreach ($result['edits'] as $edit) {

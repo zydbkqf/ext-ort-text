@@ -57,7 +57,7 @@ std::vector<std::vector<WordPrediction>> runPos(zval *sessionZ, const BackendCon
                                                 const IdBatch &batch);
 
 /* Punctuator: aggregate subword punctuation predictions per word; the raw 5
- * class winner is remapped to the frozen 4-label contract. */
+ * class winner is remapped to the frozen 5-label contract. */
 std::vector<std::vector<WordPrediction>> runPunctuator(zval *sessionZ,
                                                        const BackendContract &contract,
                                                        const IdBatch &batch);

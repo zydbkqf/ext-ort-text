@@ -3180,7 +3180,7 @@ static void ZEND_FASTCALL zendParserParse(INTERNAL_FUNCTION_PARAMETERS) {
 }
 
 namespace {
-const char *kPunctMark[] = {"", ",", ".", "?"};
+const char *kPunctMark[] = {"", ",", ".", "?", "!"};
 
 struct PunctEdit {
     int32_t position = 0;

@@ -208,10 +208,10 @@ int main() {
         const std::string text = "ab";
         const std::vector<int32_t> wordIds = {0, 0, -1};
         const std::vector<Utf16Span> offsets = {{0, 1}, {1, 2}, {0, 0}};
-        const std::vector<std::string> labels = {"none", "comma", "period", "question"};
-        // Raw 5 classes: 0 QUESTIONMARK -> question(3), 1 EXCL -> none(0),
+        const std::vector<std::string> labels = {"none", "comma", "period", "question", "exclamation"};
+        // Raw 5 classes: 0 QUESTIONMARK -> question(3), 1 EXCL -> exclamation(4),
         // 2 COMMA -> comma(1), 3 O -> none(0), 4 PERIOD -> period(2).
-        const std::vector<int32_t> labelMap = {3, 0, 1, 0, 2};
+        const std::vector<int32_t> labelMap = {3, 4, 1, 0, 2};
 
         // Raw class 4 (PERIOD) wins -> contract period(2).
         const float period[] = {
@@ -232,6 +232,16 @@ int main() {
                                           Activation::None, NerAggregation::Simple, labels, labelMap);
         check(wQuestion.size() == 1 && wQuestion[0].labelId == 3 && wQuestion[0].label == "question",
               "punct remaps raw QUESTIONMARK to contract question");
+
+        // Raw class 1 (EXLAMATIONMARK) wins -> contract exclamation(4), restoring '!'.
+        const float excl[] = {
+            0, 2.0f, 0, 0, 0,
+            0, 1.0f, 0, 0, 0,
+            0, 0, 0, 0, 0};
+        auto wExcl = aggregatePunctRow(excl, 3, 5, wordIds, offsets, text,
+                                      Activation::None, NerAggregation::Simple, labels, labelMap);
+        check(wExcl.size() == 1 && wExcl[0].labelId == 4 && wExcl[0].label == "exclamation",
+              "punct remaps raw EXLAMATIONMARK to contract exclamation");
 
         // Raw class 3 (O) wins -> contract none(0).
         const float o[] = {

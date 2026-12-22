@@ -91,9 +91,9 @@ struct BackendContract {
 
     std::vector<std::string> id2label;
 
-    // Punctuator: raw model class id -> frozen 4-label contract id. The model
-    // emits 5 punctuation classes; the lossy merge drops the exclamation class,
-    // so the winner is remapped through this table before decoding.
+    // Punctuator: raw model class id -> frozen 5-label contract id. The model
+    // emits 5 punctuation classes; the winner is remapped through this table
+    // before the label name is read.
     std::vector<int32_t> punctLabelMap;
 
     // Dependency parser label tables: relation labels and UPOS labels, indexed
