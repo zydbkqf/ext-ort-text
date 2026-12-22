@@ -50,6 +50,22 @@ echo "unverifiedCount: ", $unverifiedCount, "\n";
 echo "inflectorAnalyze: ", implode(",", $inflectorAnalyze), "\n";
 echo "inflectorGenerate: ", implode(",", $inflectorGenerate), "\n";
 echo "inflectorParadigm: ", implode(",", $inflectorParadigm), "\n";
+
+$assetsOf = function (string $component, string $lang) use ($cap): array {
+    foreach ($cap as $c) {
+        if ($c["component"] !== $component) continue;
+        foreach ($c["languages"] as $l) {
+            if ($l["language"] === $lang) return $l["assets"];
+        }
+    }
+    return [];
+};
+$fmt = fn(array $assets): string => implode(",", array_map(
+    fn($a) => $a["unit"] . "=" . implode("+", $a["serves"]), $assets
+));
+echo "completerUnits: ", $fmt($assetsOf("completer", "en")), "\n";
+echo "spellZhUnits: ", $fmt($assetsOf("spell", "zh")), "\n";
+echo "summarizeUnits: ", $fmt($assetsOf("summarize", "en")), "\n";
 ?>
 --EXPECT--
 tokenizers:yes
@@ -64,3 +80,6 @@ unverifiedCount: 11
 inflectorAnalyze: Degree,Number,Person,Tense,VerbForm
 inflectorGenerate: Degree,Number,Person,Tense,VerbForm
 inflectorParadigm: 
+completerUnits: completer-dict=suggest
+spellZhUnits: dict-zh-confusion=check+suggest,dict-zh-pinyin=suggest
+summarizeUnits: 

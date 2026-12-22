@@ -140,6 +140,30 @@ std::vector<std::string> &featureList(LanguageState &language, std::string_view 
     return language.paradigmFeatures;
 }
 
+// Merge one dependency unit into the language's asset list. A unit serving
+// several dimensions keeps one record; its `serves` list is the union. The
+// merged availability/verification follows the same "most severe wins" rule as
+// a dimension. A unit with an empty id (the no-unit placeholder) is omitted.
+void mergeUnit(LanguageState &language, UnitState state) {
+    if (state.unit.empty()) return;
+    for (UnitState &existing : language.assets) {
+        if (existing.unit != state.unit) continue;
+        for (const std::string &serves : state.serves) {
+            if (std::find(existing.serves.begin(), existing.serves.end(), serves) ==
+                existing.serves.end()) {
+                existing.serves.push_back(serves);
+            }
+        }
+        if (state.availability == Availability::Disabled) existing.availability = Availability::Disabled;
+        if (severity(state.verification) > severity(existing.verification)) {
+            existing.verification = state.verification;
+            existing.failure = state.failure;
+        }
+        return;
+    }
+    language.assets.push_back(std::move(state));
+}
+
 Availability buildAvailability(const Row &row) {
     if (row.hunspellBacked) {
 #if defined(HAVE_ORT_TEXT_HUNSPELL)
@@ -257,6 +281,7 @@ std::vector<ComponentState> describeCapabilities() {
             dependencies.push_back(std::move(state));
         }
         language.dimensions.push_back(aggregateDimension(row.dimension, dependencies));
+        for (UnitState &dep : dependencies) mergeUnit(language, std::move(dep));
 
         if (row.features[0] != '\0') {
             std::vector<std::string> &target = featureList(language, row.dimension);

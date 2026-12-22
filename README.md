@@ -91,18 +91,26 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 
 ## Capability report
 
-`OnnxText::availableComponents()` returns the compile-time backend list (what
-this build linked in): `runtime`, `completion`, `textrank`, the vendored
-`tokenizers`, `jieba`, `fasttext`, and `hunspell` only when the optional
-Hunspell build flag was enabled.
+The two methods report two different layers; do not read one as the other's
+list.
 
-`OnnxText::capabilities()` returns a per-component report of what works right
-now. Each entry carries `component`, `status` (`full` / `partial`),
-`indexRevision` (currently `null`; PHP ships no bundled table, per-object
-revision lives on that object's `indexInfo()`), and `languages[]`. A language
-entry carries `assets[]` (dependency units), `dimensions[]` (aggregated
-states), `pending[]` (declared but not yet available dimensions), and the
-feature lists `analyzeFeatures` / `generateFeatures` / `paradigmFeatures`.
+`OnnxText::availableComponents()` lists the **compile-time backends this build
+linked in** — build/library switches, not callable PHP classes or user-facing
+features: `runtime`, `completion`, `textrank`, the vendored `tokenizers`,
+`jieba`, `fasttext`, and `hunspell` only when the optional Hunspell build flag
+was enabled. `runtime` denotes the Core ABI v1 entry that model tasks resolve at
+runtime; its presence does **not** mean the Core extension is loaded or the ABI
+is usable in this process.
+
+`OnnxText::capabilities()` reports the **callable functional areas** the build
+declares, grouped by component/language. Each entry carries `component`,
+`status` (`full` / `partial`), `indexRevision` (currently `null`; PHP ships no
+bundled table, per-object revision lives on that object's `indexInfo()`), and
+`languages[]`. A language entry carries `assets[]` (dependency units; one record
+per unit, with `serves` listing every dimension it backs), `dimensions[]`
+(aggregated states), `pending[]` (declared but not yet available dimensions),
+and the feature lists `analyzeFeatures` / `generateFeatures` /
+`paradigmFeatures`.
 
 State fields:
 
@@ -126,9 +134,12 @@ unit is disabled, and its verification takes the most severe unit state
 component is `full` only when every language dimension is enabled and verified
 and there are no pending dimensions; `unverified` is not `full`.
 
-This report is a static compile-time declaration. Instance-level loaded and
-verified state for a specific object follows that object's methods and error
-codes.
+This report is a static compile-time declaration. It does not track per-instance
+state, and it does not mean the corresponding resource has been successfully
+loaded in the current PHP process. `unverified` only means "this external asset
+has not been confirmed by this report"; it is not the current load state of any
+specific object. Instance-level loaded and verified state for a particular
+object follows that object's methods and error codes.
 
 ## Rule engines
 

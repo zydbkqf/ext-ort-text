@@ -664,6 +664,44 @@ int main() {
         check(enInf->analyzeFeatures == expectedFeatures, "inflector/en analyze features match RN set");
         check(enInf->generateFeatures == expectedFeatures, "inflector/en generate features match RN set");
         check(enInf->paradigmFeatures.empty(), "inflector/en paradigm carries no feature list");
+
+        // A pure in-memory rule carries no asset unit.
+        check(summarize->languages[0].assets.empty(), "pure rule has no asset unit");
+
+        // Single-unit dimension: completer/en serves one dimension from one unit.
+        const ComponentState *completer = findComponent("completer");
+        check(completer != nullptr, "completer component present");
+        const LanguageState *enComp = nullptr;
+        for (const LanguageState &l : completer->languages) {
+            if (l.language == "en") enComp = &l;
+        }
+        check(enComp != nullptr && enComp->assets.size() == 1, "completer/en has one asset unit");
+        check(enComp->assets[0].unit == "completer-dict", "completer/en unit id");
+        check(enComp->assets[0].serves == std::vector<std::string>{"suggest"},
+              "completer/en unit serves suggest");
+
+        // Multi-unit dimension and cross-dimension merge: spell/zh check depends on
+        // confusion, suggest depends on confusion + pinyin. The confusion unit is
+        // recorded once, serving both check and suggest.
+        const ComponentState *spell = findComponent("spell");
+        check(spell != nullptr, "spell component present");
+        const LanguageState *zhSpell = nullptr;
+        for (const LanguageState &l : spell->languages) {
+            if (l.language == "zh") zhSpell = &l;
+        }
+        check(zhSpell != nullptr && zhSpell->assets.size() == 2, "spell/zh has two asset units");
+        auto findUnit = [](const LanguageState &l, const std::string &id) -> const UnitState * {
+            for (const UnitState &u : l.assets) {
+                if (u.unit == id) return &u;
+            }
+            return nullptr;
+        };
+        const UnitState *confusion = findUnit(*zhSpell, "dict-zh-confusion");
+        const UnitState *pinyin = findUnit(*zhSpell, "dict-zh-pinyin");
+        check(confusion != nullptr && pinyin != nullptr, "spell/zh lists confusion and pinyin");
+        check(confusion->serves == std::vector<std::string>{"check", "suggest"},
+              "confusion unit merged across check and suggest");
+        check(pinyin->serves == std::vector<std::string>{"suggest"}, "pinyin unit serves suggest");
     }
 
     std::printf("\nengine checks: %d, failures: %d\n", g_checks, g_failures);
