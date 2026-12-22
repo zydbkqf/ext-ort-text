@@ -2,6 +2,8 @@
 
 #include <limits>
 
+#include <utf8proc.h>
+
 #include "base/utf8_offset.h"
 
 namespace ortt {
@@ -13,26 +15,15 @@ bool isSentenceTerminator(int32_t cp) {
            cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F;
 }
 
-// P0 whitespace subset: ASCII separators plus the common Unicode spaces.  Full
-// Unicode White_Space property handling (utf8proc) is a P1 addition; other
-// space separators are treated as ordinary characters.
+// Full Unicode White_Space property: ASCII separator controls plus every
+// Zs/ZL/ZP separator category from utf8proc.
 bool isWhitespace(int32_t cp) {
-    switch (cp) {
-        case ' ':
-        case '\t':
-        case '\n':
-        case '\r':
-        case '\f':
-        case '\v':
-        case 0x00A0:  // NBSP
-        case 0x202F:  // narrow no-break space
-        case 0x205F:  // medium mathematical space
-        case 0x3000:  // ideographic space
-        case 0xFEFF:  // BOM / zero-width no-break space
-            return true;
-        default:
-            return cp >= 0x2000 && cp <= 0x200A;  // en quad .. hair space
+    if (cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' || cp == '\v') {
+        return true;
     }
+    const utf8proc_category_t cat = utf8proc_category(static_cast<utf8proc_int32_t>(cp));
+    return cat == UTF8PROC_CATEGORY_ZS || cat == UTF8PROC_CATEGORY_ZL ||
+           cat == UTF8PROC_CATEGORY_ZP;
 }
 
 }  // namespace

@@ -1,6 +1,7 @@
 #include "php_ort_text.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -511,7 +512,76 @@ static void ZEND_FASTCALL zendSegment(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
-/* ---- KeywordExtractor::extract ------------------------------------------ */
+struct KeywordState {
+    ortt::KeywordOptions options;
+    ortt::KeywordCorpus corpus;
+    bool hasCorpus = false;
+};
+
+static std::shared_ptr<KeywordState> keywordState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<KeywordState>(engine);
+}
+
+static void ZEND_FASTCALL zendKeywordLoad(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *config;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(config)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    try {
+        backend = ruleBackend(getThis(), true);
+        backend->state().claimLoad();
+
+        HashTable *ht = Z_ARRVAL_P(config);
+        auto state = std::make_shared<KeywordState>();
+        ortt::KeywordOptions &opt = state->options;
+
+        if (zval *v = zend_hash_str_find(ht, "filterStopwords", sizeof("filterStopwords") - 1);
+            v != nullptr && !Z_ISUNDEF_P(v)) {
+            if (Z_TYPE_P(v) != IS_TRUE && Z_TYPE_P(v) != IS_FALSE) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "filterStopwords must be a boolean");
+            }
+            opt.filterStopwords = Z_TYPE_P(v) == IS_TRUE;
+        }
+        if (zval *v = zend_hash_str_find(ht, "useDefaultStopwords", sizeof("useDefaultStopwords") - 1);
+            v != nullptr && !Z_ISUNDEF_P(v)) {
+            if (Z_TYPE_P(v) != IS_TRUE && Z_TYPE_P(v) != IS_FALSE) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "useDefaultStopwords must be a boolean");
+            }
+            opt.useDefaultStopwords = Z_TYPE_P(v) == IS_TRUE;
+        }
+        if (zval *sw = zend_hash_str_find(ht, "stopwords", sizeof("stopwords") - 1);
+            sw != nullptr && !Z_ISUNDEF_P(sw)) {
+            const std::vector<std::string> words = ortt::parseStringList(sw, "stopwords");
+            for (const std::string &word : words) {
+                std::string lower;
+                lower.reserve(word.size());
+                for (unsigned char c : word) {
+                    lower.push_back(static_cast<char>(std::tolower(c)));
+                }
+                opt.stopwords.insert(std::move(lower));
+            }
+        }
+        if (zval *doc = zend_hash_str_find(ht, "documents", sizeof("documents") - 1);
+            doc != nullptr && !Z_ISUNDEF_P(doc)) {
+            const std::vector<std::string> documents = ortt::parseStringList(doc, "documents");
+            state->corpus = ortt::buildKeywordCorpus(documents, opt);
+            state->hasCorpus = true;
+        }
+
+        backend->setEngine(state);
+        backend->state().finishLoad();
+    } catch (...) {
+        if (backend != nullptr) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
+        convertCppException();
+    }
+}
 
 static void ZEND_FASTCALL zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
@@ -524,12 +594,13 @@ static void ZEND_FASTCALL zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
 
     ortt::ModelBackend *backend = nullptr;
     bool admitted = false;
-    ortt::KeywordOptions opt;
     try {
         backend = ruleBackend(getThis(), false);
         if (backend == nullptr) {
             throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
         }
+        auto state = keywordState(backend);
+        ortt::KeywordOptions opt = state != nullptr ? state->options : ortt::KeywordOptions{};
         if (options != nullptr) {
             zval *topK = zend_hash_str_find(Z_ARRVAL_P(options), "topK", sizeof("topK") - 1);
             if (topK != nullptr && Z_TYPE_P(topK) == IS_LONG) {
@@ -541,13 +612,17 @@ static void ZEND_FASTCALL zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
 
         backend->state().admitRun();
         admitted = true;
-        auto candidates = ortt::extractKeywords(std::string(Z_STRVAL_P(text), Z_STRLEN_P(text)), opt);
+        const ortt::KeywordCorpus *corpus =
+            state != nullptr && state->hasCorpus ? &state->corpus : nullptr;
+        auto candidates = ortt::extractKeywords(std::string(Z_STRVAL_P(text), Z_STRLEN_P(text)), opt, corpus);
         array_init(return_value);
         for (const ortt::KeywordCandidate &candidate : candidates) {
             zval row;
             array_init(&row);
             add_assoc_stringl_ex(&row, "keyword", 7, candidate.keyword.c_str(), candidate.keyword.size());
             add_assoc_double_ex(&row, "score", 5, candidate.score);
+            add_assoc_double_ex(&row, "tf", 2, candidate.tf);
+            add_assoc_double_ex(&row, "idf", 3, candidate.idf);
             add_assoc_long_ex(&row, "start", 5, candidate.start);
             add_assoc_long_ex(&row, "end", 3, candidate.end);
             add_assoc_long_ex(&row, "frequency", 9, candidate.frequency);
@@ -3293,7 +3368,7 @@ const zend_function_entry segmenter_methods[] = {
     PHP_FE_END
 };
 const zend_function_entry keyword_methods[] = {
-    {"load", zendRuleLoad, arginfo_load, 0, 0},
+    {"load", zendKeywordLoad, arginfo_load, 0, 0},
     {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
     {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
     {"extract", zendExtractKeywords, arginfo_text_options, 0, 0},

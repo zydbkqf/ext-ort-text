@@ -1,5 +1,5 @@
 --TEST--
-KeywordExtractor: single-document frequency ranking, topK truncation
+KeywordExtractor: single-document frequency ranking with default stopword filtering, topK truncation
 --SKIPIF--
 <?php if (!extension_loaded('ort_text')) die('skip ort_text not loaded'); ?>
 --FILE--
@@ -14,6 +14,6 @@ foreach ($out as $item) {
 }
 ?>
 --EXPECT--
-the freq=3
 cat freq=2
 sat freq=1
+mat freq=1

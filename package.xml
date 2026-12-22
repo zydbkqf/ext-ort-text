@@ -222,6 +222,7 @@
    <file name="tests/033-pos-zh-bert-real.phpt" role="test"/>
    <file name="tests/034-grammar-cola-real.phpt" role="test"/>
    <file name="tests/035-nli-deberta-multiref-real.phpt" role="test"/>
+   <file name="tests/036-keyword-stopword-tfidf.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>

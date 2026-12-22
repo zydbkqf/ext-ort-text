@@ -1,21 +1,31 @@
 /*
- * Keyword extraction on top of the rule splitter.  P0 is single-document:
- * candidates are split words, scored by normalised within-call frequency.  The
- * cross-document TF-IDF graph and the stopword bundles are P1 additions.
+ * Keyword extraction on top of the rule splitter.  Candidates are split words;
+ * a stopword list filters function words, and an optional cross-document corpus
+ * supplies IDF weights for TF-IDF scoring.  With no corpus the score falls back
+ * to normalised within-call frequency.
  */
 
 #ifndef ORTT_KEYWORD_EXTRACTOR_H
 #define ORTT_KEYWORD_EXTRACTOR_H
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ortt {
 
 struct KeywordCandidate {
     std::string keyword;
+    /* Normalised within-call frequency when no corpus is supplied; TF*IDF
+     * otherwise. */
     float score = 0;
+    /* Term frequency: frequency / document term count (post stopword filter). */
+    float tf = 0;
+    /* Inverse document frequency; 1.0 when there is no corpus. */
+    float idf = 0;
     int32_t start = 0;
     int32_t end = 0;
     int64_t frequency = 0;
@@ -23,9 +33,29 @@ struct KeywordCandidate {
 
 struct KeywordOptions {
     size_t topK = 10;
+    bool filterStopwords = true;
+    bool useDefaultStopwords = true;
+    /* Caller-supplied stopwords, normalised to lower case; merged with the
+     * default list when useDefaultStopwords is set. */
+    std::unordered_set<std::string> stopwords;
 };
 
-std::vector<KeywordCandidate> extractKeywords(const std::string &text, const KeywordOptions &options);
+/* Per-corpus document frequencies used to weight terms by IDF. */
+struct KeywordCorpus {
+    size_t documentCount = 0;
+    std::unordered_map<std::string, size_t> documentFrequency;
+
+    bool empty() const { return documentCount == 0; }
+};
+
+/* Build IDF statistics over a document list.  A document counts a term once
+ * regardless of how often it occurs there. */
+KeywordCorpus buildKeywordCorpus(const std::vector<std::string> &documents,
+                                 const KeywordOptions &options);
+
+std::vector<KeywordCandidate> extractKeywords(const std::string &text,
+                                               const KeywordOptions &options,
+                                               const KeywordCorpus *corpus = nullptr);
 
 }  // namespace ortt
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <unordered_map>
 
 #include "base/word_splitter.h"
@@ -20,9 +21,31 @@ std::string normalize(std::string_view term) {
     return out;
 }
 
-}  // namespace
+const std::unordered_set<std::string> kDefaultStopwords = {
+    "a", "an", "the", "and", "or", "but", "if", "then", "than", "that", "this",
+    "these", "those", "on", "in", "at", "to", "of", "for", "with", "by", "from",
+    "as", "is", "are", "was", "were", "be", "been", "being", "have", "has",
+    "had", "do", "does", "did", "will", "would", "could", "should", "can",
+    "may", "might", "must", "shall", "i", "you", "he", "she", "it", "we",
+    "they", "me", "him", "her", "us", "them", "my", "your", "his", "its",
+    "our", "their", "what", "which", "who", "whom", "whose", "not", "no",
+    "yes", "so", "such", "own", "same", "too", "very", "just", "about",
+    "into", "over", "after", "before", "between", "under", "up", "down",
+    "out", "off", "once", "here", "there", "when", "where", "why", "how",
+    "all", "any", "both", "each", "few", "more", "most", "other", "some",
+    "only", "am", "s", "t"};
 
-std::vector<KeywordCandidate> extractKeywords(const std::string &text, const KeywordOptions &options) {
+bool isStopword(const std::string &key, const KeywordOptions &options) {
+    if (options.stopwords.count(key) != 0) return true;
+    return options.useDefaultStopwords && kDefaultStopwords.count(key) != 0;
+}
+
+struct Term {
+    std::string key;
+    WordToken token;
+};
+
+std::vector<Term> splitContent(const std::string &text, const KeywordOptions &options) {
     const WordSplitResult split = splitWords(text);
     if (split.status == WordSplitStatus::InvalidUtf8) {
         throw TextError(TextErrorCode::InvalidUnicodeInput, "text contains invalid UTF-8");
@@ -30,40 +53,86 @@ std::vector<KeywordCandidate> extractKeywords(const std::string &text, const Key
     if (split.status == WordSplitStatus::OffsetOverflow) {
         throw TextError(TextErrorCode::InvalidInput, "text offset overflow");
     }
+    std::vector<Term> terms;
+    terms.reserve(split.tokens.size());
+    for (const WordToken &token : split.tokens) {
+        const std::string key = normalize(token.text);
+        if (options.filterStopwords && isStopword(key, options)) continue;
+        terms.push_back(Term{key, token});
+    }
+    return terms;
+}
+
+}  // namespace
+
+KeywordCorpus buildKeywordCorpus(const std::vector<std::string> &documents,
+                                 const KeywordOptions &options) {
+    KeywordCorpus corpus;
+    corpus.documentCount = documents.size();
+    for (const std::string &document : documents) {
+        const std::vector<Term> terms = splitContent(document, options);
+        std::unordered_set<std::string> seen;
+        seen.reserve(terms.size());
+        for (const Term &term : terms) {
+            if (seen.insert(term.key).second) {
+                ++corpus.documentFrequency[term.key];
+            }
+        }
+    }
+    return corpus;
+}
+
+std::vector<KeywordCandidate> extractKeywords(const std::string &text,
+                                             const KeywordOptions &options,
+                                             const KeywordCorpus *corpus) {
+    const std::vector<Term> terms = splitContent(text, options);
 
     struct Aggregate {
         std::string original;
         int32_t start = 0;
         int32_t end = 0;
         int64_t frequency = 0;
-        size_t firstPosition = 0;
     };
     std::unordered_map<std::string, Aggregate> grouped;
-    grouped.reserve(split.tokens.size());
+    grouped.reserve(terms.size());
 
     int64_t maxFrequency = 0;
-    for (size_t i = 0; i < split.tokens.size(); ++i) {
-        const WordToken &token = split.tokens[i];
-        const std::string key = normalize(token.text);
-        auto it = grouped.find(key);
+    for (const Term &term : terms) {
+        auto it = grouped.find(term.key);
         if (it == grouped.end()) {
-            grouped.emplace(key, Aggregate{token.text, token.start, token.end, 1, i});
+            grouped.emplace(term.key, Aggregate{term.token.text, term.token.start,
+                                                term.token.end, 1});
         } else {
             ++it->second.frequency;
         }
-        maxFrequency = std::max(maxFrequency, grouped[key].frequency);
+        maxFrequency = std::max(maxFrequency, grouped[term.key].frequency);
     }
+
+    const bool hasCorpus = corpus != nullptr && !corpus->empty();
+    const double total = static_cast<double>(terms.size());
+    const double docCount = hasCorpus ? static_cast<double>(corpus->documentCount) : 0.0;
 
     std::vector<KeywordCandidate> out;
     out.reserve(grouped.size());
-    for (const auto &[_, agg] : grouped) {
+    for (const auto &[key, agg] : grouped) {
         KeywordCandidate candidate;
         candidate.keyword = agg.original;
         candidate.start = agg.start;
         candidate.end = agg.end;
         candidate.frequency = agg.frequency;
-        candidate.score = maxFrequency > 0
-            ? static_cast<float>(static_cast<double>(agg.frequency) / maxFrequency) : 0.0f;
+        candidate.tf = total > 0.0
+            ? static_cast<float>(static_cast<double>(agg.frequency) / total) : 0.0f;
+        if (hasCorpus) {
+            const auto dfIt = corpus->documentFrequency.find(key);
+            const double df = dfIt == corpus->documentFrequency.end() ? 0.0
+                                                                      : static_cast<double>(dfIt->second);
+            candidate.idf = static_cast<float>(std::log((1.0 + docCount) / (1.0 + df)) + 1.0);
+            candidate.score = candidate.tf * candidate.idf;
+        } else {
+            candidate.idf = 1.0f;
+            candidate.score = maxFrequency > 0
+                ? static_cast<float>(static_cast<double>(agg.frequency) / maxFrequency) : 0.0f;
+        }
         out.push_back(std::move(candidate));
     }
 

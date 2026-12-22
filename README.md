@@ -92,15 +92,17 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 
 - **`SentenceSegmenter`** splits on sentence-ending punctuation (ASCII and
   full-width). Spans are UTF-16 code-unit half-open ranges against the original
-  text; inter-sentence whitespace is excluded from every span. The P0 whitespace
-  set is ASCII separators (`space`, `tab`, `LF`, `CR`, `FF`, `VT`) plus the common
-  Unicode spaces (NBSP, narrow no-break, medium mathematical, ideographic,
-  BOM/zero-width no-break, and En Quad through Hair Space); the full Unicode
-  `White_Space` property (utf8proc) is a P1 addition.
-- **`KeywordExtractor`** ranks rule-split words within one document by
+  text; inter-sentence whitespace is excluded from every span. Whitespace is the
+  full Unicode `White_Space` property via utf8proc: ASCII separator controls
+  plus every `Zs`/`ZL`/`ZP` separator category.
+- **`KeywordExtractor`** ranks rule-split words. A built-in English stopword
+  list filters function words by default; `load(['stopwords' => [...]])` adds
+  caller terms, `filterStopwords => false` disables filtering, and
+  `useDefaultStopwords => false` keeps only the caller list. An optional
+  `documents` corpus supplies IDF weights: with a corpus each candidate reports
+  `tf`, `idf` and a `tf*idf` `score`; without one the score falls back to
   normalised within-call frequency. It recognises ASCII alphanumeric words and
-  single CJK ideographs; there is no stopword list and no cross-document TF-IDF
-  (both are P1 additions).
+  single CJK ideographs.
 - **`Summarizer`** runs TextRank over sentence-to-sentence term overlap. The
   algorithm is frozen to the reference implementation: uniform teleport,
   damping `0.85`, `30` fixed iterations (no convergence threshold), initial
@@ -528,9 +530,9 @@ belong in a benchmark fixed to one ORT/CPU environment, not in this suite.
 
 The Chinese POS model tokenizes per character, so its PHPT exercises single-
 char offsets and tags rather than word-level Chinese POS quality. The
-multi-reference NLI case (`035`) is a P1 test-coverage gap: the aggregation
-path already ships, and the PHPT verifies per-reference scores stay aligned with
-the reference order and `bestReferenceIndex` points at the winning reference.
+multi-reference NLI case (`035`) verifies per-reference scores stay aligned
+with the reference order and `bestReferenceIndex` points at the winning
+reference.
 
 P2 / out-of-contract follow-ups (no decode path in this slice): seq2seq
 correction generation (T5/ByT5-style autoregressive decoding) and GECToR-style
