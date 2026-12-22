@@ -59,11 +59,13 @@ float secondBestScore(const std::vector<float> &scores, size_t n, size_t row, in
 
 /**
  * Normalize to a single ROOT: keep the ROOT whose arc-to-root score is highest,
- * reroute every other former ROOT to a non-ROOT head. Returns the kept ROOT's
- * 1-based id. A former ROOT with no usable non-ROOT head hangs off the kept root.
+ * reroute every other former ROOT to a non-ROOT head. On success `rootIdOut`
+ * receives the kept ROOT's 1-based id and true is returned. When no token has a
+ * usable ROOT arc the graph cannot be rooted, so false is returned instead of
+ * forcing the first token to be a ROOT.
  */
-int32_t enforceSingleRoot(std::vector<int32_t> &heads,
-                          const std::vector<float> &scores, size_t n) {
+bool enforceSingleRoot(std::vector<int32_t> &heads,
+                       const std::vector<float> &scores, size_t n, int32_t &rootIdOut) {
     std::vector<size_t> roots;
     for (size_t row = 0; row < n; ++row) {
         if (heads[row] == 0) roots.push_back(row);
@@ -78,15 +80,17 @@ int32_t enforceSingleRoot(std::vector<int32_t> &heads,
             if (!isUsable(score)) continue;
             if (!found || score > best) { rootRow = row; best = score; found = true; }
         }
+        if (!found) return false;
         heads[rootRow] = 0;
-        return static_cast<int32_t>(rootRow) + 1;
+        rootIdOut = static_cast<int32_t>(rootRow) + 1;
+        return true;
     }
 
     size_t keep = roots[0];
     for (size_t r : roots) {
         if (scoreAt(scores, n, r, 0) > scoreAt(scores, n, keep, 0)) keep = r;
     }
-    const int32_t rootId = static_cast<int32_t>(keep) + 1;
+    rootIdOut = static_cast<int32_t>(keep) + 1;
 
     for (size_t r : roots) {
         if (r == keep) continue;
@@ -102,9 +106,9 @@ int32_t enforceSingleRoot(std::vector<int32_t> &heads,
                 replacementScore = score;
             }
         }
-        heads[r] = replacement >= 0 ? replacement : rootId;
+        heads[r] = replacement >= 0 ? replacement : rootIdOut;
     }
-    return rootId;
+    return true;
 }
 
 /** Collects every node that sits on a cycle; empty when the graph is a forest. */
@@ -225,8 +229,14 @@ DependencyDecodeResult decodeDependencySentence(
     }
 
     // Normalize to a single ROOT before cycle repair so a rerouted node cannot
-    // introduce a second root.
-    const int32_t rootId = enforceSingleRoot(heads, arcScores, n);
+    // introduce a second root. If no token has a usable ROOT arc the graph
+    // cannot be rooted, so reject instead of forcing a root onto the first token.
+    int32_t rootId = 0;
+    if (!enforceSingleRoot(heads, arcScores, n, rootId)) {
+        result.status = DependencyDecodeStatus::NoValidHead;
+        result.errorIndex = 0;
+        return result;
+    }
 
     // Break cycles one at a time: the node with the smallest margin between its
     // current head and its best alternative is the least committed, so it moves.

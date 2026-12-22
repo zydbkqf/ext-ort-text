@@ -32,6 +32,11 @@ struct WordSplitResult {
 
 WordSplitResult splitWords(std::string_view utf8);
 
+/* True when the span contains at least one Unicode letter, mark, number or CJK
+ * ideograph; false for a pure punctuation / whitespace span. An invalid UTF-8
+ * span is treated as non-word. */
+bool containsWordChar(std::string_view utf8);
+
 }  // namespace ortt
 
 #endif  // ORTT_WORD_SPLITTER_H

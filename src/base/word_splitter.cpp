@@ -118,4 +118,15 @@ WordSplitResult splitWords(std::string_view utf8) {
     return result;
 }
 
+bool containsWordChar(std::string_view utf8) {
+    size_t byte = 0;
+    while (byte < utf8.size()) {
+        Utf8CodePoint cp;
+        size_t errorByte = 0;
+        if (!nextUtf8CodePoint(utf8, byte, cp, 0, &errorByte)) return false;
+        if (isWordCodePoint(cp.value)) return true;
+    }
+    return false;
+}
+
 }  // namespace ortt

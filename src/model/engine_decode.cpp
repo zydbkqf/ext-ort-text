@@ -7,6 +7,7 @@
 
 #include "engine_numeric.h"
 #include "text_error.h"
+#include "base/word_splitter.h"
 
 namespace ortt {
 
@@ -115,6 +116,10 @@ std::vector<WordPrediction> aggregatePunctRow(
     if (classes == 0) {
         throw TextError(TextErrorCode::InferenceFailed, "punctuation logits have an empty class axis");
     }
+    if (labelMap.size() != classes) {
+        throw TextError(TextErrorCode::ModelContractMismatch,
+                        "punctuation labelMap size does not match the class axis");
+    }
     std::vector<WordPrediction> words;
     Utf16ByteIndex units(text);
 
@@ -159,6 +164,14 @@ std::vector<WordPrediction> aggregatePunctRow(
         const int32_t wordId = wordIds[position];
         const Utf16Span &span = offsets[position];
         if (!isWordPosition(wordId, span)) {
+            flushRun();
+            pendingBreak = true;
+            continue;
+        }
+        // Pure punctuation / whitespace tokens are existing text structure, not
+        // words to recover a mark after; skip them so a preserved punctuation
+        // is never doubled by a new insertion.
+        if (!containsWordChar(units.slice(span.start, span.end))) {
             flushRun();
             pendingBreak = true;
             continue;

@@ -69,12 +69,40 @@ $roundTripOk = $stripped === $text;
 $repeatOk = $repeat['text'] === $result['text'] &&
     serialize($repeat['edits']) === serialize($result['edits']);
 
+// Existing punctuation must not be doubled: the punctuation token is skipped
+// rather than re-predicted, and the source stays recoverable after stripping.
+$withPunct = 'The cat sat on the mat.';
+$pRes = $punct->restore($withPunct);
+$pLen = rm_utf16_length($withPunct);
+$pOk = true;
+foreach ($pRes['edits'] as $e) {
+    if (!in_array($e['label'], $legal, true)) $pOk = false;
+    if ($e['position'] < 0 || $e['position'] > $pLen) $pOk = false;
+}
+$pNoDouble = strpos($pRes['text'], '..') === false &&
+             strpos($pRes['text'], ',,') === false &&
+             strpos($pRes['text'], '??') === false;
+$pRound = str_replace([',', '.', '?'], '', $pRes['text']) === $withPunct;
+
+// Supplementary-plane ideograph: offsets are UTF-16 code units (surrogate
+// pair counts as two), so no edit may exceed the UTF-16 length.
+$supp = 'The cat sat on the mat 𠀀';
+$sRes = $punct->restore($supp);
+$sLen = rm_utf16_length($supp);
+$sOk = true;
+foreach ($sRes['edits'] as $e) {
+    if ($e['position'] < 0 || $e['position'] > $sLen) $sOk = false;
+}
+$sRound = str_replace([',', '.', '?'], '', $sRes['text']) === $supp;
+
 echo 'roles=', implode(',', array_keys($assets)), "\n";
 echo 'labels=', $labelsOk ? 'yes' : 'no', ' n=', count($id2label), "\n";
 echo 'edits=', count($result['edits']), "\n";
 echo 'editsOk=', $editsOk && $positionsOk ? 'yes' : 'no', "\n";
 echo 'roundTripOk=', $roundTripOk ? 'yes' : 'no', "\n";
 echo 'repeatOk=', $repeatOk ? 'yes' : 'no', "\n";
+echo 'punctNoDouble=', $pNoDouble && $pOk && $pRound ? 'yes' : 'no', "\n";
+echo 'suppOffset=', $sOk && $sRound ? 'yes' : 'no', "\n";
 echo 'restored=', $result['text'], "\n";
 ?>
 --EXPECT--
@@ -84,4 +112,6 @@ edits=1
 editsOk=yes
 roundTripOk=yes
 repeatOk=yes
+punctNoDouble=yes
+suppOffset=yes
 restored=The cat sat on the mat.
