@@ -10,8 +10,9 @@
  * expectations.
  *
  * The tracked manifest ships with the source, so a missing or corrupt manifest,
- * or a missing required field, is a test-infrastructure error that FAILS the
- * PHPT. Only a missing weight file is an optional-asset condition that SKIPs.
+ * a missing model entry/field, or a malformed sha256 is a test-infrastructure
+ * error that FAILS the PHPT. Only the model weight file being absent is the
+ * optional-asset condition that SKIPs; a missing tokenizer or config FAILs.
  *
  * No mbstring dependency: the UTF-16 code-unit length is decoded from UTF-8 bytes
  * with the same surrogate-pair rule the extension uses.
@@ -41,9 +42,25 @@ function rm_manifest(): array
 }
 
 /**
- * True when every declared asset for the model exists on disk (SKIPIF probe).
- * A broken manifest or malformed entry throws (FAIL); only a missing weight
- * file returns false so the PHPT SKIPs.
+ * Validate one manifest entry: required path/sha256 present and the sha256 is a
+ * 64-char lowercase hex string. Returns the absolute asset path. Throws (FAIL)
+ * on a malformed entry.
+ */
+function rm_assert_entry(string $model, string $role, array $asset): string
+{
+    if (!isset($asset['path'], $asset['sha256'])) {
+        throw new RuntimeException("real-fixture: manifest entry $model/$role missing path or sha256");
+    }
+    if (!preg_match('/^[0-9a-f]{64}$/', $asset['sha256'])) {
+        throw new RuntimeException("real-fixture: manifest entry $model/$role sha256 is not a 64-char hex string");
+    }
+    return rm_fixture_root() . '/' . $asset['path'];
+}
+
+/**
+ * True when the model weight exists on disk (SKIPIF probe). A broken manifest,
+ * malformed entry, or a missing tokenizer/config throws (FAIL); only the
+ * optional model weight returning absent makes the PHPT SKIP.
  */
 function rm_assets_present(string $model): bool
 {
@@ -52,11 +69,12 @@ function rm_assets_present(string $model): bool
         throw new RuntimeException("real-fixture: manifest has no '$model' assets entry");
     }
     foreach ($manifest[$model]['assets'] as $role => $asset) {
-        if (!isset($asset['path'], $asset['sha256'])) {
-            throw new RuntimeException("real-fixture: manifest entry $model/$role missing path or sha256");
-        }
-        if (!is_file(rm_fixture_root() . '/' . $asset['path'])) {
-            return false;
+        $abs = rm_assert_entry($model, $role, $asset);
+        if (!is_file($abs)) {
+            if ($role === 'model') {
+                return false;
+            }
+            throw new RuntimeException("real-fixture: required $model/$role missing at {$asset['path']}");
         }
     }
     return true;
@@ -75,10 +93,7 @@ function rm_verify(string $model): array
     }
     $resolved = [];
     foreach ($manifest[$model]['assets'] as $role => $asset) {
-        if (!isset($asset['path'], $asset['sha256'])) {
-            throw new RuntimeException("real-fixture: manifest entry $model/$role missing path or sha256");
-        }
-        $abs = rm_fixture_root() . '/' . $asset['path'];
+        $abs = rm_assert_entry($model, $role, $asset);
         if (!is_file($abs)) {
             throw new RuntimeException("real-fixture: missing $model/$role at {$asset['path']}");
         }

@@ -510,12 +510,13 @@ These verify the real-model contract and decode path only; they do not assert a
 precision threshold. A periodic CPU-path job remains a later slice.
 
 The tracked `fixtures/real-model-manifest.json` pins each model, config and
-tokenizer asset by sha256. A missing weight file is the optional-asset
+tokenizer asset by sha256. Only a missing model weight is the optional-asset
 condition that SKIPs (so CI and clean installs do not download weights); a
-missing or corrupt manifest, a missing model entry, or a present asset whose
-hash does not match are test-infrastructure or model-drift failures that FAIL
-loudly, so a broken manifest or a swapped/re-exported model cannot silently
-skip the whole batch or reuse stale expectations. The assertions keep the deterministic semantic facts — labels,
+missing tokenizer or config, a missing or corrupt manifest, a missing model
+entry, a malformed sha256, or a present asset whose hash does not match are
+test-infrastructure or model-drift failures that FAIL loudly, so a broken
+manifest or a swapped/re-exported model cannot silently skip the whole batch or
+reuse stale expectations. The assertions keep the deterministic semantic facts — labels,
 entities, spans, tags and ranking order — and check probabilities only for
 finite, in-range values and the expected label/score relationship; they do not
 pin scores to four decimals, since ORT version, CPU instruction set, quantized
