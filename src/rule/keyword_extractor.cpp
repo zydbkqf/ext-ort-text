@@ -15,9 +15,15 @@ namespace ortt {
 std::string keywordNormalize(std::string_view term) {
     if (term.empty()) return {};
     utf8proc_uint8_t *dst = nullptr;
+    // NFC compose first, then case fold, so precomposed and decomposed forms
+    // (e.g. é U+00E9 vs e + U+0301) group to the same key.
     const utf8proc_ssize_t len = utf8proc_map(
         reinterpret_cast<const utf8proc_uint8_t*>(term.data()),
-        static_cast<utf8proc_ssize_t>(term.size()), &dst, UTF8PROC_CASEFOLD);
+        static_cast<utf8proc_ssize_t>(term.size()), &dst,
+        static_cast<utf8proc_option_t>(UTF8PROC_CASEFOLD | UTF8PROC_COMPOSE));
+    // The term has already been validated as UTF-8 upstream, so a negative
+    // return here means allocation/transformation failure; fall back to the
+    // raw term rather than dropping or corrupting it.
     if (len < 0 || dst == nullptr) {
         return std::string(term);
     }

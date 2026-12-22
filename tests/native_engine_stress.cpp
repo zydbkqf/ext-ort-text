@@ -420,6 +420,38 @@ int main() {
                   "second supplemental ideograph follows the first");
         }
 
+        // Latin runs and CJK ideographs split at the CJK boundary; offsets are
+        // contiguous and non-overlapping.
+        auto mixed = splitWords("abc猫狗def");
+        check(mixed.status == WordSplitStatus::Ok, "splitter accepts Latin/CJK mix");
+        check(mixed.tokens.size() == 4, "Latin head, two CJK chars, Latin tail");
+        if (mixed.tokens.size() == 4) {
+            check(mixed.tokens[0].text == "abc" && mixed.tokens[0].start == 0 &&
+                      mixed.tokens[0].end == 3,
+                  "Latin head stays one token");
+            check(mixed.tokens[1].text == "猫" && mixed.tokens[1].start == 3 &&
+                      mixed.tokens[1].end == 4,
+                  "first CJK char sits after the Latin head");
+            check(mixed.tokens[2].text == "狗" && mixed.tokens[2].start == 4 &&
+                      mixed.tokens[2].end == 5,
+                  "second CJK char follows the first");
+            check(mixed.tokens[3].text == "def" && mixed.tokens[3].start == 5 &&
+                      mixed.tokens[3].end == 8,
+                  "Latin tail stays one token");
+        }
+
+        // CJK Ext I (U+2EBF0, assigned in Unicode 15.1) is a single token
+        // spanning two UTF-16 units; CJK Ext J (U+323B0, Unicode 18) is still
+        // unassigned under the bundled 15.1 data and must not become a token.
+        auto extI = splitWords("\xF0\xAB\xAF\xB0");
+        check(extI.status == WordSplitStatus::Ok, "splitter accepts Ext I ideograph");
+        check(extI.tokens.size() == 1 && extI.tokens[0].start == 0 &&
+                  extI.tokens[0].end == 2,
+              "Ext I ideograph is one two-unit token");
+        auto extJ = splitWords("\xF0\xB2\x8E\xB0");
+        check(extJ.status == WordSplitStatus::Ok, "splitter rejects unassigned Ext J silently");
+        check(extJ.tokens.empty(), "unassigned Ext J code point is not a word token");
+
         // Strict UTF-8: overlong encoding, UTF-16 surrogate and out-of-range
         // code point are all rejected, not silently decoded.
         const std::string overlong = "\xC0\x80";

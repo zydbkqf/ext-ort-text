@@ -14,6 +14,16 @@ foreach ($out as $row) {
     echo $row['keyword'], " freq=", $row['frequency'], "\n";
 }
 
+// NFC compose then case fold: precomposed é (U+00E9) and decomposed
+// e + combining acute (U+0301) group to the same key.
+echo "---\n";
+$nfc = new KeywordExtractor();
+$nfc->load(["filterStopwords" => false]);
+$nfcOut = $nfc->extract("é e\xCC\x81", ["topK" => 10]);
+foreach ($nfcOut as $row) {
+    echo $row['keyword'], " freq=", $row['frequency'], "\n";
+}
+
 // A caller stopword given in uppercase matches the lowercase text.
 echo "---\n";
 $sw = new KeywordExtractor();
@@ -25,5 +35,7 @@ echo "remaining=", count($swOut), "\n";
 CAFÉ freq=2
 ПРИВЕТ freq=2
 ΑΒΓ freq=2
+---
+é freq=2
 ---
 remaining=0

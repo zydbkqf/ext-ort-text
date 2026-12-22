@@ -21,18 +21,26 @@ bool isCjkIdeograph(int32_t cp) {
            (cp >= 0x2CEB0 && cp <= 0x2EBEF) ||  // CJK Ext F
            (cp >= 0x2F800 && cp <= 0x2FA1F) ||  // Compatibility Supplement
            (cp >= 0x30000 && cp <= 0x3134F) ||  // CJK Ext G
-           (cp >= 0x31350 && cp <= 0x323AF);    // CJK Ext H
+           (cp >= 0x31350 && cp <= 0x323AF) ||  // CJK Ext H
+           (cp >= 0x2EBF0 && cp <= 0x2EE5F) ||  // CJK Ext I
+           (cp >= 0x323B0 && cp <= 0x3347F);    // CJK Ext J (Unicode 18)
 }
 
 bool isWordCodePoint(int32_t cp) {
     const utf8proc_category_t cat = utf8proc_category(static_cast<utf8proc_int32_t>(cp));
-    return cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LL ||
-           cat == UTF8PROC_CATEGORY_LT || cat == UTF8PROC_CATEGORY_LM ||
-           cat == UTF8PROC_CATEGORY_LO ||
-           cat == UTF8PROC_CATEGORY_MN || cat == UTF8PROC_CATEGORY_MC ||
-           cat == UTF8PROC_CATEGORY_ME ||
-           cat == UTF8PROC_CATEGORY_ND || cat == UTF8PROC_CATEGORY_NL ||
-           cat == UTF8PROC_CATEGORY_NO;
+    if (cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LL ||
+        cat == UTF8PROC_CATEGORY_LT || cat == UTF8PROC_CATEGORY_LM ||
+        cat == UTF8PROC_CATEGORY_LO ||
+        cat == UTF8PROC_CATEGORY_MN || cat == UTF8PROC_CATEGORY_MC ||
+        cat == UTF8PROC_CATEGORY_ME ||
+        cat == UTF8PROC_CATEGORY_ND || cat == UTF8PROC_CATEGORY_NL ||
+        cat == UTF8PROC_CATEGORY_NO) {
+        return true;
+    }
+    // Assigned CJK supplement-plane ideographs are still word chars; an
+    // unassigned block hole (Cn) is rejected, so an empty range slot is not
+    // treated as valid text.
+    return isCjkIdeograph(cp) && cat != UTF8PROC_CATEGORY_CN;
 }
 
 bool isApostrophe(int32_t cp) { return cp == 0x0027 || cp == 0x2019; }
@@ -66,7 +74,18 @@ WordSplitResult splitWords(std::string_view utf8) {
 
     size_t index = 0;
     while (index < points.size()) {
-        if (!isWordCodePoint(points[index].value)) {
+        const int32_t cur = points[index].value;
+        if (!isWordCodePoint(cur)) {
+            ++index;
+            continue;
+        }
+        // CJK ideographs are always single-character tokens, never joined with
+        // an adjacent Latin/digit run.
+        if (isCjkIdeograph(cur)) {
+            const Utf8CodePoint &p = points[index];
+            result.tokens.push_back(WordToken{
+                std::string(utf8.substr(p.byteStart, p.byteEnd - p.byteStart)),
+                p.utf16Start, p.utf16End});
             ++index;
             continue;
         }
@@ -74,26 +93,20 @@ WordSplitResult splitWords(std::string_view utf8) {
         size_t end = index;
         while (end + 1 < points.size()) {
             const Utf8CodePoint &next = points[end + 1];
+            if (isCjkIdeograph(next.value)) break;  // CJK boundary
             if (isWordCodePoint(next.value)) {
                 ++end;
                 continue;
             }
-            // Apostrophe keeps joining only when both sides are word chars.
+            // Apostrophe keeps joining only when both sides are word chars and
+            // neither side is a CJK ideograph.
             if (isApostrophe(next.value) && end + 2 < points.size() &&
+                !isCjkIdeograph(points[end + 2].value) &&
                 isWordCodePoint(points[end + 2].value)) {
                 end += 2;
                 continue;
             }
             break;
-        }
-        // CJK ideographs are single-character tokens in P0.
-        if (isCjkIdeograph(points[start].value)) {
-            const Utf8CodePoint &p = points[start];
-            result.tokens.push_back(WordToken{
-                std::string(utf8.substr(p.byteStart, p.byteEnd - p.byteStart)),
-                p.utf16Start, p.utf16End});
-            index = start + 1;
-            continue;
         }
         const Utf8CodePoint &first = points[start];
         const Utf8CodePoint &last = points[end];
