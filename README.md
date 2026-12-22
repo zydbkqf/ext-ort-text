@@ -489,15 +489,22 @@ single-logit classifier, softmax1 reranker, NLI, NER and POS) and load-time
 head-output rejection for a missing, rank-mismatched, wrong-dtype or width-mismatched
 head; they do not validate model accuracy or a real text/tokenizer pipeline.
 
-`027-ner-bert-real.phpt` is the one local, optional real-model case: it loads the
-quantized `Xenova/bert-base-NER` weights from `tests/fixtures/real-backlog/bert_ner/`
-(git-ignored third-party weights, not packaged) and runs the injected tokenizer,
-three-input BERT contract (`input_ids` / `attention_mask` / `token_type_ids`,
-int64, zero type ids) and BIO decoding end to end. The PHPT SKIPs when the model
-or config is absent, so CI and clean installs do not download it. It verifies the
-real BERT NER contract and decode path only; it does not assert a precision
-threshold, and the classifier / reranker / NLI / POS / Grammar real-model paths
-remain later slices.
+The optional real-model PHPTs load quantized third-party weights from
+`tests/fixtures/real-backlog/` (git-ignored, not packaged) and run the injected
+tokenizer, name-based input contract and decode path end to end. Each PHPT SKIPs
+when its model or config is absent, so CI and clean installs do not download
+weights:
+
+| PHPT | Head | Model | Contract covered |
+| --- | --- | --- | --- |
+| `027-ner-bert-real.phpt` | NER | `Xenova/bert-base-NER` | three-input BERT (`input_ids` / `attention_mask` / `token_type_ids`, int64, zero type ids), BIO decoding |
+| `028-cls-sst2-real.phpt` | Classifier | `Xenova/distilbert-base-uncased-finetuned-sst-2-english` | two-class softmax, ids + mask (no type ids) |
+| `029-rerank-msmarco-real.phpt` | Reranker | `Xenova/ms-marco-MiniLM-L-6-v2` | cross-encoder query/document pairs, pair type ids, raw logit scores |
+| `030-nli-deberta-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | three-class pair adjudication, label-order mapped by name, both directions |
+
+These verify the real-model contract and decode path only; they do not assert a
+precision threshold. The POS and Grammar heads, a wider multi-class classifier,
+and a periodic CPU-path job remain later slices.
 
 CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
 it checks out the sibling `ext-onnxruntime` core, builds both the core and this
@@ -506,7 +513,6 @@ suite. A separate advisory Windows 2025 job (PHP 8.5) reproduces the MSVC cargo
 staticlib build and module link; it installs Hunspell through vcpkg
 (`hunspell:x64-windows`, dynamic import library) and configures with
 `--with-hunspell=<vcpkg installed root>` to exercise the MSVC Hunspell backend
-linkage. It is not a release blocker. The 027 NER real-model case runs only when
-its local weights are present; classifier / reranker / NLI / POS / Grammar
-real-model end-to-end tests and a periodic CPU-path job are later slices. PHPTs
-skip when the extension or a required asset is absent.
+linkage. It is not a release blocker. The real-model PHPTs run only when their
+local weights are present; the POS / Grammar heads and a periodic CPU-path job
+are later slices. PHPTs skip when the extension or a required asset is absent.

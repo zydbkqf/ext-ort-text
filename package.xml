@@ -214,6 +214,9 @@
    <file name="tests/025-hunspell.phpt" role="test"/>
    <file name="tests/026-text-heads.phpt" role="test"/>
    <file name="tests/027-ner-bert-real.phpt" role="test"/>
+   <file name="tests/028-cls-sst2-real.phpt" role="test"/>
+   <file name="tests/029-rerank-msmarco-real.phpt" role="test"/>
+   <file name="tests/030-nli-deberta-real.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
