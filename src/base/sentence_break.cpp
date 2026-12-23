@@ -125,6 +125,19 @@ bool isClosingParen(int32_t cp) {
            cp == 0xFF3D || cp == 0xFF5D;
 }
 
+// Opening quotes/brackets that may frame the sentence after an abbreviation
+// period (`etc. "Next..."`, `etc. (Next...)`); skipped when probing the next
+// real word.
+bool isOpeningQuote(int32_t cp) {
+    return cp == '"' || cp == '\'' || cp == 0x201C || cp == 0x2018 ||
+           cp == 0x300C || cp == 0x300E || cp == 0x00AB || cp == 0x2039;
+}
+
+bool isOpeningParen(int32_t cp) {
+    return cp == '(' || cp == '[' || cp == '{' || cp == 0xFF08 ||
+           cp == 0xFF3B || cp == 0xFF5B;
+}
+
 // Full Unicode White_Space property: ASCII separator controls, NEL (U+0085,
 // a Cc control that is not a Zs/ZL/ZP category), and every Zs/ZL/ZP separator
 // category from utf8proc.
@@ -138,16 +151,18 @@ bool isWhitespace(int32_t cp) {
            cat == UTF8PROC_CATEGORY_ZP;
 }
 
-// After an abbreviation period, skip whitespace and any trailing closing quote
-// or bracket; true when the next real code point starts a capitalized word
-// (Lu/Lt), which reads as a fresh sentence rather than a continuation. A
-// trailing period with nothing after it returns false, so a sentence-ending
-// discourse abbreviation does not split into a bare fragment.
+// After an abbreviation period, skip whitespace and any opening/closing quote
+// or bracket framing the next sentence; true when the next real code point
+// starts a capitalized word (Lu/Lt), which reads as a fresh sentence rather
+// than a continuation. A trailing period with nothing after it returns false,
+// so a sentence-ending discourse abbreviation does not split into a bare
+// fragment.
 bool looksLikeSentenceStart(const std::vector<Utf8CodePoint> &points, size_t dot) {
     size_t j = dot + 1;
     while (j < points.size()) {
         const int32_t cp = points[j].value;
-        if (isWhitespace(cp) || isClosingQuote(cp) || isClosingParen(cp)) {
+        if (isWhitespace(cp) || isClosingQuote(cp) || isClosingParen(cp) ||
+            isOpeningQuote(cp) || isOpeningParen(cp)) {
             ++j;
             continue;
         }
@@ -216,10 +231,11 @@ SentenceBreakResult splitSentences(std::string_view utf8) {
                 endIdx = i;
                 ++i;
                 // Absorb the whole trailing run of further terminators and
-                // closing quotes into this sentence; they must not open a new
-                // bare-punctuation sentence.
+                // closing quotes/brackets into this sentence; they must not
+                // open a new bare-punctuation sentence.
                 while (i < points.size() &&
-                       (isSentenceTerminator(points[i].value) || isClosingQuote(points[i].value))) {
+                       (isSentenceTerminator(points[i].value) || isClosingQuote(points[i].value) ||
+                        isClosingParen(points[i].value))) {
                     endIdx = i;
                     ++i;
                 }

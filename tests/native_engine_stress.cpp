@@ -986,6 +986,12 @@ int main() {
         auto phdCap = splitSentences("She earned a Ph.D. She left.");
         check(phdCap.status == SentenceBreakStatus::Ok && phdCap.spans.size() == 2,
               "Ph.D. splits before a capitalized next sentence");
+        auto etcQuote = splitSentences("We bought apples, etc. \"Next, we bought pears.\"");
+        check(etcQuote.status == SentenceBreakStatus::Ok && etcQuote.spans.size() == 2,
+              "discourse abbreviation splits before a quoted capitalized sentence");
+        auto etcParen = splitSentences("We bought apples, etc. (Next, we bought pears.)");
+        check(etcParen.status == SentenceBreakStatus::Ok && etcParen.spans.size() == 2,
+              "discourse abbreviation splits before a parenthesized capitalized sentence");
         auto quoted = splitSentences("He said, \"Stop!\" Then left.");
         check(quoted.status == SentenceBreakStatus::Ok && quoted.spans.size() == 2,
               "closing quote stays in the first sentence, next still splits");
