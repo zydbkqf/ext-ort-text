@@ -24,6 +24,7 @@ extern "C" {
 #include "id_batch.h"
 #include "model/backend_contract.h"
 #include "model/model_runner.h"
+#include "model/engine_numeric.h"
 #include "capability_report.h"
 #include "text_error.h"
 #include "zval_parse.h"
@@ -45,6 +46,9 @@ extern "C" {
 #include "morph/en_rules.h"
 #include "base/asset_path.h"
 #include "base/sha256.h"
+#include "base/utf8_offset.h"
+#include "base/grapheme.h"
+#include "base/sentence_spans.h"
 #include "base/word_splitter.h"
 #include "base/sentence_break.h"
 #include "dependency/dependency_types.h"
@@ -523,6 +527,15 @@ static void ZEND_FASTCALL zendSegment(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
+/* ---- SentenceSegmenter::availableBuiltinLanguages --------------------- */
+
+static void ZEND_FASTCALL zendSegmenterBuiltinLanguages(INTERNAL_FUNCTION_PARAMETERS) {
+    array_init(return_value);
+    for (const std::string &language : ortt::availableBuiltinLanguages()) {
+        add_next_index_stringl(return_value, language.c_str(), language.size());
+    }
+}
+
 struct KeywordState {
     ortt::KeywordOptions options;
     ortt::KeywordCorpus corpus;
@@ -589,6 +602,17 @@ static void ZEND_FASTCALL zendKeywordLoad(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
+static void fillKeywordRow(zval &row, const ortt::KeywordCandidate &candidate) {
+    array_init(&row);
+    add_assoc_stringl_ex(&row, "keyword", 7, candidate.keyword.c_str(), candidate.keyword.size());
+    add_assoc_double_ex(&row, "score", 5, candidate.score);
+    add_assoc_double_ex(&row, "tf", 2, candidate.tf);
+    add_assoc_double_ex(&row, "idf", 3, candidate.idf);
+    add_assoc_long_ex(&row, "start", 5, candidate.start);
+    add_assoc_long_ex(&row, "end", 3, candidate.end);
+    add_assoc_long_ex(&row, "frequency", 9, candidate.frequency);
+}
+
 static void ZEND_FASTCALL zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
     zval *text;
     zval *options = nullptr;
@@ -624,15 +648,57 @@ static void ZEND_FASTCALL zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
         array_init(return_value);
         for (const ortt::KeywordCandidate &candidate : candidates) {
             zval row;
-            array_init(&row);
-            add_assoc_stringl_ex(&row, "keyword", 7, candidate.keyword.c_str(), candidate.keyword.size());
-            add_assoc_double_ex(&row, "score", 5, candidate.score);
-            add_assoc_double_ex(&row, "tf", 2, candidate.tf);
-            add_assoc_double_ex(&row, "idf", 3, candidate.idf);
-            add_assoc_long_ex(&row, "start", 5, candidate.start);
-            add_assoc_long_ex(&row, "end", 3, candidate.end);
-            add_assoc_long_ex(&row, "frequency", 9, candidate.frequency);
+            fillKeywordRow(row, candidate);
             add_next_index_zval(return_value, &row);
+        }
+        backend->state().releaseRun();
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void ZEND_FASTCALL zendExtractMany(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *documents;
+    zval *options = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
+        Z_PARAM_ARRAY(documents)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(options)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        auto state = keywordState(backend);
+        ortt::KeywordOptions opt = state != nullptr ? state->options : ortt::KeywordOptions{};
+        if (options != nullptr) {
+            zval *topK = zend_hash_str_find(Z_ARRVAL_P(options), "topK", sizeof("topK") - 1);
+            if (topK != nullptr && Z_TYPE_P(topK) == IS_LONG) {
+                const zend_long v = Z_LVAL_P(topK);
+                if (v < 0) throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "topK must be non-negative");
+                opt.topK = static_cast<size_t>(v);
+            }
+        }
+
+        const auto list = ortt::parseStringList(documents, "documents");
+        backend->state().admitRun();
+        admitted = true;
+        const auto batches = ortt::extractKeywordsBatch(list, opt);
+        array_init(return_value);
+        for (const auto &candidates : batches) {
+            zval group;
+            array_init(&group);
+            for (const ortt::KeywordCandidate &candidate : candidates) {
+                zval row;
+                fillKeywordRow(row, candidate);
+                add_next_index_zval(&group, &row);
+            }
+            add_next_index_zval(return_value, &group);
         }
         backend->state().releaseRun();
     } catch (...) {
@@ -1475,7 +1541,11 @@ static void ZEND_FASTCALL zendTokenizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
 // external paths up front and rejects with FEATURE_UNAVAILABLE.
 
 struct LidState {
+    static constexpr size_t kDefaultMinLength = 10;
+
     std::shared_ptr<ortt::FasttextLidAdapter> adapter;
+    size_t minLength = kDefaultMinLength;
+    std::string modelDigest;
 };
 
 static std::shared_ptr<LidState> lidState(ortt::ModelBackend *backend) {
@@ -1710,9 +1780,21 @@ static void ZEND_FASTCALL zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
         const ortt::ModelPath model = shellRequirePath(ht, "model", "model");
         const std::string bytes = ortt::readAssetBytes(model, "model");
 
+        size_t minLength = LidState::kDefaultMinLength;
+        if (zval *v = zend_hash_str_find(ht, "minLength", sizeof("minLength") - 1);
+            v != nullptr && !Z_ISUNDEF_P(v)) {
+            if (Z_TYPE_P(v) != IS_LONG || Z_LVAL_P(v) < 0) {
+                throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                      "minLength must be a non-negative integer");
+            }
+            minLength = static_cast<size_t>(Z_LVAL_P(v));
+        }
+
         auto adapter = ortt::FasttextLidAdapter::create(bytes);
         auto state = std::make_shared<LidState>();
         state->adapter = std::move(adapter);
+        state->minLength = minLength;
+        state->modelDigest = ortt::sha256Hex(bytes);
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
@@ -1781,6 +1863,136 @@ static void ZEND_FASTCALL zendLidDetect(INTERNAL_FUNCTION_PARAMETERS) {
             add_next_index_zval(&results, &row);
         }
         add_assoc_zval(return_value, "results", &results);
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
+static void ZEND_FASTCALL zendLidDetectSentences(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *text;
+    zval *segments;
+    zval *options = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_ZVAL(text)
+        Z_PARAM_ARRAY(segments)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(options)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = ruleBackend(getThis(), false);
+        shellCheckNotLoaded(backend);
+        auto state = lidState(backend);
+        if (state == nullptr || state->adapter == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "detectSentences() needs a loaded model");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
+        std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+
+        size_t minLength = state->minLength;
+        bool hasOverride = false;
+        if (options != nullptr) {
+            if (zval *v = zend_hash_str_find(Z_ARRVAL_P(options), "minLength", sizeof("minLength") - 1);
+                v != nullptr && !Z_ISUNDEF_P(v)) {
+                hasOverride = true;
+                if (Z_TYPE_P(v) != IS_LONG || Z_LVAL_P(v) < 0) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                          "minLength must be a non-negative integer");
+                }
+                minLength = static_cast<size_t>(Z_LVAL_P(v));
+            }
+        }
+
+        std::vector<ortt::SentenceSpanIn> spans;
+        HashTable *segTable = Z_ARRVAL_P(segments);
+        spans.reserve(static_cast<size_t>(zend_hash_num_elements(segTable)));
+        size_t segIndex = 0;
+        zval *entry = nullptr;
+        ZEND_HASH_FOREACH_VAL(segTable, entry) {
+            if (Z_TYPE_P(entry) != IS_ARRAY) {
+                throw ortt::TextError(ortt::TextErrorCode::InvalidInput,
+                                      "segments[" + std::to_string(segIndex) + "] must be an array");
+            }
+            HashTable *eh = Z_ARRVAL_P(entry);
+            zval *startZ = zend_hash_str_find(eh, "start", sizeof("start") - 1);
+            zval *endZ = zend_hash_str_find(eh, "end", sizeof("end") - 1);
+            if (startZ == nullptr || endZ == nullptr || Z_TYPE_P(startZ) != IS_LONG ||
+                Z_TYPE_P(endZ) != IS_LONG) {
+                throw ortt::TextError(ortt::TextErrorCode::InvalidInput,
+                                      "segments[" + std::to_string(segIndex) +
+                                          "] must hold integer offsets");
+            }
+            ortt::SentenceSpanIn span;
+            span.start = static_cast<int32_t>(Z_LVAL_P(startZ));
+            span.end = static_cast<int32_t>(Z_LVAL_P(endZ));
+            spans.push_back(span);
+            ++segIndex;
+        }
+        ZEND_HASH_FOREACH_END();
+
+        const ortt::SpanCheck check = ortt::checkSentenceSpans(spans, textStr);
+        if (check.error != ortt::SpanCheckError::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, check.detail());
+        }
+
+        ortt::Utf16ByteIndex units(textStr);
+
+        array_init(return_value);
+        zval sentences;
+        array_init(&sentences);
+        for (const ortt::SentenceSpanIn &span : spans) {
+            const std::string slice(units.slice(span.start, span.end));
+            zval row;
+            array_init(&row);
+            add_assoc_stringl_ex(&row, "text", 4, slice.c_str(), slice.size());
+            add_assoc_long_ex(&row, "start", 5, span.start);
+            add_assoc_long_ex(&row, "end", 3, span.end);
+
+            const int64_t clusters = ortt::graphemeCount(slice);
+            std::string status;
+            if (minLength > 0 && clusters < static_cast<int64_t>(minLength)) {
+                status = "below-min-length";
+                add_assoc_null(&row, "language");
+                add_assoc_null(&row, "confidence");
+            } else {
+                backend->state().admitRun();
+                admitted = true;
+                const auto predictions = state->adapter->predict(slice, 1);
+                backend->state().releaseRun();
+                admitted = false;
+                if (predictions.empty()) {
+                    status = "no-prediction";
+                    add_assoc_null(&row, "language");
+                    add_assoc_null(&row, "confidence");
+                } else {
+                    status = "predicted";
+                    add_assoc_stringl_ex(&row, "language", 8, predictions[0].code.c_str(),
+                                          predictions[0].code.size());
+                    add_assoc_double_ex(&row, "confidence", 10, predictions[0].score);
+                }
+            }
+            add_assoc_stringl_ex(&row, "status", 6, status.c_str(), status.size());
+            add_next_index_zval(&sentences, &row);
+        }
+        add_assoc_zval(return_value, "sentences", &sentences);
+
+        zval provenance;
+        array_init(&provenance);
+        add_assoc_stringl_ex(&provenance, "modelArtifactDigest", 19, state->modelDigest.c_str(),
+                             state->modelDigest.size());
+        add_assoc_double_ex(&provenance, "minLength", 9, static_cast<double>(minLength));
+        add_assoc_stringl_ex(&provenance, "graphemeRevision", 16, ortt::kGraphemeRevision,
+                             std::strlen(ortt::kGraphemeRevision));
+        add_assoc_stringl_ex(&provenance, "algorithm", 9, "lid-v1", 6);
+        add_assoc_zval(return_value, "provenance", &provenance);
     } catch (...) {
         if (backend != nullptr && admitted) backend->state().releaseRun();
         convertCppException();
@@ -2475,14 +2687,22 @@ ortt::NerAggregation optionAggregation(HashTable *options, ortt::NerAggregation 
     throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "aggregation must be simple|first|max");
 }
 
-std::string optionPrefix(const ortt::BackendContract &contract, HashTable *options) {
-    if (options == nullptr) return contract.prefixDefault;
-    zval *v = zend_hash_str_find(options, "kind", sizeof("kind") - 1);
-    if (v == nullptr || Z_ISUNDEF_P(v) || Z_TYPE_P(v) != IS_STRING) return contract.prefixDefault;
-    const std::string kind(Z_STRVAL_P(v), Z_STRLEN_P(v));
+static std::string prefixForKind(const ortt::BackendContract &contract, const std::string &kind) {
+    if (kind.empty()) return contract.prefixDefault;
     if (kind == "query") return contract.prefixQuery.empty() ? contract.prefixDefault : contract.prefixQuery;
     if (kind == "passage") return contract.prefixPassage.empty() ? contract.prefixDefault : contract.prefixPassage;
     throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "kind must be query or passage");
+}
+
+static std::string kindFromOptions(HashTable *options, const char *key) {
+    if (options == nullptr) return {};
+    zval *v = zend_hash_str_find(options, key, std::strlen(key));
+    if (v == nullptr || Z_ISUNDEF_P(v) || Z_TYPE_P(v) != IS_STRING) return {};
+    return std::string(Z_STRVAL_P(v), Z_STRLEN_P(v));
+}
+
+std::string optionPrefix(const ortt::BackendContract &contract, HashTable *options) {
+    return prefixForKind(contract, kindFromOptions(options, "kind"));
 }
 
 void validateReferences(const std::vector<std::string> &references) {
@@ -3051,6 +3271,66 @@ static void ZEND_FASTCALL zendEncoderEncode(INTERNAL_FUNCTION_PARAMETERS) {
     }
 }
 
+static void ZEND_FASTCALL zendEncoderSimilarity(INTERNAL_FUNCTION_PARAMETERS) {
+    zval *a;
+    zval *b;
+    zval *options = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_ZVAL(a)
+        Z_PARAM_ZVAL(b)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(options)
+    ZEND_PARSE_PARAMETERS_END();
+
+    ortt::ModelBackend *backend = nullptr;
+    bool admitted = false;
+    try {
+        backend = modelBackend(getThis(), false);
+        auto state = modelTokenizerState(backend);
+        if (state == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "text entry needs a loaded tokenizer");
+        }
+        if (Z_TYPE_P(a) != IS_STRING || Z_TYPE_P(b) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "similarity() needs two strings");
+        }
+        std::string aStr(Z_STRVAL_P(a), Z_STRLEN_P(a));
+        std::string bStr(Z_STRVAL_P(b), Z_STRLEN_P(b));
+        if (ortt::validateUtf8(aStr) != ortt::OffsetMapStatus::Ok ||
+            ortt::validateUtf8(bStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
+
+        const auto &contract = backend->contract();
+        if (contract.maxBatchSize < 2) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "similarity() needs a model that accepts a batch of two");
+        }
+        HashTable *opt = options != nullptr ? Z_ARRVAL_P(options) : nullptr;
+        const std::string prefixA = prefixForKind(contract, kindFromOptions(opt, "kindA"));
+        const std::string prefixB = prefixForKind(contract, kindFromOptions(opt, "kindB"));
+        const std::string rowA = prefixA.empty() ? aStr : prefixA + aStr;
+        const std::string rowB = prefixB.empty() ? bStr : prefixB + bStr;
+
+        backend->state().admitRun();
+        admitted = true;
+        ortt::IdBatch batch =
+            buildTextBatch(*state->adapter, contract, {rowA, rowB}, std::string(), false);
+        auto out = ortt::runEncoder(backend->sessionRef(), contract, batch);
+        if (out.rows.size() < 2) {
+            throw ortt::TextError(ortt::TextErrorCode::InferenceFailed,
+                                  "the model did not return both rows");
+        }
+        const double score =
+            ortt::cosineSimilarity(out.rows[0].data(), out.rows[1].data(), out.dimension);
+        backend->state().releaseRun();
+        admitted = false;
+        RETURN_DOUBLE(score);
+    } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
+        convertCppException();
+    }
+}
+
 static void ZEND_FASTCALL zendClassifierClassify(INTERNAL_FUNCTION_PARAMETERS) {
     zval *texts;
     zval *options = nullptr;
@@ -3583,6 +3863,12 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_text_options, 0, 0, 1)
     ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO_EX(arginfo_text_segments_options, 0, 0, 2)
+    ZEND_ARG_INFO(0, text)
+    ZEND_ARG_INFO(0, segments)
+    ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_INFO_EX(arginfo_text, 0, 0, 1)
     ZEND_ARG_INFO(0, text)
 ZEND_END_ARG_INFO()
@@ -3605,6 +3891,12 @@ ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_INFO_EX(arginfo_generate, 0, 0, 2)
     ZEND_ARG_INFO(0, lemma)
     ZEND_ARG_INFO(0, features)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_similarity, 0, 0, 2)
+    ZEND_ARG_INFO(0, a)
+    ZEND_ARG_INFO(0, b)
+    ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
 /* ---- Capability report (static entry) ---------------------------------- */
@@ -3737,6 +4029,7 @@ static void ZEND_FASTCALL zendCapabilities(INTERNAL_FUNCTION_PARAMETERS) {
 const zend_function_entry encoder_methods[] = {
     MODEL_METHODS(zendEncoderLoad, zendEncoderEncodeIds, "encodeIds")
     {"encode", zendEncoderEncode, arginfo_texts, 0, 0},
+    {"similarity", zendEncoderSimilarity, arginfo_similarity, 0, 0},
     PHP_FE_END
 };
 const zend_function_entry classifier_methods[] = {
@@ -3808,6 +4101,7 @@ const zend_function_entry segmenter_methods[] = {
     {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
     {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
     {"segment", zendSegment, arginfo_segment, 0, 0},
+    {"availableBuiltinLanguages", zendSegmenterBuiltinLanguages, arginfo_noargs, 0, 0},
     PHP_FE_END
 };
 const zend_function_entry keyword_methods[] = {
@@ -3815,6 +4109,7 @@ const zend_function_entry keyword_methods[] = {
     {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
     {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
     {"extract", zendExtractKeywords, arginfo_text_options, 0, 0},
+    {"extractMany", zendExtractMany, arginfo_texts, 0, 0},
     PHP_FE_END
 };
 const zend_function_entry summarizer_methods[] = {
@@ -3880,6 +4175,7 @@ const zend_function_entry lid_methods[] = {
     {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
     {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
     {"detect", zendLidDetect, arginfo_text_options, 0, 0},
+    {"detectSentences", zendLidDetectSentences, arginfo_text_segments_options, 0, 0},
     PHP_FE_END
 };
 const zend_function_entry cjk_methods[] = {

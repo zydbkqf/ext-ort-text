@@ -159,4 +159,19 @@ std::vector<KeywordCandidate> extractKeywords(const std::string &text,
     return out;
 }
 
+std::vector<std::vector<KeywordCandidate>> extractKeywordsBatch(
+    const std::vector<std::string> &documents, const KeywordOptions &options) {
+    std::vector<std::vector<KeywordCandidate>> out;
+    out.reserve(documents.size());
+    if (options.topK == 0) {
+        for (size_t i = 0; i < documents.size(); ++i) out.push_back({});
+        return out;
+    }
+    const KeywordCorpus corpus = buildKeywordCorpus(documents, options);
+    for (const std::string &document : documents) {
+        out.push_back(extractKeywords(document, options, &corpus));
+    }
+    return out;
+}
+
 }  // namespace ortt

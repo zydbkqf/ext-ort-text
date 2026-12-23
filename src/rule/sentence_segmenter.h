@@ -20,6 +20,9 @@ struct Segment {
 
 std::vector<Segment> segmentText(const std::string &text);
 
+/* Builtin abbreviation-table languages, primary BCP-47 tags only. */
+std::vector<std::string> availableBuiltinLanguages();
+
 }  // namespace ortt
 
 #endif  // ORTT_SENTENCE_SEGMENTER_H

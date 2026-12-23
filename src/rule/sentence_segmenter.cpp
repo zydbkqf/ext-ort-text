@@ -28,4 +28,8 @@ std::vector<Segment> segmentText(const std::string &text) {
     return out;
 }
 
+std::vector<std::string> availableBuiltinLanguages() {
+    return {"en"};
+}
+
 }  // namespace ortt

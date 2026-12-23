@@ -63,6 +63,11 @@ std::vector<KeywordCandidate> extractKeywords(const std::string &text,
                                                const KeywordOptions &options,
                                                const KeywordCorpus *corpus = nullptr);
 
+/* Batch TF-IDF: IDF is computed over this call's document list; each document
+ * is ranked against the shared corpus. */
+std::vector<std::vector<KeywordCandidate>> extractKeywordsBatch(
+    const std::vector<std::string> &documents, const KeywordOptions &options);
+
 }  // namespace ortt
 
 #endif  // ORTT_KEYWORD_EXTRACTOR_H
