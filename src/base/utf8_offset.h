@@ -57,7 +57,8 @@ struct Utf8CodePoint {
 /* Strict UTF-8 validation; returns the failing byte index when invalid. */
 OffsetMapStatus validateUtf8(std::string_view utf8, size_t *errorByte = nullptr);
 
-/* True when every code point is whitespace or a Unicode separator (ZS/ZL/ZP). */
+/* True when every code point is whitespace: ASCII separator controls, NEL
+ * (U+0085), and every Unicode separator (ZS/ZL/ZP) category. */
 bool isBlankText(std::string_view utf8);
 
 /*

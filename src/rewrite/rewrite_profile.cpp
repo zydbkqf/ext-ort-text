@@ -1,17 +1,11 @@
 #include "rewrite/rewrite_profile.h"
 
+#include "base/utf8_offset.h"
 #include "text_error.h"
 
 namespace ortt {
 
 namespace {
-
-bool isWhitespaceOnly(std::string_view text) {
-    for (char c : text) {
-        if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v') return false;
-    }
-    return true;
-}
 
 void encodeOrThrow(const TokenizerAdapter &tokenizer, std::string_view text, TokenizedSequence &out) {
     const TokenizerError error = tokenizer.encode(text, /*addSpecialTokens=*/false, out);
@@ -36,7 +30,7 @@ void encodeOrThrow(const TokenizerAdapter &tokenizer, std::string_view text, Tok
 
 RewriteResult rewriteSentence(Seq2SeqEngine &engine, const TokenizerAdapter &tokenizer,
                               const RewriteConfig &config, std::string_view text) {
-    if (text.empty() || isWhitespaceOnly(text)) {
+    if (text.empty() || isBlankText(text)) {
         throw TextError(TextErrorCode::EmptyText, "the sentence to rewrite is empty");
     }
 
@@ -59,14 +53,23 @@ RewriteResult rewriteSentence(Seq2SeqEngine &engine, const TokenizerAdapter &tok
     const Seq2SeqResult decoded = engine.run(request);
 
     RewriteResult result;
+    // Budget exhausted: return the source verbatim without a decode pass over an
+    // incomplete prefix; that decode could only fail or produce a fragment.
+    if (decoded.finish == Seq2SeqFinish::MaxNewTokens) {
+        const RewriteFallback fallback = applyRewriteFallback(text, decoded.finish, true);
+        result.text = fallback.source;
+        result.truncated = true;
+        result.guard = RewriteOutputGuard::None;
+        return result;
+    }
+
     std::string rewritten;
     const bool decodeOk =
         tokenizer.decode(decoded.ids, /*skipSpecialTokens=*/true, rewritten) == TokenizerError::None;
     const RewriteFallback fallback = applyRewriteFallback(text, decoded.finish, decodeOk);
-    if (fallback.truncated || fallback.decodeFailed) {
+    if (fallback.decodeFailed) {
         result.text = fallback.source;
-        result.truncated = fallback.truncated;
-        result.decodeFailed = fallback.decodeFailed;
+        result.decodeFailed = true;
         result.guard = RewriteOutputGuard::None;
         return result;
     }

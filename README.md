@@ -369,11 +369,13 @@ No ABI handle or borrowed pointer survives the call.
   long generation or large models. The caller passes a sentence, not a prompt;
   `promptPrefix` is prepended verbatim when the catalog entry needs a task
   prefix. The source is encoded without special tokens and the source eos id is
-  appended before the encoder runs. A source that is empty or whitespace-only
-  is rejected before the encoder runs with `EMPTY_TEXT`.
+  appended before the encoder runs. A source that is empty or whitespace-only —
+  the full Unicode `White_Space` property (ASCII separator controls, NEL and
+  Zs/ZL/ZP separators) — is rejected before the encoder runs with `EMPTY_TEXT`.
 
   The decoder stops on `eos` or when `maxNewTokens` is reached. A budget cut
-  (`truncated`) or an untokenizable decode (`decodeFailed`) returns the
+  (`truncated`) returns the source verbatim without a decode pass over the
+  incomplete prefix; an untokenizable decode (`decodeFailed`) returns the
   original sentence rather than a half-decoded string: a partial correction
   shown as a fix is worse than no correction. The only output guard strips a
   stray trailing ellipsis the source did not have (restoring the source's

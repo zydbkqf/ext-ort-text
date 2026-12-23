@@ -64,12 +64,17 @@ $swapOut = loadRewriter($tok, "$fixtures/rw_encoder.onnx",
                          "$fixtures/rw_decoder_swap_outputs.onnx");
 $swappedOut = $swapOut->rewrite('hello world');
 
-// A whitespace-only source is rejected before any encoder/decoder run.
-$blankOk = false;
-try {
-    $baseline->rewrite("   \t\n\r");
-} catch (\OnnxRuntime\Text\TextException $t) {
-    $blankOk = explode(':', $t->getMessage())[0] === 'EMPTY_TEXT';
+// A whitespace-only source (ASCII or Unicode separator) is rejected before
+// any encoder/decoder run: NBSP, EM SPACE, IDEOGRAPHIC SPACE and NEL.
+$blankCases = ["   \t\n\r", "\u{00A0}", "\u{2003}", "\u{3000}", "\u{0085}"];
+$blankOk = true;
+foreach ($blankCases as $ws) {
+    try {
+        $baseline->rewrite($ws);
+        $blankOk = false;
+    } catch (\OnnxRuntime\Text\TextException $t) {
+        if (explode(':', $t->getMessage())[0] !== 'EMPTY_TEXT') $blankOk = false;
+    }
 }
 
 // Budget cut: a non-eos token wins every step and the one-token budget runs

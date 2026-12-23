@@ -85,13 +85,14 @@ GreedyOutcome greedyDecode(const GreedySettings &settings, const LogitsFn &nextL
 RewriteFallback applyRewriteFallback(std::string_view source, Seq2SeqFinish finish,
                                      bool decodeOk) {
     RewriteFallback fallback;
-    fallback.source.assign(source);
     if (finish == Seq2SeqFinish::MaxNewTokens) {
         fallback.truncated = true;
+        fallback.source.assign(source);
         return fallback;
     }
     if (!decodeOk) {
         fallback.decodeFailed = true;
+        fallback.source.assign(source);
     }
     return fallback;
 }

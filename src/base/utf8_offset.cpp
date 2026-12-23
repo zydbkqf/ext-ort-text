@@ -214,7 +214,8 @@ bool isBlankText(std::string_view utf8) {
             static_cast<utf8proc_ssize_t>(utf8.size() - byte), &cp);
         if (read <= 0) return false;
         byte += static_cast<size_t>(read);
-        if (cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' || cp == '\v') {
+        if (cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' || cp == '\v' ||
+            cp == 0x0085) {  // NEL, a Cc control that is not a Zs/ZL/ZP separator
             continue;
         }
         const auto category = utf8proc_category(cp);

@@ -1137,7 +1137,8 @@ int main() {
                   "rewrite: decode failure falls back to the source");
 
             auto ok = applyRewriteFallback("hello world", Seq2SeqFinish::Eos, true);
-            check(!ok.truncated && !ok.decodeFailed, "rewrite: eos decode has no fallback");
+            check(!ok.truncated && !ok.decodeFailed && ok.source.empty(),
+                  "rewrite: eos decode has no fallback and no source copy");
         }
 
         // Output guard.
