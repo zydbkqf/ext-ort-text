@@ -482,7 +482,8 @@ std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &cont
 }
 
 MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
-                            const IdBatch &batch, const MatchThresholds &thresholds) {
+                            const IdBatch &batch, const MatchThresholds &thresholds,
+                            const std::vector<PairBudget> *budgets) {
     if (batch.batchSize % 2 != 0) {
         throw TextError(TextErrorCode::InvalidInput,
                         "nli batch must hold an even number of interleaved forward/backward rows");
@@ -533,6 +534,11 @@ MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
         pair.fwdContradiction = all[i].contradiction;
         pair.bwdEntailment = all[i + 1].entailment;
         pair.bwdContradiction = all[i + 1].contradiction;
+        if (budgets != nullptr && i / 2 < budgets->size()) {
+            const PairBudget &budget = (*budgets)[i / 2];
+            pair.answerTruncated = budget.answerTruncated;
+            pair.referenceTruncated = budget.referenceTruncated;
+        }
         pairs.push_back(pair);
     }
     return decideMatch(pairs, thresholds, contract.matchDirection);

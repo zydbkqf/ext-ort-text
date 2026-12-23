@@ -28,6 +28,7 @@ sources="src/model/engine_numeric.cpp \
 src/model/engine_decode.cpp \
 src/model/engine_score.cpp \
 src/model/engine_match.cpp \
+src/model/pair_budget.cpp \
 src/id_batch.cpp \
 src/rule/graph_rank.cpp \
 src/rule/text_rank_engine.cpp \

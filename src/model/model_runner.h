@@ -69,9 +69,12 @@ std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &cont
 
 /* NLI matcher: the batch holds 2N interleaved rows (row 2i = forward, row
  * 2i+1 = backward for reference i). Each pair is summarized to entailment /
- * contradiction, aggregated both ways, then decided against the thresholds. */
+ * contradiction, aggregated both ways, then decided against the thresholds.
+ * `budgets`, when present, carries the per-reference truncation flags from the
+ * prepare stage; a null pointer leaves every flag at its default false. */
 MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
-                            const IdBatch &batch, const MatchThresholds &thresholds);
+                            const IdBatch &batch, const MatchThresholds &thresholds,
+                            const std::vector<PairBudget> *budgets = nullptr);
 
 /* Dependency parser: split and align the input, pack one 3D subword grid per
  * batch, read the biaffine arc/relation (and optional UPOS) heads, decode each

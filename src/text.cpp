@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -25,6 +26,7 @@ extern "C" {
 #include "model/backend_contract.h"
 #include "model/model_runner.h"
 #include "model/engine_numeric.h"
+#include "model/pair_budget.h"
 #include "capability_report.h"
 #include "text_error.h"
 #include "zval_parse.h"
@@ -59,6 +61,19 @@ namespace {
 namespace morph = ortt::morph;
 
 void validateReferences(const std::vector<std::string> &references);
+
+ortt::PairTruncationPolicy matchPolicyFromConfig(HashTable *ht);
+
+struct TokenizerState {
+    std::unique_ptr<ortt::TokenizerAdapter> adapter;
+    std::string digest;  // SHA-256 of the tokenizer.json bytes, lowercase hex
+};
+
+static std::shared_ptr<TokenizerState> tokenizerState(ortt::ModelBackend *backend) {
+    auto engine = backend->engine();
+    if (!engine) return nullptr;
+    return std::static_pointer_cast<TokenizerState>(engine);
+}
 
 zend_class_entry *text_exception_ce = nullptr;
 
@@ -358,6 +373,17 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
                                   "references are required for the matcher");
         }
 
+        if (task == ortt::TaskKind::Nli) {
+            backend->setMatchPolicy(matchPolicyFromConfig(config));
+            // A placeholder identifier (session supplied directly) carries no
+            // readable artifact; the digest stays empty instead of failing load.
+            try {
+                const ortt::ModelPath nliPath = ortt::parseModelPath(modelPath, "model");
+                backend->setNliArtifactDigest(ortt::sha256File(nliPath, "nli model"));
+            } catch (...) {
+            }
+        }
+
         ortt::resolveContractInputs(contract, backend->sessionRef());
         backend->setContract(std::move(contract));
 
@@ -372,7 +398,9 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
             if (tokBackend == nullptr || !tokBackend->state().isLoaded()) {
                 throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "tokenizer is not loaded");
             }
+            auto tokState = std::static_pointer_cast<TokenizerState>(tokBackend->engine());
             backend->setEngine(tokBackend->engine());
+            if (tokState) backend->setTokenizerDigest(tokState->digest);
         }
 
         backend->registry().setCore(ortt::coreApiValid()
@@ -1285,16 +1313,6 @@ static void ZEND_FASTCALL zendLemmatizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
 
 /* ---- Tokenizer ----------------------------------------------------------- */
 
-struct TokenizerState {
-    std::unique_ptr<ortt::TokenizerAdapter> adapter;
-};
-
-static std::shared_ptr<TokenizerState> tokenizerState(ortt::ModelBackend *backend) {
-    auto engine = backend->engine();
-    if (!engine) return nullptr;
-    return std::static_pointer_cast<TokenizerState>(engine);
-}
-
 // Rewriter owns the encoder-decoder engine and shares the injected tokenizer's
 // state (the shared_ptr copy keeps the adapter alive for this object's life).
 struct RewriteSession {
@@ -1376,6 +1394,7 @@ static void ZEND_FASTCALL zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
 
         auto state = std::make_shared<TokenizerState>();
         state->adapter = std::move(adapter);
+        state->digest = ortt::sha256Hex(bytes);
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
@@ -2735,6 +2754,21 @@ double thresholdNumber(HashTable *ht, const char *key, const char *what) {
     return n;
 }
 
+ortt::PairTruncationPolicy matchPolicyFromConfig(HashTable *ht) {
+    zval *v = zend_hash_str_find(ht, "truncationPolicy", sizeof("truncationPolicy") - 1);
+    if (v == nullptr || Z_ISUNDEF_P(v)) return ortt::PairTruncationPolicy::TruncateAnswer;
+    if (Z_TYPE_P(v) != IS_STRING) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "truncationPolicy must be a string");
+    }
+    bool ok = false;
+    const auto policy = ortt::policyFromString(std::string_view(Z_STRVAL_P(v), Z_STRLEN_P(v)), &ok);
+    if (!ok) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                              "truncationPolicy must be one of truncate-answer, truncate-longest, error");
+    }
+    return policy;
+}
+
 /* Absent thresholds resolve to the built-in triple; a supplied triple must be
  * complete (per-field overrides are refused), then range/order validated. */
 ortt::MatchThresholds optionMatchThresholds(HashTable *options) {
@@ -2874,13 +2908,24 @@ void fillRerank(zval *returnValue, const std::vector<ortt::RankedScore> &ranked,
 }
 
 void fillMatchResult(zval *returnValue, const ortt::MatchDecision &decision,
-                     const ortt::MatchThresholds &thresholds) {
+                     const ortt::MatchThresholds &thresholds,
+                     ortt::PairTruncationPolicy policy,
+                     std::string_view nliDigest, std::string_view tokenizerDigest) {
     array_init(returnValue);
     add_assoc_stringl_ex(returnValue, "label", 5, decision.label.c_str(), decision.label.size());
     add_assoc_double_ex(returnValue, "score", 5, decision.score);
+    add_assoc_stringl_ex(returnValue, "algorithm", 9, "match-v1", 8);
     if (decision.bestIndex >= 0) {
         add_assoc_long_ex(returnValue, "bestReferenceIndex", 18, decision.bestIndex);
     }
+
+    zval truncationZv;
+    array_init(&truncationZv);
+    add_assoc_bool_ex(&truncationZv, "answer", 6, decision.answerTruncated);
+    add_assoc_bool_ex(&truncationZv, "reference", 9, decision.referenceTruncated);
+    add_assoc_zval_ex(returnValue, "truncation", 10, &truncationZv);
+    const char *policyText = ortt::toString(policy);
+    add_assoc_stringl_ex(returnValue, "truncationPolicy", 16, policyText, std::strlen(policyText));
 
     zval thresholdsZv;
     array_init(&thresholdsZv);
@@ -2889,6 +2934,17 @@ void fillMatchResult(zval *returnValue, const ortt::MatchDecision &decision,
     add_assoc_double_ex(&thresholdsZv, "partial", 7, thresholds.partial);
     add_assoc_stringl_ex(&thresholdsZv, "source", 6, thresholds.source, std::strlen(thresholds.source));
     add_assoc_zval_ex(returnValue, "thresholds", 10, &thresholdsZv);
+
+    zval provenanceZv;
+    array_init(&provenanceZv);
+    add_assoc_stringl_ex(&provenanceZv, "catalogId", 9, "", 0);
+    add_assoc_stringl_ex(&provenanceZv, "catalogEntryDigest", 18, "", 0);
+    add_assoc_long_ex(&provenanceZv, "catalogEntryDigestVersion", 25, 0);
+    add_assoc_stringl_ex(&provenanceZv, "nliArtifactDigest", 17,
+                         std::string(nliDigest).c_str(), nliDigest.size());
+    add_assoc_stringl_ex(&provenanceZv, "tokenizerDigest", 15,
+                         std::string(tokenizerDigest).c_str(), tokenizerDigest.size());
+    add_assoc_zval_ex(returnValue, "provenance", 10, &provenanceZv);
 
     zval perReference;
     array_init(&perReference);
@@ -2899,6 +2955,11 @@ void fillMatchResult(zval *returnValue, const ortt::MatchDecision &decision,
         add_assoc_double_ex(&item, "entailment", 10, verdict.entailment);
         add_assoc_double_ex(&item, "contradiction", 13, verdict.contradiction);
         add_assoc_double_ex(&item, "score", 5, verdict.score);
+        zval itemTrunc;
+        array_init(&itemTrunc);
+        add_assoc_bool_ex(&itemTrunc, "answer", 6, verdict.answerTruncated);
+        add_assoc_bool_ex(&itemTrunc, "reference", 9, verdict.referenceTruncated);
+        add_assoc_zval_ex(&item, "truncation", 10, &itemTrunc);
         add_next_index_zval(&perReference, &item);
     }
     add_assoc_zval_ex(returnValue, "perReference", 12, &perReference);
@@ -3034,6 +3095,82 @@ static ortt::IdBatch buildPairBatch(const ortt::TokenizerAdapter &adapter,
         }
     }
     return batch;
+}
+
+struct EncodedSide {
+    std::string text;
+    ortt::TokenizedSequence sequence;
+};
+
+static EncodedSide encodeMatcherSide(const ortt::TokenizerAdapter &adapter, std::string_view text) {
+    EncodedSide side;
+    side.text.assign(text);
+    throwTokenizerError(adapter.encode(text, false, side.sequence));
+    return side;
+}
+
+// Cut on a token boundary without decoding: the last kept token's offset ends at
+// a UTF-16 index, mapped back to a byte position against the original text.
+static std::string sliceMatcherTokens(const EncodedSide &side, std::size_t tokens) {
+    if (side.sequence.ids.size() <= tokens) return side.text;
+    if (tokens == 0 || side.sequence.offsets.size() < tokens) {
+        throw ortt::TextError(ortt::TextErrorCode::ModelContractMismatch,
+                              "tokenizer offsets do not cover the tokens being kept");
+    }
+    const int32_t end = side.sequence.offsets[tokens - 1].end;
+    if (end <= 0) {
+        throw ortt::TextError(ortt::TextErrorCode::ModelContractMismatch,
+                              "kept tokens carry no span");
+    }
+    ortt::Utf16ByteIndex index(side.text);
+    return std::string(index.slice(0, end));
+}
+
+// Content budget = window minus the pair template's special tokens, measured
+// from a probe rather than assumed, because the template differs per checkpoint.
+static std::size_t matcherContentBudget(const ortt::TokenizerAdapter &adapter,
+                                       const ortt::BackendContract &contract) {
+    if (contract.maxSequenceLength == 0) return std::numeric_limits<std::size_t>::max() / 4;
+    ortt::TokenizedSequence left, right;
+    ortt::TokenizedPair probe;
+    throwTokenizerError(adapter.encode("x", false, left));
+    throwTokenizerError(adapter.encode("y", false, right));
+    throwTokenizerError(adapter.encodePair("x", "y", true, probe));
+    const std::size_t content = left.ids.size() + right.ids.size();
+    const std::size_t specials = probe.ids.size() > content ? probe.ids.size() - content : 0;
+    return contract.maxSequenceLength > specials ? contract.maxSequenceLength - specials : 0;
+}
+
+// One budget per (reference, answer), used by both directions. Produces the cut
+// forward/backward pair texts and the per-reference truncation flags.
+static void prepareMatcherPairs(const ortt::TokenizerAdapter &adapter,
+                                const ortt::BackendContract &contract,
+                                ortt::PairTruncationPolicy policy,
+                                const std::string &answer,
+                                const std::vector<std::string> &references,
+                                std::vector<std::pair<std::string, std::string>> &pairs,
+                                std::vector<ortt::PairBudget> &budgets) {
+    const std::size_t budget = matcherContentBudget(adapter, contract);
+    const EncodedSide answerSide = encodeMatcherSide(adapter, answer);
+    pairs.reserve(references.size() * 2);
+    budgets.reserve(references.size());
+    for (size_t i = 0; i < references.size(); ++i) {
+        const EncodedSide refSide = encodeMatcherSide(adapter, references[i]);
+        const auto allocated = ortt::allocatePair(policy, refSide.sequence.ids.size(),
+                                                  answerSide.sequence.ids.size(), budget);
+        if (!allocated.has_value()) {
+            throw ortt::TextError(ortt::TextErrorCode::InputTooLong,
+                                  "reference " + std::to_string(i) +
+                                  " plus the pair template leaves no room under policy '" +
+                                  ortt::toString(policy) + "'");
+        }
+        const ortt::PairBudget &b = *allocated;
+        const std::string cutReference = sliceMatcherTokens(refSide, b.reference);
+        const std::string cutAnswer = sliceMatcherTokens(answerSide, b.answer);
+        pairs.emplace_back(cutReference, cutAnswer);
+        pairs.emplace_back(cutAnswer, cutReference);
+        budgets.push_back(b);
+    }
 }
 
 void admitModelRun(zval *object, zval *batch, bool requireWordLevel,
@@ -3227,7 +3364,8 @@ static void ZEND_FASTCALL zendMatcherMatchIds(INTERNAL_FUNCTION_PARAMETERS) {
         const ortt::MatchThresholds thresholds = optionMatchThresholds(opt);
         const ortt::MatchDecision decision =
             ortt::runNliMatcher(backend->sessionRef(), backend->contract(), b, thresholds);
-        fillMatchResult(return_value, decision, thresholds);
+        fillMatchResult(return_value, decision, thresholds, backend->matchPolicy(),
+                        backend->nliArtifactDigest(), backend->tokenizerDigest());
         backend->state().releaseRun();
     } catch (...) {
         if (backend != nullptr && admitted) backend->state().releaseRun();
@@ -3820,19 +3958,27 @@ static void ZEND_FASTCALL zendMatcherMatch(INTERNAL_FUNCTION_PARAMETERS) {
         if (references.empty()) {
             throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "references are required for match()");
         }
-        std::vector<std::pair<std::string, std::string>> pairs;
-        pairs.reserve(references.size() * 2);
-        for (const auto &reference : references) {
-            pairs.emplace_back(reference, answerStr);
-            pairs.emplace_back(answerStr, reference);
+
+        if (ortt::isBlankText(answerStr)) {
+            ortt::MatchDecision decision;
+            decision.label = "unrelated";
+            fillMatchResult(return_value, decision, thresholds, backend->matchPolicy(),
+                            backend->nliArtifactDigest(), backend->tokenizerDigest());
+            return;
         }
+
+        std::vector<std::pair<std::string, std::string>> pairs;
+        std::vector<ortt::PairBudget> budgets;
+        prepareMatcherPairs(*state->adapter, contract, backend->matchPolicy(), answerStr,
+                            references, pairs, budgets);
 
         backend->state().admitRun();
         admitted = true;
         ortt::IdBatch b = buildPairBatch(*state->adapter, contract, pairs);
         const ortt::MatchDecision decision =
-            ortt::runNliMatcher(backend->sessionRef(), contract, b, thresholds);
-        fillMatchResult(return_value, decision, thresholds);
+            ortt::runNliMatcher(backend->sessionRef(), contract, b, thresholds, &budgets);
+        fillMatchResult(return_value, decision, thresholds, backend->matchPolicy(),
+                        backend->nliArtifactDigest(), backend->tokenizerDigest());
         backend->state().releaseRun();
     } catch (...) {
         if (backend != nullptr && admitted) backend->state().releaseRun();

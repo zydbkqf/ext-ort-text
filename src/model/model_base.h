@@ -18,6 +18,8 @@
 #include "capability.h"
 #include "state_machine.h"
 #include "model/backend_contract.h"
+#include "pair_budget.h"
+#include "model/pair_budget.h"
 #include "php.h"
 
 namespace ortt {
@@ -61,6 +63,14 @@ public:
     void setReferences(std::vector<std::string> references) { references_ = std::move(references); }
     const std::vector<std::string> &references() const { return references_; }
 
+    /* Semantic matcher load-time policy and provenance digests. */
+    void setMatchPolicy(ortt::PairTruncationPolicy policy) { matchPolicy_ = policy; }
+    ortt::PairTruncationPolicy matchPolicy() const { return matchPolicy_; }
+    void setNliArtifactDigest(std::string digest) { nliDigest_ = std::move(digest); }
+    const std::string &nliArtifactDigest() const { return nliDigest_; }
+    void setTokenizerDigest(std::string digest) { tokenizerDigest_ = std::move(digest); }
+    const std::string &tokenizerDigest() const { return tokenizerDigest_; }
+
     void clearSession() {
         if (hasSession_) {
             zval_ptr_dtor(&sessionRef_);
@@ -77,6 +87,9 @@ private:
     std::shared_ptr<void> engine_;
     std::vector<std::string> references_;
     std::string task_;
+    ortt::PairTruncationPolicy matchPolicy_ = ortt::PairTruncationPolicy::TruncateAnswer;
+    std::string nliDigest_;
+    std::string tokenizerDigest_;
 };
 
 }  // namespace ortt

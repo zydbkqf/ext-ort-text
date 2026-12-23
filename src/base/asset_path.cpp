@@ -1,8 +1,10 @@
 #include "base/asset_path.h"
 #include "base/path_absolute.h"
+#include "base/sha256.h"
 
 #include <fstream>
 #include <string>
+#include <string_view>
 
 #include "text_error.h"
 
@@ -92,6 +94,24 @@ std::string readAssetBytes(const ModelPath &mp, const char *what) {
         }
     }
     return bytes;
+}
+
+std::string sha256File(const ModelPath &mp, const char *what) {
+    std::ifstream stream(mp.path, std::ios::binary);
+    if (!stream.is_open()) {
+        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot open '" + mp.path + "'");
+    }
+    Sha256 hash;
+    char buffer[64 * 1024];
+    while (stream) {
+        stream.read(buffer, sizeof(buffer));
+        const auto count = stream.gcount();
+        if (count > 0) hash.update(std::string_view(buffer, static_cast<std::size_t>(count)));
+    }
+    if (stream.bad()) {
+        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
+    }
+    return hash.hexDigest();
 }
 
 }  // namespace ortt

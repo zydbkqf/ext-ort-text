@@ -59,6 +59,8 @@
    <file name="src/model/engine_score.cpp" role="src"/>
    <file name="src/model/engine_match.h" role="src"/>
    <file name="src/model/engine_match.cpp" role="src"/>
+   <file name="src/model/pair_budget.h" role="src"/>
+   <file name="src/model/pair_budget.cpp" role="src"/>
    <file name="src/model/model_runner.h" role="src"/>
    <file name="src/model/model_runner.cpp" role="src"/>
    <file name="src/dependency/dependency_types.h" role="src"/>

@@ -3,8 +3,8 @@
  * are aggregated per reference, then the label is computed from the resolved
  * thresholds (never a model head output).
  *
- * P0 has no tokenizer, so truncation flags are not carried here; the caller
- * supplies already-encoded bidirectional pairs.
+ * Truncation flags are supplied by the prepare-stage budget and aggregated here
+ * per reference; this layer has no tokenizer of its own.
  */
 
 #ifndef ORTT_ENGINE_MATCH_H
@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "model/backend_contract.h"
+#include "model/pair_budget.h"
 
 namespace ortt {
 
@@ -24,12 +25,15 @@ struct MatchThresholds {
     const char *source = "builtin";  // call | catalog | builtin
 };
 
-/* Raw model output for one (reference, answer) pair, both directions. */
+/* Raw model output for one (reference, answer) pair, both directions.  The
+ * truncation flags come from the prepare-stage budget, not the head output. */
 struct PairJudgement {
     double fwdEntailment = 0.0;
     double bwdEntailment = 0.0;
     double fwdContradiction = 0.0;
     double bwdContradiction = 0.0;
+    bool answerTruncated = false;
+    bool referenceTruncated = false;
 };
 
 struct ReferenceVerdict {
@@ -37,12 +41,16 @@ struct ReferenceVerdict {
     double entailment = 0.0;
     double contradiction = 0.0;
     double score = 0.0;
+    bool answerTruncated = false;
+    bool referenceTruncated = false;
 };
 
 struct MatchDecision {
     std::string label;  // equivalent | partial | contradiction | unrelated
     double score = 0.0;
     int bestIndex = -1;  // -1 when nothing was judged
+    bool answerTruncated = false;
+    bool referenceTruncated = false;
     std::vector<ReferenceVerdict> perReference;
 };
 

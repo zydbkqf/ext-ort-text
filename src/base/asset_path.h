@@ -32,6 +32,10 @@ ModelPath parseModelPath(zval *zv, const char *field);
  * missing file throws ASSET_NOT_FOUND; an empty file is left to the engine. */
 std::string readAssetBytes(const ModelPath &mp, const char *what);
 
+/* Stream a file in fixed-size chunks and return its SHA-256 lowercase hex; no
+ * whole-file copy is held, so a large model can be hashed at load time. */
+std::string sha256File(const ModelPath &mp, const char *what);
+
 }  // namespace ortt
 
 #endif  // ORTT_ASSET_PATH_H

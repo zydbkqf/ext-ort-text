@@ -43,6 +43,10 @@ MatchDecision decideMatch(const std::vector<PairJudgement> &pairs,
             verdict.contradiction = std::max(pair.fwdContradiction, pair.bwdContradiction);
         }
         verdict.score = verdict.entailment;
+        verdict.answerTruncated = pair.answerTruncated;
+        verdict.referenceTruncated = pair.referenceTruncated;
+        decision.answerTruncated |= verdict.answerTruncated;
+        decision.referenceTruncated |= verdict.referenceTruncated;
         decision.perReference.push_back(verdict);
     }
 
