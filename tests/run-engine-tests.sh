@@ -29,6 +29,8 @@ src/model/engine_decode.cpp \
 src/model/engine_score.cpp \
 src/model/engine_match.cpp \
 src/model/pair_budget.cpp \
+src/model/model_runner.cpp \
+src/model/session_io.cpp \
 src/id_batch.cpp \
 src/rule/graph_rank.cpp \
 src/rule/text_rank_engine.cpp \
@@ -45,6 +47,8 @@ src/dependency/dependency_aligner.cpp \
 src/dependency/dependency_decoder.cpp \
 src/rewrite/rewrite_decode.cpp \
 src/rewrite/rewrite_guard.cpp \
+src/rewrite/rewrite_profile.cpp \
+src/tokenizer/tokenizer_error.cpp \
 src/capability_report.cpp \
 src/text_error.cpp"
 
@@ -54,7 +58,7 @@ src/text_error.cpp"
   -Ithirdparty/utf8proc/include \
   -c thirdparty/utf8proc/utf8proc.c -o "$utf8proc_obj"
 
-"$cxx" $flags -Isrc -Ithirdparty/utf8proc/include \
+"$cxx" $flags -Isrc -Ithirdparty/utf8proc/include -I../ext-onnxruntime/include \
   tests/native_engine_stress.cpp $sources "$utf8proc_obj" \
   -o "$out"
 

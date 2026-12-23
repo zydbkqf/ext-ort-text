@@ -36,7 +36,16 @@
 #include "dependency/dependency_decoder.h"
 #include "rewrite/rewrite_decode.h"
 #include "rewrite/rewrite_guard.h"
+#include "rewrite/rewrite_profile.h"
+#include "model/model_runner.h"
 #include "utf8proc.h"
+
+// The Zend bridge adapter is not linked into this Zend-free harness.  The
+// runner's zval entry points are never called here, so a null placeholder only
+// satisfies the link; tests inject a fake SessionExecutor instead.
+std::unique_ptr<ortt::SessionExecutor> ortt::makeBridgeExecutor(zval *) {
+    return nullptr;
+}
 
 namespace {
 
@@ -56,6 +65,58 @@ void check(bool ok, const char *name) {
 bool approx(double a, double b, double eps = 1e-5) {
     return std::fabs(a - b) <= eps;
 }
+
+struct StubSeq2SeqRunner : public ortt::Seq2SeqRunner {
+    ortt::Seq2SeqResult result;
+    ortt::Seq2SeqResult run(const ortt::Seq2SeqRequest &) override { return result; }
+};
+
+struct StubTokenizerSink : public ortt::TokenizerSink {
+    ortt::TokenizerError decodeRc = ortt::TokenizerError::None;
+    std::string decodedText;
+    ortt::TokenizerError encode(std::string_view, bool,
+                                ortt::TokenizedSequence &out) const override {
+        out.ids = {1};
+        out.wordIds = {0};
+        out.specialMask = {0};
+        return ortt::TokenizerError::None;
+    }
+    ortt::TokenizerError decode(const std::vector<int32_t> &, bool,
+                                std::string &out) const override {
+        if (decodeRc != ortt::TokenizerError::None) return decodeRc;
+        out = decodedText;
+        return ortt::TokenizerError::None;
+    }
+};
+
+struct FakeSessionExecutor : public ortt::SessionExecutor {
+    struct RecordedInput {
+        std::vector<uint8_t> bytes;
+        std::vector<int64_t> shape;
+        int32_t dtype = 0;
+    };
+    std::vector<RecordedInput> inputs;
+    std::vector<ortt::CoreOutput> outputs;
+    std::vector<std::string> outputNames;
+
+    ortt::CoreRunResult run(const std::vector<ortt::RunInputDesc> &descs) override {
+        inputs.clear();
+        for (const auto &d : descs) {
+            RecordedInput rec;
+            rec.shape = d.shape;
+            rec.dtype = d.dtype;
+            rec.bytes.assign(static_cast<const uint8_t *>(d.data),
+                             static_cast<const uint8_t *>(d.data) + d.dataSize);
+            inputs.push_back(std::move(rec));
+        }
+        ortt::CoreRunResult res;
+        res.available = true;
+        res.runOk = true;
+        res.outputs = outputs;
+        res.outputNames = outputNames;
+        return res;
+    }
+};
 
 }  // namespace
 
@@ -1204,6 +1265,146 @@ int main() {
             check(g4.guard == RewriteOutputGuard::None && g4.text == "I have an apple.",
                   "rewrite guard: clean decode passes through");
         }
+
+        // Rewrite profile end-to-end through the injectable runner/sink.
+        {
+            RewriteConfig config;
+            config.appendSourceEos = true;
+            config.sourceEosId = 4;
+
+            // Decode failure: ids the tokenizer cannot turn back into text, so
+            // the source is returned and decodeFailed is set; truncated stays clear.
+            {
+                StubSeq2SeqRunner runner;
+                runner.result.ids = {5};
+                runner.result.finish = Seq2SeqFinish::Eos;
+                StubTokenizerSink sink;
+                sink.decodeRc = TokenizerError::DecodeFailed;
+
+                auto r = rewriteSentence(runner, sink, config, "I has a apple.");
+                check(r.text == "I has a apple." && r.decodeFailed && !r.truncated &&
+                          r.guard == RewriteOutputGuard::None,
+                      "rewrite: decode failure returns source and flags decodeFailed");
+            }
+
+            // Clean decode: generated text passes the guard, neither fallback flag set.
+            {
+                StubSeq2SeqRunner runner;
+                runner.result.ids = {2};
+                runner.result.finish = Seq2SeqFinish::Eos;
+                StubTokenizerSink sink;
+                sink.decodedText = "I have an apple.";
+
+                auto r = rewriteSentence(runner, sink, config, "I has a apple.");
+                check(r.text == "I have an apple." && !r.decodeFailed && !r.truncated &&
+                          r.guard == RewriteOutputGuard::None,
+                      "rewrite: clean decode passes through with no fallback flag");
+            }
+
+            // Budget cut: the source returns without any decode pass, truncated set.
+            {
+                StubSeq2SeqRunner runner;
+                runner.result.ids = {2, 3};
+                runner.result.finish = Seq2SeqFinish::MaxNewTokens;
+                StubTokenizerSink sink;
+                sink.decodeRc = TokenizerError::DecodeFailed;
+
+                auto r = rewriteSentence(runner, sink, config, "I has a apple.");
+                check(r.text == "I has a apple." && r.truncated && !r.decodeFailed &&
+                          r.guard == RewriteOutputGuard::None,
+                      "rewrite: budget cut returns source without decoding");
+            }
+
+            // Blank/empty text is rejected before any encode or run.
+            {
+                StubSeq2SeqRunner runner;
+                StubTokenizerSink sink;
+                bool rejected = false;
+                try {
+                    rewriteSentence(runner, sink, config, "   \t\n");
+                } catch (const TextError &e) {
+                    rejected = e.code() == TextErrorCode::EmptyText;
+                }
+                check(rejected, "rewrite: blank text rejected before encode");
+            }
+        }
+    }
+
+    /* ---- Classifier through a fake session: slot binding and values ------ */
+    {
+        BackendContract contract;
+        contract.task = TaskKind::Classifier;
+        contract.headOutput = "logits";
+        contract.activation = Activation::Softmax;
+        contract.id2label = {"neg", "pos"};
+        contract.inputCount = 2;
+        contract.inputIdsIndex = 0;
+        contract.maskIndex = 1;
+        contract.attentionMask = "attention_mask";
+        contract.inputIdsDtype = PHP_ORT_TENSOR_INT64;
+        contract.maskDtype = PHP_ORT_TENSOR_INT64;
+        contract.maxBatchSize = 1;
+
+        IdBatch batch;
+        batch.batchSize = 1;
+        batch.seqLength = 3;
+        batch.hasMask = true;
+        batch.ids = {{101, 202, 103}};
+        batch.mask = {{1, 1, 1}};
+
+        CoreOutput logits;
+        logits.valid = true;
+        logits.dtype = PHP_ORT_TENSOR_FLOAT;
+        logits.shape = {1, 2};
+        const float logitVals[2] = {2.0f, 0.5f};
+        logits.bytes.assign(reinterpret_cast<const uint8_t *>(logitVals),
+                             reinterpret_cast<const uint8_t *>(logitVals) + sizeof(logitVals));
+
+        FakeSessionExecutor fake;
+        fake.outputs = {logits};
+        fake.outputNames = {"logits"};
+
+        auto rows = runClassifier(fake, contract, batch, 0, true);
+
+        // Input slots: ids and mask land at their resolved indexes with the
+        // batch rectangle and the packed integer values intact.
+        check(fake.inputs.size() == 2, "classifier: two input descriptors sent");
+        const auto &idsDesc = fake.inputs[0];
+        check(idsDesc.shape == std::vector<int64_t>{1, 3} &&
+                  idsDesc.dtype == PHP_ORT_TENSOR_INT64 && idsDesc.bytes.size() == 24,
+              "classifier: ids slot keeps shape and int64 dtype");
+        const auto *ids64 = reinterpret_cast<const int64_t *>(idsDesc.bytes.data());
+        check(ids64[0] == 101 && ids64[1] == 202 && ids64[2] == 103,
+              "classifier: ids slot carries the packed token values");
+        const auto &maskDesc = fake.inputs[1];
+        check(maskDesc.shape == std::vector<int64_t>{1, 3} &&
+                  maskDesc.dtype == PHP_ORT_TENSOR_INT64,
+              "classifier: mask slot keeps shape and dtype");
+        const auto *mask64 = reinterpret_cast<const int64_t *>(maskDesc.bytes.data());
+        check(mask64[0] == 1 && mask64[1] == 1 && mask64[2] == 1,
+              "classifier: mask slot carries the packed mask values");
+
+        // Output slot: the head named `logits` is read back; softmax of
+        // [2.0, 0.5] ranks class 0 first and preserves the stubbed values.
+        check(rows.size() == 1 && rows[0].labels.size() == 2,
+              "classifier: one row with two class scores");
+        check(rows[0].labels[0].id == 0 && rows[0].labels[0].label == "neg",
+              "classifier: winning class resolves by output slot");
+        check(approx(rows[0].labels[0].score, 0.8176f, 1e-3f) &&
+                  approx(rows[0].labels[1].score, 0.1824f, 1e-3f),
+              "classifier: scores match the stubbed logits after softmax");
+
+        // An output under a different name must not be mistaken for the head.
+        FakeSessionExecutor misnamed;
+        misnamed.outputs = {logits};
+        misnamed.outputNames = {"hidden_states"};
+        bool rejected = false;
+        try {
+            runClassifier(misnamed, contract, batch, 0, true);
+        } catch (const TextError &e) {
+            rejected = e.code() == TextErrorCode::InferenceFailed;
+        }
+        check(rejected, "classifier: mismatched output slot name rejected");
     }
 
     /* ---- Grapheme clusters -------------------------------------------- */
