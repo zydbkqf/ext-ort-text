@@ -340,8 +340,14 @@ No ABI handle or borrowed pointer survives the call.
   restored. This checkpoint does not predict `EXLAMATIONMARK` on natural input,
   so the real-model PHPT does not cover that class's prediction ability; the
   raw-to-contract mapping and the `labelId → '!'` assembly are covered by the
-  engine harness with synthetic logits. Swapping in a checkpoint that emits
-  exclamation marks is a model-asset selection task, not a code defect.
+  engine harness with synthetic logits. A sweep of public English checkpoints
+  found no five-class model that activates the exclamation class on natural
+  input; the public models that do emit `!` use a heterogeneous 15-way
+  punctuation + capitalization head (labels like `!O`/`!U`), which this frozen
+  five-tag contract does not decode. Supporting that head is an independent
+  engine/contract extension (15-way label decoding plus a capitalization
+  restore), not a drop-in asset swap; training or fine-tuning a five-class
+  checkpoint is the alternative asset path.
   Pure-punctuation and whitespace tokens are existing text structure, not words
   to recover a mark after: they are skipped, so a punctuation already present in
   the input is never doubled by a new insertion. `restore(text)` returns
