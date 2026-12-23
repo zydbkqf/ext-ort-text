@@ -255,6 +255,7 @@
    <file name="tests/041-rewriter-gec-t5-real.phpt" role="test"/>
    <file name="tests/042-rewriter-synthetic-order.phpt" role="test"/>
    <file name="tests/043-encoder-similarity.phpt" role="test"/>
+   <file name="tests/044-lid-sentence-offset.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
