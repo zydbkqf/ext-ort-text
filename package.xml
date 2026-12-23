@@ -243,6 +243,7 @@
    <file name="tests/039-parser-dep-ewt-real.phpt" role="test"/>
    <file name="tests/040-punct-distilbert-en-real.phpt" role="test"/>
    <file name="tests/041-rewriter-gec-t5-real.phpt" role="test"/>
+   <file name="tests/042-rewriter-synthetic-order.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
@@ -260,6 +261,11 @@
    <file name="tests/fixtures/text_nli.onnx" role="test"/>
    <file name="tests/fixtures/text_ner.onnx" role="test"/>
    <file name="tests/fixtures/text_pos.onnx" role="test"/>
+   <file name="tests/fixtures/rw_encoder.onnx" role="test"/>
+   <file name="tests/fixtures/rw_encoder_swap_inputs.onnx" role="test"/>
+   <file name="tests/fixtures/rw_decoder.onnx" role="test"/>
+   <file name="tests/fixtures/rw_decoder_swap_inputs.onnx" role="test"/>
+   <file name="tests/fixtures/rw_decoder_swap_outputs.onnx" role="test"/>
    <file name="tests/fixtures/completer_dict.txt" role="test"/>
    <file name="tests/fixtures/syllable_dict.txt" role="test"/>
    <file name="tests/fixtures/lemma_dict.txt" role="test"/>

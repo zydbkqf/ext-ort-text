@@ -160,5 +160,67 @@ onnx.save(_head_2d(3, "text_nli", [1, -1, 0], [0, 4, 2]), "tests/fixtures/text_n
 onnx.save(_head_3d(2, "text_ner"), "tests/fixtures/text_ner.onnx")
 onnx.save(_head_3d(3, "text_pos"), "tests/fixtures/text_pos.onnx")
 
+# 7. Rewriter encoder-decoder synthetic graphs. Weight-free round-trip fixtures:
+#    the encoder broadcasts the ids along a fixed hidden width, the decoder emits
+#    a constant logits row whose eos column (id 1) wins, so decode stops on the
+#    first step. The swapped-input graphs declare their slots in the opposite
+#    order to exercise name-based slot resolution; the swapped-output decoder
+#    puts an auxiliary tensor ahead of `logits` to exercise name-based output
+#    binding. Hidden width H and vocab V are kept small.
+RW_H = 4
+RW_V = 4
+
+
+def _rw_encoder(swap_inputs, name):
+    ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, -1])
+    mask = helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, -1])
+    cast = helper.make_node("Cast", ["input_ids"], ["cast"], to=TensorProto.FLOAT)
+    axes = helper.make_tensor("axes", TensorProto.INT64, [1], [2])
+    unsq = helper.make_node("Unsqueeze", ["cast", "axes"], ["unsq"])
+    hid_shape = helper.make_tensor("hid_shape", TensorProto.INT64, [3], [1, 1, RW_H])
+    expand = helper.make_node("Expand", ["unsq", "hid_shape"], ["encoder_hidden_states"])
+    out = helper.make_tensor_value_info("encoder_hidden_states", TensorProto.FLOAT,
+                                       [1, -1, RW_H])
+    inputs = [mask, ids] if swap_inputs else [ids, mask]
+    graph = helper.make_graph([cast, unsq, expand], name, inputs, [out],
+                              initializer=[axes, hid_shape])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    onnx.checker.check_model(model)
+    return model
+
+
+def _rw_decoder(swap_inputs, swap_outputs, name):
+    dec = helper.make_tensor_value_info("decoder_input_ids", TensorProto.INT64, [1, -1])
+    hid = helper.make_tensor_value_info("encoder_hidden_states", TensorProto.FLOAT,
+                                       [1, -1, RW_H])
+    logits_t = helper.make_tensor("logits_t", TensorProto.FLOAT, [1, 1, RW_V],
+                                  [0.0, 10.0, 0.0, 0.0])
+    logits_node = helper.make_node("Constant", [], ["logits"], value=logits_t)
+    logits_out = helper.make_tensor_value_info("logits", TensorProto.FLOAT,
+                                               [1, -1, RW_V])
+    inputs = [hid, dec] if swap_inputs else [dec, hid]
+    nodes = [logits_node]
+    outputs = [logits_out]
+    if swap_outputs:
+        aux_t = helper.make_tensor("aux_t", TensorProto.FLOAT, [1, 1, 1], [7.0])
+        aux_node = helper.make_node("Constant", [], ["aux"], value=aux_t)
+        aux_out = helper.make_tensor_value_info("aux", TensorProto.FLOAT, [1, 1, 1])
+        nodes = [aux_node, logits_node]
+        outputs = [aux_out, logits_out]
+    graph = helper.make_graph(nodes, name, inputs, outputs)
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    onnx.checker.check_model(model)
+    return model
+
+
+onnx.save(_rw_encoder(False, "rw_enc"), "tests/fixtures/rw_encoder.onnx")
+onnx.save(_rw_encoder(True, "rw_enc_swap"), "tests/fixtures/rw_encoder_swap_inputs.onnx")
+onnx.save(_rw_decoder(False, False, "rw_dec"), "tests/fixtures/rw_decoder.onnx")
+onnx.save(_rw_decoder(True, False, "rw_dec_swap_in"),
+          "tests/fixtures/rw_decoder_swap_inputs.onnx")
+onnx.save(_rw_decoder(False, True, "rw_dec_swap_out"),
+          "tests/fixtures/rw_decoder_swap_outputs.onnx")
+
 print("wrote text_contract, text_multi_input, text_static_seq, text_static_batch")
 print("wrote text_cls, text_cls_binary, text_rerank_pair, text_nli, text_ner, text_pos")
+print("wrote rw_encoder, rw_encoder_swap_inputs, rw_decoder, rw_decoder_swap_inputs, rw_decoder_swap_outputs")
