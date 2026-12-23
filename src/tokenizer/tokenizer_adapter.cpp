@@ -139,26 +139,38 @@ TokenizerAdapter::ProbeTruncationGuard::ProbeTruncationGuard(const TokenizerAdap
     engaged_ = true;
 }
 
-TokenizerAdapter::ProbeTruncationGuard::~ProbeTruncationGuard() {
-    if (!engaged_) return;
+bool TokenizerAdapter::ProbeTruncationGuard::restore() {
+    if (!engaged_ || restored_) return true;
     const int32_t rc = nt_tokenizer_set_truncation_v2(
         owner_.handle_, savedMaxLength_, static_cast<int32_t>(savedStrategy_));
+    restored_ = true;
     if (rc == 0) {
         owner_.hasTruncation_ = true;
         owner_.activeStrategy_ = savedStrategy_;
-    } else {
-        // Restore failed: leave truncation disabled rather than claiming the
-        // prior state is back in place.
-        owner_.hasTruncation_ = false;
-        owner_.activeStrategy_ = PairTruncationStrategy::LongestFirst;
+        return true;
     }
+    // Restore failed: leave truncation disabled rather than claiming the prior
+    // state is back in place.
+    owner_.hasTruncation_ = false;
+    owner_.activeStrategy_ = PairTruncationStrategy::LongestFirst;
+    return false;
+}
+
+TokenizerAdapter::ProbeTruncationGuard::~ProbeTruncationGuard() {
+    restore();
 }
 
 TokenizerError TokenizerAdapter::encodeProbe(std::string_view text, bool addSpecialTokens,
                                             TokenizedSequence &out) const {
     ProbeTruncationGuard guard(*this);
     if (!guard.ok()) return TokenizerError::EncodeFailed;
-    return encode(text, addSpecialTokens, out);
+    const TokenizerError error = encode(text, addSpecialTokens, out);
+    // Restore explicitly before leaving: a restore failure must surface to the
+    // caller instead of being silently swallowed by the destructor fallback.
+    if (!guard.restore()) {
+        return error == TokenizerError::None ? TokenizerError::EncodeFailed : error;
+    }
+    return error;
 }
 
 bool TokenizerAdapter::validatePairLayout(const TokenizedPair &pair) {

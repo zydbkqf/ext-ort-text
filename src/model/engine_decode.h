@@ -69,6 +69,26 @@ std::vector<WordPrediction> aggregatePunctRow(
     const std::vector<std::string> &id2label,
     const std::vector<int32_t> &labelMap);
 
+/* Punctuator assembly edit: a mark inserted after the word (position = word
+ * end, UTF-16 units) and an optional capitalize action anchored at the word
+ * start (start, UTF-16 units). */
+struct PunctAssemblyEdit {
+    int32_t start = 0;
+    int32_t position = 0;
+    std::string mark;
+    bool capitalize = false;
+};
+
+/*
+ * Assemble the restored text from the source and its punctuator edits.
+ * Capitalization is applied on the pristine source copy first (anchors are
+ * source offsets and the upper mapping is length-preserving), then marks are
+ * inserted after their words; a mark after an earlier word never shifts a later
+ * word's capitalize anchor.
+ */
+std::string assemblePunctuationText(std::string_view source,
+                                    const std::vector<PunctAssemblyEdit> &edits);
+
 /* Turn word-level labels into entities.  `scheme` selects the tag
  * alphabet: BIOES honors E/S boundaries, BIO folds E into a continuation and
  * S into a new open. Illegal transitions such as `O → I-X` open a new entity

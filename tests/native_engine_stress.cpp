@@ -453,6 +453,26 @@ int main() {
         check(compoundRejected, "15-way rejects an unrecognized compound tag");
     }
 
+    /* ---- Punctuator assembly: a mark must not shift a later capitalize anchor */
+    {
+        // "ab cd": the first word inserts '.' after it; the second word
+        // capitalizes its first letter. The mark sits after the first word and
+        // must not push the second word's start onto the space.
+        std::vector<ortt::PunctAssemblyEdit> edits;
+        edits.push_back({0, 2, ".", false});
+        edits.push_back({3, 5, "", true});
+        const std::string assembled = ortt::assemblePunctuationText("ab cd", edits);
+        check(assembled == "ab. Cd",
+              "punct assembly keeps a later capitalize anchor after a mark");
+
+        // Both words capitalize; the first also carries a mark.
+        std::vector<ortt::PunctAssemblyEdit> both;
+        both.push_back({0, 2, ".", true});
+        both.push_back({3, 5, "", true});
+        const std::string bothOut = ortt::assemblePunctuationText("ab cd", both);
+        check(bothOut == "Ab. Cd", "punct assembly capitalizes both words across a mark");
+    }
+
     /* ---- BIO / BIOES entity merge ---------------------------------------- */
     {
         const std::string input = "abcdefg";  // 7 UTF-16 units

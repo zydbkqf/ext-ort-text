@@ -8,6 +8,8 @@
 #include "engine_numeric.h"
 #include "text_error.h"
 #include "base/word_splitter.h"
+#include "base/utf8_offset.h"
+#include "utf8proc.h"
 
 namespace ortt {
 
@@ -57,6 +59,22 @@ CompoundPunct parseCompoundPunctLabel(const std::string &label) {
         }
     }
     return CompoundPunct{};
+}
+
+// Upper-case the first code point of the word anchored at UTF-16 unit `start`.
+void capitalizeFirstUtf8(std::string &text, int32_t utf16Start) {
+    if (utf16Start < 0) return;
+    Utf16ByteIndex idx(text);
+    if (utf16Start >= idx.unitCount()) return;
+    size_t bytePos = idx.byteOffset(utf16Start);
+    Utf8CodePoint cp;
+    if (!nextUtf8CodePoint(text, bytePos, cp, 0)) return;
+    utf8proc_uint8_t encoded[4];
+    const utf8proc_ssize_t written = utf8proc_encode_char(
+        utf8proc_toupper(static_cast<utf8proc_int32_t>(cp.value)), encoded);
+    if (written <= 0) return;
+    text.replace(cp.byteStart, cp.byteEnd - cp.byteStart,
+                 reinterpret_cast<const char *>(encoded), static_cast<size_t>(written));
 }
 
 }  // namespace
@@ -392,6 +410,58 @@ std::vector<DecodedEntity> decodeEntities(
     }
     builder.flush();
     return out;
+}
+
+std::string assemblePunctuationText(std::string_view source,
+                                    const std::vector<PunctAssemblyEdit> &edits) {
+    // Capitalize on the pristine source copy first: anchors are source offsets
+    // and the upper mapping is length-preserving, so every start stays valid
+    // before any mark is inserted. A mark after an earlier word would otherwise
+    // push a later word's start off its first letter.
+    std::string text(source);
+    // Capitalize on the pristine source copy first: anchors are source offsets.
+    // Process starts in descending order so a length-changing upper mapping at a
+    // later position cannot shift an earlier anchor.
+    std::vector<const PunctAssemblyEdit *> capitalized;
+    capitalized.reserve(edits.size());
+    for (const auto &edit : edits) {
+        if (edit.capitalize) capitalized.push_back(&edit);
+    }
+    std::stable_sort(capitalized.begin(), capitalized.end(),
+                     [](const PunctAssemblyEdit *a, const PunctAssemblyEdit *b) {
+                         return a->start > b->start;
+                     });
+    for (const auto *edit : capitalized) {
+        capitalizeFirstUtf8(text, edit->start);
+    }
+
+    std::vector<PunctAssemblyEdit> ordered = edits;
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const PunctAssemblyEdit &a, const PunctAssemblyEdit &b) {
+                         return a.position < b.position;
+                     });
+
+    // Insert marks after their words against the assembled text. A mark sits
+    // after its own word and never revisits another word's start.
+    Utf16ByteIndex units(text);
+    std::string assembled;
+    assembled.reserve(text.size() + ordered.size());
+    int32_t cursor = 0;
+    size_t i = 0;
+    const int64_t utf16End = utf16Length(text);
+    while (i < ordered.size()) {
+        const int32_t position = ordered[i].position;
+        const std::string_view before = units.slice(cursor, position);
+        assembled.append(before.data(), before.size());
+        while (i < ordered.size() && ordered[i].position == position) {
+            assembled += ordered[i].mark;
+            ++i;
+        }
+        cursor = position;
+    }
+    const std::string_view tail = units.slice(cursor, static_cast<int32_t>(utf16End));
+    assembled.append(tail.data(), tail.size());
+    return assembled;
 }
 
 }  // namespace ortt

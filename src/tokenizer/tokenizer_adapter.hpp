@@ -88,10 +88,17 @@ public:
          * that case, because the handle state could not be trusted. */
         bool ok() const { return ok_; }
 
+        /* Attempt to restore the prior truncation state. Returns false when the
+         * ABI restore call failed; the destructor re-runs this as a fallback for
+         * the exception path. Callers that can surface a failure should invoke
+         * this explicitly instead of relying on the destructor. */
+        bool restore();
+
     private:
         const TokenizerAdapter &owner_;
         bool ok_ = true;
         bool engaged_ = false;
+        bool restored_ = false;
         size_t savedMaxLength_ = 0;
         PairTruncationStrategy savedStrategy_ = PairTruncationStrategy::LongestFirst;
     };

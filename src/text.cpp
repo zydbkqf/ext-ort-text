@@ -49,7 +49,6 @@ extern "C" {
 #include "base/asset_path.h"
 #include "base/sha256.h"
 #include "base/utf8_offset.h"
-#include "utf8proc.h"
 #include "base/grapheme.h"
 #include "base/sentence_spans.h"
 #include "base/word_splitter.h"
@@ -3152,6 +3151,10 @@ static std::size_t matcherContentBudget(const ortt::TokenizerAdapter &adapter,
     throwTokenizerError(adapter.encode("x", false, left));
     throwTokenizerError(adapter.encode("y", false, right));
     throwTokenizerError(adapter.encodePair("x", "y", true, probe));
+    if (!guard.restore()) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                              "could not restore truncation after pair-budget probe");
+    }
     const std::size_t content = left.ids.size() + right.ids.size();
     const std::size_t specials = probe.ids.size() > content ? probe.ids.size() - content : 0;
     return contract.maxSequenceLength > specials ? contract.maxSequenceLength - specials : 0;
@@ -3623,28 +3626,13 @@ struct PunctEdit {
     std::string label;
     bool capitalize = false;
 };
-
-// Upper-case the first code point of the word anchored at UTF-16 unit `start`.
-void capitalizeFirstAt(std::string &text, int32_t utf16Start) {
-    if (utf16Start < 0) return;
-    ortt::Utf16ByteIndex idx(text);
-    if (utf16Start >= idx.unitCount()) return;
-    size_t bytePos = idx.byteOffset(utf16Start);
-    ortt::Utf8CodePoint cp;
-    if (!ortt::nextUtf8CodePoint(text, bytePos, cp, 0)) return;
-    utf8proc_uint8_t encoded[4];
-    const utf8proc_ssize_t written = utf8proc_encode_char(
-        utf8proc_toupper(static_cast<utf8proc_int32_t>(cp.value)), encoded);
-    if (written <= 0) return;
-    text.replace(cp.byteStart, cp.byteEnd - cp.byteStart,
-                 reinterpret_cast<const char *>(encoded), static_cast<size_t>(written));
-}
 }  // namespace
 
 void fillPunctuation(zval *returnValue,
                      const std::vector<std::vector<ortt::WordPrediction>> &rows,
                      const std::string &source, bool compound) {
     std::vector<PunctEdit> edits;
+    std::vector<ortt::PunctAssemblyEdit> assemblyEdits;
     if (!rows.empty()) {
         for (const auto &word : rows[0]) {
             PunctEdit edit;
@@ -3659,36 +3647,19 @@ void fillPunctuation(zval *returnValue,
                 if (word.labelId <= 0) continue;  // none carries no punctuation
                 edit.mark = kPunctMark[word.labelId];
             }
+            ortt::PunctAssemblyEdit assembly;
+            assembly.start = edit.start;
+            assembly.position = edit.position;
+            assembly.mark = edit.mark;
+            assembly.capitalize = edit.capitalize;
+            assemblyEdits.push_back(assembly);
             edits.push_back(std::move(edit));
         }
     }
     std::stable_sort(edits.begin(), edits.end(),
                      [](const PunctEdit &a, const PunctEdit &b) { return a.position < b.position; });
 
-    ortt::Utf16ByteIndex units(source);
-    std::string text;
-    text.reserve(source.size() + edits.size());
-    int32_t cursor = 0;
-    size_t i = 0;
-    const int64_t utf16End = ortt::utf16Length(source);
-    while (i < edits.size()) {
-        const int32_t position = edits[i].position;
-        const std::string_view before = units.slice(cursor, position);
-        text.append(before.data(), before.size());
-        while (i < edits.size() && edits[i].position == position) {
-            text += edits[i].mark;
-            ++i;
-        }
-        cursor = position;
-    }
-    const std::string_view tail = units.slice(cursor, static_cast<int32_t>(utf16End));
-    text.append(tail.data(), tail.size());
-
-    // Marks are inserted after their word, so the word-start anchor offset is
-    // unchanged by the insertions; apply the capitalization on the assembled text.
-    for (const auto &edit : edits) {
-        if (edit.capitalize) capitalizeFirstAt(text, edit.start);
-    }
+    const std::string text = ortt::assemblePunctuationText(source, assemblyEdits);
 
     array_init(returnValue);
     add_assoc_stringl_ex(returnValue, "text", 4, text.c_str(), text.size());
