@@ -925,6 +925,15 @@ int main() {
         auto two = splitSentences("Hi. Bye.");
         check(two.status == SentenceBreakStatus::Ok && two.spans.size() == 2,
               "breaker still splits two plain sentences");
+        auto title = splitSentences("Mr. Smith arrived.");
+        check(title.status == SentenceBreakStatus::Ok && title.spans.size() == 1,
+              "breaker keeps a personal-title abbreviation in one sentence");
+        auto dotted = splitSentences("e.g. this works.");
+        check(dotted.status == SentenceBreakStatus::Ok && dotted.spans.size() == 1,
+              "breaker keeps a dotted abbreviation in one sentence");
+        auto us = splitSentences("U.S. economy grew.");
+        check(us.status == SentenceBreakStatus::Ok && us.spans.size() == 1,
+              "breaker keeps a country dotted abbreviation in one sentence");
 
         // Common Unicode spaces are inter-sentence whitespace, dropped from spans.
         auto ws = segmentText("Hello.　World.");

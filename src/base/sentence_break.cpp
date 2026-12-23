@@ -28,6 +28,7 @@ bool isLetter(int32_t cp) {
 const std::unordered_set<std::string> kAbbreviations = {
     "dr",  "mr",   "mrs",  "ms",   "prof",  "sr",   "jr",   "st",
     "vs",  "etc",  "e.g", "i.e", "cf",    "fig",  "vol",  "pp",
+    "u.s", "u.k",
     "no",  "amt",  "dept", "univ", "rev",   "hon",  "gov",  "lt",
     "gen", "col",  "capt", "sgt", "med",   "est",  "ave",  "blvd",
     "rd",  "co",   "inc",  "ltd", "corp",  "phd",  "ma",   "ba",
@@ -46,18 +47,43 @@ bool isDecimalDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
     return isDigit(points[dot - 1].value) && isDigit(points[dot + 1].value);
 }
 
+// True when the period at `dot` joins two letters inside a dotted abbreviation
+// (`e.g`, `U.S`): a letter directly follows the dot, so it is not a boundary.
+bool isInternalDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
+    if (dot == 0 || dot + 1 >= points.size()) return false;
+    return isLetter(points[dot - 1].value) && isLetter(points[dot + 1].value);
+}
+
 // True when the period at `dot` closes a known abbreviation, not a sentence.
+// Handles both plain words (`Mr.`, `etc.`) and dotted forms (`e.g.`, `i.e.`,
+// `U.S.`), whose trailing period follows an internal dot.
 bool isAbbreviationDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
     if (dot == 0) return false;
     size_t last = dot - 1;
     if (!isLetter(points[last].value)) return false;
+
     size_t first = last;
-    while (first > 0 && isLetter(points[first - 1].value)) --first;
+    while (first > 0) {
+        const int32_t prev = points[first - 1].value;
+        if (isLetter(prev)) {
+            --first;
+            continue;
+        }
+        // An internal dot between two letters stays inside the abbreviation
+        // (`e.g`, `U.S`); any other separator ends the token.
+        if (prev == '.' && first >= 2 && isLetter(points[first - 2].value)) {
+            first -= 2;
+            continue;
+        }
+        break;
+    }
 
     std::string word;
     for (size_t k = first; k <= last; ++k) {
         const int32_t cp = points[k].value;
-        if (cp < 0x80 && ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z'))) {
+        if (cp == '.') {
+            word.push_back('.');
+        } else if (cp < 0x80 && ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z'))) {
             word.push_back(static_cast<char>(cp >= 'A' && cp <= 'Z' ? cp - 'A' + 'a' : cp));
         } else {
             return false;
@@ -125,7 +151,8 @@ SentenceBreakResult splitSentences(std::string_view utf8) {
                 // An abbreviation period (`Dr.`, `Mr.`) does not close the
                 // sentence; keep scanning the token that follows it.
                 if (points[i].value == '.' &&
-                    (isAbbreviationDot(points, i) || isDecimalDot(points, i))) {
+                    (isInternalDot(points, i) || isAbbreviationDot(points, i) ||
+                     isDecimalDot(points, i))) {
                     endIdx = i;
                     ++i;
                     continue;

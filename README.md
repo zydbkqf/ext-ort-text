@@ -645,7 +645,10 @@ the caller at runtime; the source package bundles no data files. A dictionary
 entry may be a bare absolute path or a `{path, base}` map; this slice accepts
 only `base: "absolute"`. Relative paths and automatic directory search are not
 supported: a path is opened as an explicit filesystem location, and any other
-base is rejected at load. Each
+base is rejected at load. Paths containing `..` segments or NUL bytes are
+rejected, and the final file component must not be a symbolic link. Ancestor
+directory links are not checked against an allow-listed asset root, so assets
+should be placed under a controlled directory. Each
 asset is size-capped at 16 MiB; an oversized file fails with
 `MEMORY_LIMIT_EXCEEDED` instead of driving an unbounded read. A missing asset
 resolves to the corresponding unavailable/asset error through the internal

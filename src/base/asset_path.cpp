@@ -34,12 +34,13 @@ void rejectTraversal(const std::string &path, const char *field) {
     }
 }
 
-// The last path component must be a regular asset file, not a symbolic link
-// that could point outside the configured location.  A missing path is left to
-// the open call, which reports ASSET_NOT_FOUND.
+// The last path component must resolve to a regular asset file, not a symbolic
+// link that could point outside the configured location.  `symlink_status` does
+// not follow the link (plain `status` does, which would never report a link).
+// A missing path is left to the open call, which reports ASSET_NOT_FOUND.
 void rejectSymlink(const std::string &path, const char *field) {
     std::error_code ec;
-    const auto status = std::filesystem::status(std::filesystem::path(path), ec);
+    const auto status = std::filesystem::symlink_status(std::filesystem::path(path), ec);
     if (ec) return;
     if (std::filesystem::is_symlink(status)) {
         throw TextError(TextErrorCode::ConfigInvalid,
