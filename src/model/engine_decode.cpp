@@ -218,9 +218,13 @@ std::vector<WordPrediction> aggregatePunctRow(
             word.mark = compound.mark;
             word.capitalize = compound.capitalize;
         } else {
+            if (best >= labelMap.size()) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "punctuation labelMap does not cover the predicted class");
+            }
             const int32_t contractId = labelMap[best];
             word.labelId = contractId;
-            if (contractId < static_cast<int32_t>(id2label.size())) {
+            if (contractId >= 0 && contractId < static_cast<int32_t>(id2label.size())) {
                 word.label = id2label[contractId];
             }
         }

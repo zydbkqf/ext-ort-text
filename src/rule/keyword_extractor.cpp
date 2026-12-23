@@ -97,6 +97,8 @@ KeywordCorpus buildKeywordCorpus(const std::vector<std::string> &documents,
 std::vector<KeywordCandidate> extractKeywords(const std::string &text,
                                              const KeywordOptions &options,
                                              const KeywordCorpus *corpus) {
+    // topK = 0 disables extraction, matching the batch entry's contract.
+    if (options.topK == 0) return {};
     const std::vector<Term> terms = splitContent(text, options);
 
     struct Aggregate {
@@ -153,7 +155,7 @@ std::vector<KeywordCandidate> extractKeywords(const std::string &text,
         return a.start < b.start;
     });
 
-    if (options.topK != 0 && out.size() > options.topK) {
+    if (out.size() > options.topK) {
         out.resize(options.topK);
     }
     return out;

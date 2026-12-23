@@ -47,6 +47,10 @@ struct SpellConfusion {
     };
 
     std::unordered_map<std::string, std::vector<Entry>> bySource;
+    // Distinct code-point widths of multi-character (width >= 2) entries,
+    // sorted and deduplicated; the check loop probes one span per width instead
+    // of scanning every source row at each position.
+    std::vector<size_t> multiWidths;
     double maxWeight[3] = {1, 1, 1};
 
     SpellDatasetStatus load(std::string_view bytes);

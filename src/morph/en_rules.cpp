@@ -91,7 +91,7 @@ std::string pluralize(std::string_view lemma) {
 
 std::string thirdPerson(std::string_view lemma) {
     if (endsWith(lemma, "s") || endsWith(lemma, "x") || endsWith(lemma, "z") ||
-        endsWith(lemma, "ch") || endsWith(lemma, "sh") || endsWith(lemma, "o")) {
+        endsWith(lemma, "ch") || endsWith(lemma, "sh")) {
         return lemmaWithSuffix(lemma, "es");
     }
     if (endsWithConsonantY(lemma)) return lemmaWithoutY(lemma, "ies");

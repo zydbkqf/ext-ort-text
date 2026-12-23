@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -145,13 +146,14 @@ private:
     static bool validatePairLayout(const TokenizedPair &pair);
 
     /** The pair path may sit on `only_second`, but a single-sequence encode must never inherit it. */
-    void useStrategy(bool forPair) const;
+    bool useStrategy(bool forPair) const;
 
     void *handle_ = nullptr;
     size_t maxLength_ = 0;
     PairTruncationStrategy pairStrategy_ = PairTruncationStrategy::OnlySecond;
     mutable PairTruncationStrategy activeStrategy_ = PairTruncationStrategy::LongestFirst;
     mutable bool hasTruncation_ = false;
+    mutable std::mutex mutex_;
 };
 
 const char *toString(TokenizerError error);

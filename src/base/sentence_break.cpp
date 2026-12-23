@@ -1,6 +1,8 @@
 #include "base/sentence_break.h"
 
 #include <limits>
+#include <string>
+#include <unordered_set>
 
 #include <utf8proc.h>
 
@@ -13,6 +15,55 @@ namespace {
 bool isSentenceTerminator(int32_t cp) {
     return cp == '.' || cp == '!' || cp == '?' ||
            cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F;
+}
+
+bool isLetter(int32_t cp) {
+    const utf8proc_category_t cat = utf8proc_category(static_cast<utf8proc_int32_t>(cp));
+    return cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LL ||
+           cat == UTF8PROC_CATEGORY_LT || cat == UTF8PROC_CATEGORY_LM ||
+           cat == UTF8PROC_CATEGORY_LO;
+}
+
+// Common English abbreviations whose trailing period is not a sentence break.
+const std::unordered_set<std::string> kAbbreviations = {
+    "dr",  "mr",   "mrs",  "ms",   "prof",  "sr",   "jr",   "st",
+    "vs",  "etc",  "e.g", "i.e", "cf",    "fig",  "vol",  "pp",
+    "no",  "amt",  "dept", "univ", "rev",   "hon",  "gov",  "lt",
+    "gen", "col",  "capt", "sgt", "med",   "est",  "ave",  "blvd",
+    "rd",  "co",   "inc",  "ltd", "corp",  "phd",  "ma",   "ba",
+    "md",  "esp",  "approx", "al",
+};
+
+bool isDigit(int32_t cp) {
+    const utf8proc_category_t cat = utf8proc_category(static_cast<utf8proc_int32_t>(cp));
+    return cat == UTF8PROC_CATEGORY_ND;
+}
+
+// True when the period at `dot` sits between two digits, i.e. a decimal
+// point (`3.14`) rather than a sentence terminator.
+bool isDecimalDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
+    if (dot == 0 || dot + 1 >= points.size()) return false;
+    return isDigit(points[dot - 1].value) && isDigit(points[dot + 1].value);
+}
+
+// True when the period at `dot` closes a known abbreviation, not a sentence.
+bool isAbbreviationDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
+    if (dot == 0) return false;
+    size_t last = dot - 1;
+    if (!isLetter(points[last].value)) return false;
+    size_t first = last;
+    while (first > 0 && isLetter(points[first - 1].value)) --first;
+
+    std::string word;
+    for (size_t k = first; k <= last; ++k) {
+        const int32_t cp = points[k].value;
+        if (cp < 0x80 && ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z'))) {
+            word.push_back(static_cast<char>(cp >= 'A' && cp <= 'Z' ? cp - 'A' + 'a' : cp));
+        } else {
+            return false;
+        }
+    }
+    return kAbbreviations.count(word) != 0;
 }
 
 // Closing quotes that trail a terminator; they belong to the current sentence
@@ -40,7 +91,7 @@ bool isWhitespace(int32_t cp) {
 SentenceBreakResult splitSentences(std::string_view utf8) {
     SentenceBreakResult result;
     std::vector<Utf8CodePoint> points;
-    points.reserve(utf8.size());
+    points.reserve(utf8.size() / 3 + 1);
 
     size_t byte = 0;
     int32_t utf16 = 0;
@@ -71,6 +122,14 @@ SentenceBreakResult splitSentences(std::string_view utf8) {
         bool closed = false;
         while (i < points.size()) {
             if (isSentenceTerminator(points[i].value)) {
+                // An abbreviation period (`Dr.`, `Mr.`) does not close the
+                // sentence; keep scanning the token that follows it.
+                if (points[i].value == '.' &&
+                    (isAbbreviationDot(points, i) || isDecimalDot(points, i))) {
+                    endIdx = i;
+                    ++i;
+                    continue;
+                }
                 closed = true;
                 endIdx = i;
                 ++i;

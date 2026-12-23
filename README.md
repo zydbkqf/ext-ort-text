@@ -31,8 +31,9 @@ error instead of failing at load time.
 - A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux; MSVC on
   Windows).
 - A Rust toolchain (`cargo` / `rustc`, available on `PATH` or in `~/.cargo/bin`).
-  The configure step builds the `tokenizers` staticlib from `rust/nitro_tokenizers/`
-  and links it into the extension; no precompiled Rust binary is shipped.
+  The staticlib is built from `rust/nitro_tokenizers/` at configure time and
+  rebuilt by `make` whenever its source or manifest changes; no precompiled
+  Rust binary is shipped.
 - The `ext-onnxruntime` core extension **≥ 0.5.18** (ABI v1 C table) loaded in
   the same PHP process. The text module consumes its public ABI header at build
   time but does not link its binary. Older core releases without the C table are

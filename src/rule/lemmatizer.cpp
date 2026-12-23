@@ -141,23 +141,31 @@ std::string restoreByRule(const std::string& word, const LemmaDictionary& dictio
 
     std::string key;
 
-    // -ies -> y (`studies` -> `study`), never after a vowel (`ties` is a dict
-    // word).
+    // -ies -> y (`studies` -> `study`); the recovered base must be a dictionary
+    // headword, otherwise `movies` would wrongly become `movy`.
     if (endsWith(lower, "ies") && lower.size() > 3) {
         const std::string stem = lower.substr(0, lower.size() - 3);
-        if (usableStem(stem) && !isVowel(stem.back())) return stem + "y";
+        if (usableStem(stem) && !isVowel(stem.back())) {
+            const std::string base = stem + "y";
+            if (dictionary.lookup(base, key) != nullptr) return base;
+        }
     }
 
-    // -es: only after sibilants, otherwise the word is a plain -s plural.
+    // -es: only after sibilants, otherwise the word is a plain -s plural.  The
+    // recovered base (or a base with a restored silent e, as in `horse` /
+    // `house`) must be a dictionary headword; `hors` / `hous` are rejected.
     if (endsWith(lower, "es") && lower.size() > 3) {
         const std::string stem = lower.substr(0, lower.size() - 2);
         if (usableStem(stem)) {
             const std::string tail = lower.substr(lower.size() - 4, 2);
             const char before = lower[lower.size() - 3];
-            if (tail == "ch" || tail == "sh" || before == 's' || before == 'x' || before == 'z') {
-                return stem;
+            const bool sibilant = tail == "ch" || tail == "sh" || before == 's' ||
+                                  before == 'x' || before == 'z';
+            const bool oes = endsWith(lower, "oes");
+            if (sibilant || oes) {
+                if (dictionary.lookup(stem, key) != nullptr) return stem;
+                if (dictionary.lookup(stem + "e", key) != nullptr) return stem + "e";
             }
-            if (endsWith(lower, "oes")) return stem;  // `goes` -> `go`
         }
     }
 

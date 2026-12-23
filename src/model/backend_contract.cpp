@@ -1,5 +1,6 @@
 #include "model/backend_contract.h"
 
+#include <cstdint>
 #include <cstring>
 #include <set>
 #include <unordered_map>
@@ -51,7 +52,12 @@ int32_t asInt32(zval *ht, const char *key, int32_t missing) {
     if (Z_TYPE_P(v) != IS_LONG) {
         throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " must be an integer");
     }
-    return static_cast<int32_t>(Z_LVAL_P(v));
+    long n = Z_LVAL_P(v);
+    if (n < INT32_MIN || n > INT32_MAX) {
+        throw TextError(TextErrorCode::ConfigInvalid,
+                        std::string(key) + " exceeds the 32-bit integer range");
+    }
+    return static_cast<int32_t>(n);
 }
 
 std::string enumString(zval *ht, const char *section, const char *key) {
@@ -109,7 +115,12 @@ std::vector<int32_t> asIntList(zval *ht, const char *key) {
         if (Z_TYPE_P(entry) != IS_LONG) {
             throw TextError(TextErrorCode::ConfigInvalid, std::string(key) + " entries must be integers");
         }
-        values.push_back(static_cast<int32_t>(Z_LVAL_P(entry)));
+        long n = Z_LVAL_P(entry);
+        if (n < INT32_MIN || n > INT32_MAX) {
+            throw TextError(TextErrorCode::ConfigInvalid,
+                            std::string(key) + " entries exceed the 32-bit integer range");
+        }
+        values.push_back(static_cast<int32_t>(n));
     }
     ZEND_HASH_FOREACH_END();
     return values;
@@ -500,6 +511,9 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
             long padValue = Z_LVAL_P(pid);
             if (padValue < 0) {
                 throw TextError(TextErrorCode::ConfigInvalid, "padding.tokenId must be a non-negative integer");
+            }
+            if (padValue > INT32_MAX) {
+                throw TextError(TextErrorCode::ConfigInvalid, "padding.tokenId exceeds the 32-bit integer range");
             }
             c.hasPadToken = true;
             c.padTokenId = static_cast<int32_t>(padValue);

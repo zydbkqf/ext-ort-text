@@ -8,20 +8,13 @@
 
 #include "base/sentence_break.h"
 #include "base/utf8_offset.h"
+#include "base/word_splitter.h"
 #include "rule/graph_rank.h"
 #include "text_error.h"
 
 namespace ortt {
 
 namespace {
-
-bool isAsciiWordByte(unsigned char b) {
-    return b < 0x80 && std::isalnum(b) != 0;
-}
-
-bool isCjkLead(unsigned char b) {
-    return b >= 0xE4 && b <= 0xE9;
-}
 
 size_t stepOf(unsigned char b) {
     return b < 0x80 ? 1 : (b < 0xE0 ? 2 : (b < 0xF0 ? 3 : 4));
@@ -40,37 +33,38 @@ size_t utf16Units(std::string_view utf8) {
 
 std::vector<std::string> termsOf(std::string_view utf8) {
     std::vector<std::string> terms;
-    std::string current;
-    for (size_t i = 0; i < utf8.size();) {
-        const unsigned char b = static_cast<unsigned char>(utf8[i]);
-        const size_t step = std::min(stepOf(b), utf8.size() - i);
-        if (isAsciiWordByte(b)) {
-            current.push_back(static_cast<char>(std::tolower(b)));
-            i += 1;
+    const WordSplitResult split = splitWords(utf8);
+    if (split.status != WordSplitStatus::Ok) return terms;
+    for (const WordToken &token : split.tokens) {
+        const std::string_view raw(token.text);
+        bool ascii = true;
+        std::string latin;
+        latin.reserve(raw.size());
+        for (size_t i = 0; i < raw.size(); ++i) {
+            const unsigned char b = static_cast<unsigned char>(raw[i]);
+            if (b >= 0x80) { ascii = false; break; }
+            latin.push_back(static_cast<char>(std::tolower(b)));
+        }
+        if (ascii) {
+            terms.push_back(std::move(latin));
             continue;
         }
-        if (isCjkLead(b) && step == 3) {
-            if (!current.empty()) {
-                terms.push_back(current);
-                current.clear();
-            }
-            terms.emplace_back(utf8.substr(i, 3));
-            i += 3;
-            continue;
+        // Non-Latin run (CJK, kana, hangul, supplement plane): index each code
+        // point separately so overlap matches a single character.
+        size_t byte = 0;
+        int32_t utf16 = 0;
+        while (byte < raw.size()) {
+            Utf8CodePoint cp;
+            if (!nextUtf8CodePoint(raw, byte, cp, utf16, nullptr)) break;
+            terms.emplace_back(raw.substr(cp.byteStart, cp.byteEnd - cp.byteStart));
+            utf16 = cp.utf16End;
         }
-        if (!current.empty()) {
-            terms.push_back(current);
-            current.clear();
-        }
-        i += step;
     }
-    if (!current.empty()) terms.push_back(current);
     return terms;
 }
 
 double similarity(const std::unordered_set<std::string> &a,
-                  const std::unordered_set<std::string> &b) {
-    size_t common = 0;
+                  const std::unordered_set<std::string> &b) {    size_t common = 0;
     const auto &[small, large] = a.size() <= b.size()
         ? std::pair{&a, &b} : std::pair{&b, &a};
     for (const auto &term : *small) {
@@ -81,6 +75,10 @@ double similarity(const std::unordered_set<std::string> &a,
                                std::log(1.0 + static_cast<double>(b.size()));
     return denominator <= 0.0 ? 0.0 : static_cast<double>(common) / denominator;
 }
+
+// Pairwise sentence similarity is O(n^2); cap the graph so an oversized input
+// cannot burn CPU or grow the adjacency without bound.
+constexpr size_t kMaxGraphSentences = 128;
 
 }  // namespace
 
@@ -96,14 +94,15 @@ std::vector<RankedSentence> rankSentences(const std::string &text, const TextRan
 
     const Utf16ByteIndex units(text);
 
+    const size_t n = std::min(split.spans.size(), kMaxGraphSentences);
     std::vector<std::unordered_set<std::string>> terms;
-    terms.reserve(split.spans.size());
-    for (const SentenceSpan &span : split.spans) {
+    terms.reserve(n);
+    for (size_t s = 0; s < n; ++s) {
+        const SentenceSpan &span = split.spans[s];
         auto raw = termsOf(units.slice(span.start, span.end));
         terms.emplace_back(raw.begin(), raw.end());
     }
 
-    const size_t n = terms.size();
     WeightedAdjacency edges(n);
     for (size_t i = 0; i < n; ++i) {
         for (size_t j = i + 1; j < n; ++j) {

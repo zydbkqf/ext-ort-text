@@ -1,8 +1,9 @@
 /*
- * Sentence segmentation for the rule engines.  P0 splits on sentence-ending
- * punctuation (ASCII and full-width); abbreviation-aware splitting is a P1
- * addition.  Spans are UTF-16 code units of the original string; inter-sentence
- * whitespace is not part of any span.
+ * Sentence segmentation for the rule engines.  Splits on sentence-ending
+ * punctuation (ASCII and full-width); a built-in English abbreviation list
+ * keeps `Dr.` / `Mr.` periods from opening a new sentence.  Spans are UTF-16
+ * code units of the original string; inter-sentence whitespace is not part of
+ * any span.
  */
 
 #ifndef ORTT_SENTENCE_BREAK_H

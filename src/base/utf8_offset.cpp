@@ -171,8 +171,12 @@ OffsetMapResult mapUtf8SpansToUtf16(std::string_view utf8,
 
     for (const ByteSpan &span : spans) {
         if (span.start == span.end) {
-            const int32_t at = keepSentinel ? -1 : 0;
-            result.spans.push_back(keepSentinel ? Utf16Span{-1, -1} : Utf16Span{at, at});
+            if (keepSentinel) {
+                result.spans.push_back(Utf16Span{-1, -1});
+            } else {
+                const int32_t at = unitOf(span.start);
+                result.spans.push_back(Utf16Span{at, at});
+            }
             continue;
         }
         result.spans.push_back(Utf16Span{unitOf(span.start), unitOf(span.end)});
@@ -183,12 +187,16 @@ OffsetMapResult mapUtf8SpansToUtf16(std::string_view utf8,
 Utf16ByteIndex::Utf16ByteIndex(std::string_view utf8) : utf8_(utf8) {
     bytes_.reserve(utf8.size() + 1);
     bytes_.push_back(0);
-    for (size_t i = 0; i < utf8.size();) {
-        const unsigned char b = static_cast<unsigned char>(utf8[i]);
-        const size_t step = b < 0x80 ? 1 : (b < 0xE0 ? 2 : (b < 0xF0 ? 3 : 4));
-        i = std::min(i + step, utf8.size());
+    size_t i = 0;
+    while (i < utf8.size()) {
+        const int len = sequenceLength(static_cast<unsigned char>(utf8[i]));
+        size_t errorByte = 0;
+        if (len == 0 || validateAt(utf8, i, len, &errorByte) != OffsetMapStatus::Ok) {
+            break;
+        }
+        i += static_cast<size_t>(len);
         bytes_.push_back(i);
-        if (step == 4) bytes_.push_back(i);
+        if (len == 4) bytes_.push_back(i);
     }
 }
 

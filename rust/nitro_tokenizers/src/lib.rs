@@ -85,10 +85,24 @@ impl NtEncodePairResult {
     }
 }
 
-fn leak<T>(v: Vec<T>) -> (*mut T, usize) {
-    let len = v.len();
-    let boxed: Box<[T]> = v.into_boxed_slice();
-    (Box::into_raw(boxed) as *mut T, len)
+/// Holds a boxed allocation locally until it is handed to the C caller.  If the
+/// body panics before `commit`, dropping this releases the memory instead of
+/// leaking a half-committed result; `commit` itself takes the raw pointer with
+/// no further allocation, so it cannot panic.
+struct Hold<T> {
+    boxed: Box<[T]>,
+}
+
+impl<T> Hold<T> {
+    fn from(v: Vec<T>) -> Self {
+        Self { boxed: v.into_boxed_slice() }
+    }
+
+    fn commit(self) -> (*mut T, usize) {
+        let len = self.boxed.len();
+        let ptr = Box::into_raw(self.boxed) as *mut T;
+        (ptr, len)
+    }
 }
 
 unsafe fn reclaim<T>(p: *mut T, len: usize) {
@@ -263,18 +277,24 @@ pub extern "C" fn nt_tokenizer_encode(
         let special_mask: Vec<u8> =
             encoding.get_special_tokens_mask().iter().map(|&m| m as u8).collect();
 
-        let ids = encoding.get_ids().to_vec();
+        let ids = Hold::from(encoding.get_ids().to_vec());
+        let offsets = Hold::from(offsets);
+        let word_ids = Hold::from(word_ids);
+        let type_ids = Hold::from(type_ids);
+        let special_mask = Hold::from(special_mask);
+        let tokens_blob = Hold::from(tokens_blob);
+        let token_offsets = Hold::from(token_offsets);
 
         out.len = n;
-        out.ids = leak(ids).0;
-        out.offsets = leak(offsets).0;
-        out.word_ids = leak(word_ids).0;
-        out.type_ids = leak(type_ids).0;
-        out.special_mask = leak(special_mask).0;
-        let (blob_ptr, blob_len) = leak(tokens_blob);
+        out.ids = ids.commit().0;
+        out.offsets = offsets.commit().0;
+        out.word_ids = word_ids.commit().0;
+        out.type_ids = type_ids.commit().0;
+        out.special_mask = special_mask.commit().0;
+        let (blob_ptr, blob_len) = tokens_blob.commit();
         out.tokens_blob = blob_ptr;
         out.tokens_blob_len = blob_len;
-        out.token_offsets = leak(token_offsets).0;
+        out.token_offsets = token_offsets.commit().0;
         0
     })) {
         Ok(rc) => rc,
@@ -459,17 +479,26 @@ pub extern "C" fn nt_tokenizer_encode_pair(
     if n == 0 {
         return 0;
     }
+    let ids = Hold::from(encoding.get_ids().to_vec());
+    let type_ids = Hold::from(encoding.get_type_ids().to_vec());
+    let offsets = Hold::from(offsets);
+    let word_ids = Hold::from(word_ids);
+    let sequence_ids = Hold::from(sequence_ids);
+    let special_mask = Hold::from(special_mask);
+    let tokens_blob = Hold::from(tokens_blob);
+    let token_offsets = Hold::from(token_offsets);
+
     out.len = n;
-    out.ids = leak(encoding.get_ids().to_vec()).0;
-    out.offsets = leak(offsets).0;
-    out.word_ids = leak(word_ids).0;
-    out.type_ids = leak(encoding.get_type_ids().to_vec()).0;
-    out.sequence_ids = leak(sequence_ids).0;
-    out.special_mask = leak(special_mask).0;
-    let (blob_ptr, blob_len) = leak(tokens_blob);
+    out.ids = ids.commit().0;
+    out.offsets = offsets.commit().0;
+    out.word_ids = word_ids.commit().0;
+    out.type_ids = type_ids.commit().0;
+    out.sequence_ids = sequence_ids.commit().0;
+    out.special_mask = special_mask.commit().0;
+    let (blob_ptr, blob_len) = tokens_blob.commit();
     out.tokens_blob = blob_ptr;
     out.tokens_blob_len = blob_len;
-    out.token_offsets = leak(token_offsets).0;
+    out.token_offsets = token_offsets.commit().0;
     0
     })) {
         Ok(rc) => rc,
@@ -554,7 +583,8 @@ pub extern "C" fn nt_tokenizer_decode(
         let Ok(text) = t.inner.decode(ids, skip_special_tokens != 0) else {
             return 4;
         };
-        let (p, l) = leak(text.into_bytes());
+        let text = Hold::from(text.into_bytes());
+        let (p, l) = text.commit();
         out.text = p;
         out.len = l;
         0

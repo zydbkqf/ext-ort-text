@@ -323,8 +323,10 @@ static const char *taskName(ortt::TaskKind task) {
 
 static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind task) {
     ortt::ModelBackend *backend = modelBackend(object, true);
+    bool claimed = false;
     try {
         backend->state().claimLoad();
+        claimed = true;
         backend->setTask(taskName(task));
 
         zval *modelPath = zend_hash_str_find(config, "model", sizeof("model") - 1);
@@ -413,7 +415,7 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
         backend->registry().setContract(ortt::ContractDimension::Matched);
         backend->state().finishLoad();
     } catch (...) {
-        backend->state().failLoad();
+        if (claimed) backend->state().failLoad();
         convertCppException();
     }
     return SUCCESS;
@@ -482,13 +484,15 @@ static void ZEND_FASTCALL zendModelUnload(INTERNAL_FUNCTION_PARAMETERS) {
 
 static zend_result ruleLoad(zval *object, HashTable *config, std::string_view task) {
     ortt::ModelBackend *backend = ruleBackend(object, true);
+    bool claimed = false;
     try {
         backend->state().claimLoad();
+        claimed = true;
         backend->setTask(task);
         (void)config;
         backend->state().finishLoad();
     } catch (...) {
-        backend->state().failLoad();
+        if (claimed) backend->state().failLoad();
         convertCppException();
     }
     return SUCCESS;
@@ -560,9 +564,13 @@ static void ZEND_FASTCALL zendSegment(INTERNAL_FUNCTION_PARAMETERS) {
 /* ---- SentenceSegmenter::availableBuiltinLanguages --------------------- */
 
 static void ZEND_FASTCALL zendSegmenterBuiltinLanguages(INTERNAL_FUNCTION_PARAMETERS) {
-    array_init(return_value);
-    for (const std::string &language : ortt::availableBuiltinLanguages()) {
-        add_next_index_stringl(return_value, language.c_str(), language.size());
+    try {
+        array_init(return_value);
+        for (const std::string &language : ortt::availableBuiltinLanguages()) {
+            add_next_index_stringl(return_value, language.c_str(), language.size());
+        }
+    } catch (...) {
+        convertCppException();
     }
 }
 
@@ -585,9 +593,11 @@ static void ZEND_FASTCALL zendKeywordLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         auto state = std::make_shared<KeywordState>();
@@ -624,7 +634,7 @@ static void ZEND_FASTCALL zendKeywordLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -829,9 +839,11 @@ static void ZEND_FASTCALL zendCompleterLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         bool wantsNgram = false;
@@ -891,7 +903,7 @@ static void ZEND_FASTCALL zendCompleterLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -1013,9 +1025,11 @@ static void ZEND_FASTCALL zendReadabilityLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         const std::string language = readabilityConfigString(ht, "language", "language", true);
@@ -1056,7 +1070,7 @@ static void ZEND_FASTCALL zendReadabilityLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -1176,9 +1190,11 @@ static void ZEND_FASTCALL zendLemmatizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         zval *langZ = zend_hash_str_find(ht, "language", sizeof("language") - 1);
@@ -1218,7 +1234,7 @@ static void ZEND_FASTCALL zendLemmatizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -1282,27 +1298,31 @@ static void ZEND_FASTCALL zendLemmatizerLemmatize(INTERNAL_FUNCTION_PARAMETERS) 
 }
 
 static void ZEND_FASTCALL zendLemmatizerIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
-    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
-    auto state = backend == nullptr ? nullptr : lemmatizerState(backend);
-    if (state == nullptr || state->dictionary == nullptr) {
-        RETURN_NULL();
+    try {
+        ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+        auto state = backend == nullptr ? nullptr : lemmatizerState(backend);
+        if (state == nullptr || state->dictionary == nullptr) {
+            RETURN_NULL();
+        }
+        const auto info = ortt::describeLemmaIndex(*state->dictionary);
+        if (!info.has_value()) {
+            RETURN_NULL();
+        }
+        array_init(return_value);
+        add_assoc_stringl_ex(return_value, "normalizationOrder", 18, info->normalizationOrder.c_str(),
+                             info->normalizationOrder.size());
+        add_assoc_stringl_ex(return_value, "unicodeVersion", 14, info->unicodeVersion.c_str(),
+                             info->unicodeVersion.size());
+        add_assoc_stringl_ex(return_value, "lowercaseMappingDigest", 22,
+                             info->lowercaseMappingDigest.c_str(), info->lowercaseMappingDigest.size());
+        add_assoc_stringl_ex(return_value, "dictionaryDigest", 16, info->dictionaryDigest.c_str(),
+                             info->dictionaryDigest.size());
+        add_assoc_stringl_ex(return_value, "indexRevision", 13, info->indexRevision.c_str(),
+                             info->indexRevision.size());
+        add_assoc_bool_ex(return_value, "headwordList", 12, info->headwordList);
+    } catch (...) {
+        convertCppException();
     }
-    const auto info = ortt::describeLemmaIndex(*state->dictionary);
-    if (!info.has_value()) {
-        RETURN_NULL();
-    }
-    array_init(return_value);
-    add_assoc_stringl_ex(return_value, "normalizationOrder", 18, info->normalizationOrder.c_str(),
-                         info->normalizationOrder.size());
-    add_assoc_stringl_ex(return_value, "unicodeVersion", 14, info->unicodeVersion.c_str(),
-                         info->unicodeVersion.size());
-    add_assoc_stringl_ex(return_value, "lowercaseMappingDigest", 22,
-                         info->lowercaseMappingDigest.c_str(), info->lowercaseMappingDigest.size());
-    add_assoc_stringl_ex(return_value, "dictionaryDigest", 16, info->dictionaryDigest.c_str(),
-                         info->dictionaryDigest.size());
-    add_assoc_stringl_ex(return_value, "indexRevision", 13, info->indexRevision.c_str(),
-                         info->indexRevision.size());
-    add_assoc_bool_ex(return_value, "headwordList", 12, info->headwordList);
 }
 
 static void ZEND_FASTCALL zendLemmatizerUnload(INTERNAL_FUNCTION_PARAMETERS) {
@@ -1367,9 +1387,11 @@ static void ZEND_FASTCALL zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         zval *tokZ = zend_hash_str_find(ht, "tokenizer", sizeof("tokenizer") - 1);
@@ -1406,7 +1428,7 @@ static void ZEND_FASTCALL zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -1707,9 +1729,11 @@ static void ZEND_FASTCALL zendSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         ortt::ModelPath dic, aff;
@@ -1723,7 +1747,7 @@ static void ZEND_FASTCALL zendSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -1741,6 +1765,7 @@ static void ZEND_FASTCALL zendSpellCheck(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+    bool admitted = false;
     try {
         shellCheckNotLoaded(backend);
         auto state = spellState(backend);
@@ -1772,8 +1797,11 @@ static void ZEND_FASTCALL zendSpellCheck(INTERNAL_FUNCTION_PARAMETERS) {
             }
         }
 
+        backend->state().admitRun();
+        admitted = true;
         array_init(return_value);
         if (state->adapter->check(wordStr)) {
+            backend->state().releaseRun();
             return;
         }
         const auto hits = state->adapter->suggest(wordStr, limit);
@@ -1785,7 +1813,9 @@ static void ZEND_FASTCALL zendSpellCheck(INTERNAL_FUNCTION_PARAMETERS) {
             add_assoc_double_ex(&row, "score", 5, static_cast<double>(hit.score));
             add_next_index_zval(return_value, &row);
         }
+        backend->state().releaseRun();
     } catch (...) {
+        if (backend != nullptr && admitted) backend->state().releaseRun();
         convertCppException();
     }
 }
@@ -1799,9 +1829,11 @@ static void ZEND_FASTCALL zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         const ortt::ModelPath model = shellRequirePath(ht, "model", "model");
@@ -1825,7 +1857,7 @@ static void ZEND_FASTCALL zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -2044,9 +2076,11 @@ static void ZEND_FASTCALL zendCjkLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         const ortt::ModelPath dict = shellRequirePath(ht, "dict", "dict");
@@ -2079,7 +2113,7 @@ static void ZEND_FASTCALL zendCjkLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -2200,9 +2234,11 @@ static void ZEND_FASTCALL zendCjkSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         const ortt::ModelPath lexiconPath = shellRequirePath(ht, "lexicon", "lexicon");
@@ -2255,7 +2291,7 @@ static void ZEND_FASTCALL zendCjkSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -2408,9 +2444,11 @@ static void ZEND_FASTCALL zendInflectorLoad(INTERNAL_FUNCTION_PARAMETERS) {
     ZEND_PARSE_PARAMETERS_END();
 
     ortt::ModelBackend *backend = nullptr;
+    bool claimed = false;
     try {
         backend = ruleBackend(getThis(), true);
         backend->state().claimLoad();
+        claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
         zval *langZ = zend_hash_str_find(ht, "language", sizeof("language") - 1);
@@ -2445,7 +2483,7 @@ static void ZEND_FASTCALL zendInflectorLoad(INTERNAL_FUNCTION_PARAMETERS) {
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
-        if (backend != nullptr) {
+        if (claimed) {
             backend->state().failLoad();
             backend->clearEngine();
         }
@@ -2454,25 +2492,29 @@ static void ZEND_FASTCALL zendInflectorLoad(INTERNAL_FUNCTION_PARAMETERS) {
 }
 
 static void ZEND_FASTCALL zendInflectorIndexInfo(INTERNAL_FUNCTION_PARAMETERS) {
-    ortt::ModelBackend *backend = ruleBackend(getThis(), false);
-    auto state = backend == nullptr ? nullptr : inflectorState(backend);
-    if (state == nullptr || state->engine == nullptr) {
-        RETURN_NULL();
-    }
-    const auto &info = state->index;
-    array_init(return_value);
-    add_assoc_stringl_ex(return_value, "normalizationOrder", 18, info.normalizationOrder.c_str(),
+    try {
+        ortt::ModelBackend *backend = ruleBackend(getThis(), false);
+        auto state = backend == nullptr ? nullptr : inflectorState(backend);
+        if (state == nullptr || state->engine == nullptr) {
+            RETURN_NULL();
+        }
+        const auto &info = state->index;
+        array_init(return_value);
+        add_assoc_stringl_ex(return_value, "normalizationOrder", 18, info.normalizationOrder.c_str(),
                          static_cast<int>(info.normalizationOrder.size()));
-    add_assoc_stringl_ex(return_value, "unicodeVersion", 14, info.unicodeVersion.c_str(),
+        add_assoc_stringl_ex(return_value, "unicodeVersion", 14, info.unicodeVersion.c_str(),
                          static_cast<int>(info.unicodeVersion.size()));
-    add_assoc_stringl_ex(return_value, "lowercaseMappingDigest", 22,
+        add_assoc_stringl_ex(return_value, "lowercaseMappingDigest", 22,
                          info.lowercaseMappingDigest.c_str(),
                          static_cast<int>(info.lowercaseMappingDigest.size()));
-    add_assoc_stringl_ex(return_value, "dictionaryDigest", 16, info.dictionaryDigest.c_str(),
+        add_assoc_stringl_ex(return_value, "dictionaryDigest", 16, info.dictionaryDigest.c_str(),
                          static_cast<int>(info.dictionaryDigest.size()));
-    add_assoc_stringl_ex(return_value, "indexRevision", 13, info.indexRevision.c_str(),
+        add_assoc_stringl_ex(return_value, "indexRevision", 13, info.indexRevision.c_str(),
                          static_cast<int>(info.indexRevision.size()));
-    add_assoc_bool_ex(return_value, "headwordList", 12, info.headwordList);
+        add_assoc_bool_ex(return_value, "headwordList", 12, info.headwordList);
+    } catch (...) {
+        convertCppException();
+    }
 }
 
 static void ZEND_FASTCALL zendInflectorAnalyze(INTERNAL_FUNCTION_PARAMETERS) {
@@ -3724,8 +3766,10 @@ static void ZEND_FASTCALL zendPunctuatorRestore(INTERNAL_FUNCTION_PARAMETERS) {
 
 static zend_result rewriterLoad(zval *object, HashTable *config) {
     ortt::ModelBackend *backend = modelBackend(object, true);
+    bool claimed = false;
     try {
         backend->state().claimLoad();
+        claimed = true;
         backend->setTask("rewrite");
 
         zval configZv;
@@ -3801,8 +3845,10 @@ static zend_result rewriterLoad(zval *object, HashTable *config) {
         backend->registry().setContract(ortt::ContractDimension::Matched);
         backend->state().finishLoad();
     } catch (...) {
-        backend->state().failLoad();
-        backend->clearEngine();
+        if (claimed) {
+            backend->state().failLoad();
+            backend->clearEngine();
+        }
         convertCppException();
     }
     return SUCCESS;
@@ -3874,9 +3920,12 @@ static void ZEND_FASTCALL zendGrammarCheck(INTERNAL_FUNCTION_PARAMETERS) {
         if (Z_TYPE_P(text) != IS_STRING) {
             throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
         }
+        const std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
+        if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
+        }
         backend->state().admitRun();
         admitted = true;
-        const std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
         const auto &contract = backend->contract();
         ortt::IdBatch b = buildTextBatch(*state->adapter, contract, {textStr}, contract.prefixDefault, false);
         auto rows = ortt::runClassifier(backend->sessionRef(), contract, b, 1, false);
@@ -3985,6 +4034,9 @@ static void ZEND_FASTCALL zendMatcherMatch(INTERNAL_FUNCTION_PARAMETERS) {
             throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "answer must be a string");
         }
         const std::string answerStr(Z_STRVAL_P(answer), Z_STRLEN_P(answer));
+        if (ortt::validateUtf8(answerStr) != ortt::OffsetMapStatus::Ok) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "answer is not well-formed UTF-8");
+        }
         const auto &contract = backend->contract();
         HashTable *opt = options != nullptr ? Z_ARRVAL_P(options) : nullptr;
         const ortt::MatchThresholds thresholds = optionMatchThresholds(opt);
@@ -3994,11 +4046,15 @@ static void ZEND_FASTCALL zendMatcherMatch(INTERNAL_FUNCTION_PARAMETERS) {
             throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "references are required for match()");
         }
 
+        backend->state().admitRun();
+        admitted = true;
+
         if (ortt::isBlankText(answerStr)) {
             ortt::MatchDecision decision;
             decision.label = "unrelated";
             fillMatchResult(return_value, decision, thresholds, backend->matchPolicy(),
                             backend->nliArtifactDigest(), backend->tokenizerDigest());
+            backend->state().releaseRun();
             return;
         }
 
@@ -4007,8 +4063,6 @@ static void ZEND_FASTCALL zendMatcherMatch(INTERNAL_FUNCTION_PARAMETERS) {
         prepareMatcherPairs(*state->adapter, contract, backend->matchPolicy(), answerStr,
                             references, pairs, budgets);
 
-        backend->state().admitRun();
-        admitted = true;
         ortt::IdBatch b = buildPairBatch(*state->adapter, contract, pairs);
         const ortt::MatchDecision decision =
             ortt::runNliMatcher(backend->sessionRef(), contract, b, thresholds, &budgets);
@@ -4069,7 +4123,7 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_rerank, 0, 0, 2)
     ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_generate, 0, 0, 2)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_generate, 0, 0, 1)
     ZEND_ARG_INFO(0, lemma)
     ZEND_ARG_INFO(0, features)
 ZEND_END_ARG_INFO()
@@ -4185,9 +4239,13 @@ static void serializeCapabilities(zval *returnValue) {
 }
 
 static void ZEND_FASTCALL zendAvailableComponents(INTERNAL_FUNCTION_PARAMETERS) {
-    array_init(return_value);
-    for (const std::string &name : ortt::capability::availableComponents()) {
-        add_next_index_stringl(return_value, name.c_str(), name.size());
+    try {
+        array_init(return_value);
+        for (const std::string &name : ortt::capability::availableComponents()) {
+            add_next_index_stringl(return_value, name.c_str(), name.size());
+        }
+    } catch (...) {
+        convertCppException();
     }
 }
 
@@ -4201,182 +4259,184 @@ static void ZEND_FASTCALL zendCapabilities(INTERNAL_FUNCTION_PARAMETERS) {
 
 /* ---- Method tables ----------------------------------------------------- */
 
+#define ARGC(arginfo) ((uint32_t)(sizeof(arginfo) / sizeof(zend_internal_arg_info) - 1))
+
 #define MODEL_METHODS(load_handler, ids_handler, ids_name)                \
-    {"load", load_handler, arginfo_load, 0, 0},                         \
-    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},               \
-    {"unload", zendModelUnload, arginfo_noargs, 0, 0},                  \
-    {ids_name, ids_handler, arginfo_ids, 0, 0},
+    {"load", load_handler, arginfo_load, ARGC(arginfo_load), 0},          \
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0}, \
+    {"unload", zendModelUnload, arginfo_noargs, ARGC(arginfo_noargs), 0}, \
+    {ids_name, ids_handler, arginfo_ids, ARGC(arginfo_ids), 0},
 
 const zend_function_entry encoder_methods[] = {
     MODEL_METHODS(zendEncoderLoad, zendEncoderEncodeIds, "encodeIds")
-    {"encode", zendEncoderEncode, arginfo_texts, 0, 0},
-    {"similarity", zendEncoderSimilarity, arginfo_similarity, 0, 0},
+    {"encode", zendEncoderEncode, arginfo_texts, ARGC(arginfo_texts), 0},
+    {"similarity", zendEncoderSimilarity, arginfo_similarity, ARGC(arginfo_similarity), 0},
     PHP_FE_END
 };
 const zend_function_entry classifier_methods[] = {
     MODEL_METHODS(zendClassifierLoad, zendClassifierClassifyIds, "classifyIds")
-    {"classify", zendClassifierClassify, arginfo_texts, 0, 0},
+    {"classify", zendClassifierClassify, arginfo_texts, ARGC(arginfo_texts), 0},
     PHP_FE_END
 };
 const zend_function_entry ner_methods[] = {
     MODEL_METHODS(zendNerLoad, zendNerExtractIds, "extractEntitiesIds")
-    {"extractEntities", zendNerExtractEntities, arginfo_texts, 0, 0},
+    {"extractEntities", zendNerExtractEntities, arginfo_texts, ARGC(arginfo_texts), 0},
     PHP_FE_END
 };
 const zend_function_entry pos_methods[] = {
     MODEL_METHODS(zendPosLoad, zendPosTagIds, "tagIds")
-    {"tag", zendPosTag, arginfo_texts, 0, 0},
+    {"tag", zendPosTag, arginfo_texts, ARGC(arginfo_texts), 0},
     PHP_FE_END
 };
 const zend_function_entry reranker_methods[] = {
-    {"load", zendRerankerLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
-    {"rerankIds", zendRerankerRerankIds, arginfo_ids, 0, 0},
-    {"rerank", zendRerankerRerank, arginfo_rerank, 0, 0},
+    {"load", zendRerankerLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendModelUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"rerankIds", zendRerankerRerankIds, arginfo_ids, ARGC(arginfo_ids), 0},
+    {"rerank", zendRerankerRerank, arginfo_rerank, ARGC(arginfo_rerank), 0},
     PHP_FE_END
 };
 const zend_function_entry grammar_methods[] = {
-    {"load", zendGrammarLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
-    {"checkIds", zendGrammarCheckIds, arginfo_ids, 0, 0},
-    {"check", zendGrammarCheck, arginfo_text, 0, 0},
+    {"load", zendGrammarLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendModelUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"checkIds", zendGrammarCheckIds, arginfo_ids, ARGC(arginfo_ids), 0},
+    {"check", zendGrammarCheck, arginfo_text, ARGC(arginfo_text), 0},
     PHP_FE_END
 };
 const zend_function_entry matcher_methods[] = {
-    {"load", zendMatcherLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
-    {"matchIds", zendMatcherMatchIds, arginfo_ids, 0, 0},
-    {"setReferences", zendMatcherSetReferences, arginfo_references, 0, 0},
-    {"match", zendMatcherMatch, arginfo_text_options, 0, 0},
+    {"load", zendMatcherLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendModelUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"matchIds", zendMatcherMatchIds, arginfo_ids, ARGC(arginfo_ids), 0},
+    {"setReferences", zendMatcherSetReferences, arginfo_references, ARGC(arginfo_references), 0},
+    {"match", zendMatcherMatch, arginfo_text_options, ARGC(arginfo_text_options), 0},
     PHP_FE_END
 };
 
 const zend_function_entry parser_methods[] = {
-    {"load", zendParserLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
-    {"parse", zendParserParse, arginfo_texts, 0, 0},
+    {"load", zendParserLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendModelUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"parse", zendParserParse, arginfo_texts, ARGC(arginfo_texts), 0},
     PHP_FE_END
 };
 const zend_function_entry punctuator_methods[] = {
-    {"load", zendPunctuatorLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
-    {"restore", zendPunctuatorRestore, arginfo_text, 0, 0},
+    {"load", zendPunctuatorLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendModelUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"restore", zendPunctuatorRestore, arginfo_text, ARGC(arginfo_text), 0},
     PHP_FE_END
 };
 
 const zend_function_entry rewriter_methods[] = {
-    {"load", zendRewriterLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendModelIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendModelUnload, arginfo_noargs, 0, 0},
-    {"rewrite", zendRewriterRewrite, arginfo_text, 0, 0},
+    {"load", zendRewriterLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendModelIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendModelUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"rewrite", zendRewriterRewrite, arginfo_text, ARGC(arginfo_text), 0},
     PHP_FE_END
 };
 
 const zend_function_entry segmenter_methods[] = {
-    {"load", zendRuleLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
-    {"segment", zendSegment, arginfo_segment, 0, 0},
-    {"availableBuiltinLanguages", zendSegmenterBuiltinLanguages, arginfo_noargs, 0, 0},
+    {"load", zendRuleLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendRuleUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"segment", zendSegment, arginfo_segment, ARGC(arginfo_segment), 0},
+    {"availableBuiltinLanguages", zendSegmenterBuiltinLanguages, arginfo_noargs, ARGC(arginfo_noargs), 0},
     PHP_FE_END
 };
 const zend_function_entry keyword_methods[] = {
-    {"load", zendKeywordLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
-    {"extract", zendExtractKeywords, arginfo_text_options, 0, 0},
-    {"extractMany", zendExtractMany, arginfo_texts, 0, 0},
+    {"load", zendKeywordLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendRuleUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"extract", zendExtractKeywords, arginfo_text_options, ARGC(arginfo_text_options), 0},
+    {"extractMany", zendExtractMany, arginfo_texts, ARGC(arginfo_texts), 0},
     PHP_FE_END
 };
 const zend_function_entry summarizer_methods[] = {
-    {"load", zendRuleLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
-    {"summarize", zendSummarize, arginfo_text_options, 0, 0},
+    {"load", zendRuleLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendRuleUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"summarize", zendSummarize, arginfo_text_options, ARGC(arginfo_text_options), 0},
     PHP_FE_END
 };
 const zend_function_entry completer_methods[] = {
-    {"load", zendCompleterLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendCompleterUnload, arginfo_noargs, 0, 0},
-    {"complete", zendCompleterComplete, arginfo_text_options, 0, 0},
+    {"load", zendCompleterLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendCompleterUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"complete", zendCompleterComplete, arginfo_text_options, ARGC(arginfo_text_options), 0},
     PHP_FE_END
 };
 const zend_function_entry readability_methods[] = {
-    {"load", zendReadabilityLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendReadabilityUnload, arginfo_noargs, 0, 0},
-    {"analyze", zendReadabilityAnalyze, arginfo_text, 0, 0},
+    {"load", zendReadabilityLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendReadabilityUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"analyze", zendReadabilityAnalyze, arginfo_text, ARGC(arginfo_text), 0},
     PHP_FE_END
 };
 const zend_function_entry lemmatizer_methods[] = {
-    {"load", zendLemmatizerLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendLemmatizerUnload, arginfo_noargs, 0, 0},
-    {"lemmatize", zendLemmatizerLemmatize, arginfo_text, 0, 0},
-    {"indexInfo", zendLemmatizerIndexInfo, arginfo_noargs, 0, 0},
+    {"load", zendLemmatizerLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendLemmatizerUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"lemmatize", zendLemmatizerLemmatize, arginfo_text, ARGC(arginfo_text), 0},
+    {"indexInfo", zendLemmatizerIndexInfo, arginfo_noargs, ARGC(arginfo_noargs), 0},
     PHP_FE_END
 };
 
 const zend_function_entry inflector_methods[] = {
-    {"load", zendInflectorLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendInflectorUnload, arginfo_noargs, 0, 0},
-    {"indexInfo", zendInflectorIndexInfo, arginfo_noargs, 0, 0},
-    {"analyze", zendInflectorAnalyze, arginfo_text, 0, 0},
-    {"generate", zendInflectorGenerate, arginfo_generate, 0, 0},
-    {"paradigm", zendInflectorParadigm, arginfo_text, 0, 0},
+    {"load", zendInflectorLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendInflectorUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"indexInfo", zendInflectorIndexInfo, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"analyze", zendInflectorAnalyze, arginfo_text, ARGC(arginfo_text), 0},
+    {"generate", zendInflectorGenerate, arginfo_generate, ARGC(arginfo_generate), 0},
+    {"paradigm", zendInflectorParadigm, arginfo_text, ARGC(arginfo_text), 0},
     PHP_FE_END
 };
 
 const zend_function_entry tokenizer_methods[] = {
-    {"load", zendTokenizerLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendTokenizerUnload, arginfo_noargs, 0, 0},
-    {"encode", zendTokenizerEncode, arginfo_text_options, 0, 0},
-    {"decode", zendTokenizerDecode, arginfo_ids, 0, 0},
-    {"vocabSize", zendTokenizerVocabSize, arginfo_noargs, 0, 0},
+    {"load", zendTokenizerLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendTokenizerUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"encode", zendTokenizerEncode, arginfo_text_options, ARGC(arginfo_text_options), 0},
+    {"decode", zendTokenizerDecode, arginfo_ids, ARGC(arginfo_ids), 0},
+    {"vocabSize", zendTokenizerVocabSize, arginfo_noargs, ARGC(arginfo_noargs), 0},
     PHP_FE_END
 };
 
 const zend_function_entry spell_methods[] = {
-    {"load", zendSpellLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
-    {"check", zendSpellCheck, arginfo_text_options, 0, 0},
+    {"load", zendSpellLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendRuleUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"check", zendSpellCheck, arginfo_text_options, ARGC(arginfo_text_options), 0},
     PHP_FE_END
 };
 const zend_function_entry lid_methods[] = {
-    {"load", zendLidLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
-    {"detect", zendLidDetect, arginfo_text_options, 0, 0},
-    {"detectSentences", zendLidDetectSentences, arginfo_text_segments_options, 0, 0},
+    {"load", zendLidLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendRuleUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"detect", zendLidDetect, arginfo_text_options, ARGC(arginfo_text_options), 0},
+    {"detectSentences", zendLidDetectSentences, arginfo_text_segments_options, ARGC(arginfo_text_segments_options), 0},
     PHP_FE_END
 };
 const zend_function_entry cjk_methods[] = {
-    {"load", zendCjkLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
-    {"segment", zendCjkSegment, arginfo_text_options, 0, 0},
+    {"load", zendCjkLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendRuleUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"segment", zendCjkSegment, arginfo_text_options, ARGC(arginfo_text_options), 0},
     PHP_FE_END
 };
 const zend_function_entry cjk_spell_methods[] = {
-    {"load", zendCjkSpellLoad, arginfo_load, 0, 0},
-    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, 0, 0},
-    {"unload", zendRuleUnload, arginfo_noargs, 0, 0},
-    {"check", zendCjkSpellCheck, arginfo_text_options, 0, 0},
+    {"load", zendCjkSpellLoad, arginfo_load, ARGC(arginfo_load), 0},
+    {"isLoaded", zendRuleIsLoaded, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"unload", zendRuleUnload, arginfo_noargs, ARGC(arginfo_noargs), 0},
+    {"check", zendCjkSpellCheck, arginfo_text_options, ARGC(arginfo_text_options), 0},
     PHP_FE_END
 };
 
 const zend_function_entry onnxtext_methods[] = {
-    {"availableComponents", zendAvailableComponents, arginfo_noargs, 0, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC},
-    {"capabilities", zendCapabilities, arginfo_noargs, 0, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC},
+    {"availableComponents", zendAvailableComponents, arginfo_noargs, ARGC(arginfo_noargs), ZEND_ACC_PUBLIC | ZEND_ACC_STATIC},
+    {"capabilities", zendCapabilities, arginfo_noargs, ARGC(arginfo_noargs), ZEND_ACC_PUBLIC | ZEND_ACC_STATIC},
     PHP_FE_END
 };
 

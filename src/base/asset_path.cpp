@@ -2,6 +2,7 @@
 #include "base/path_absolute.h"
 #include "base/sha256.h"
 
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -30,6 +31,19 @@ void rejectTraversal(const std::string &path, const char *field) {
     if (containsParentSegment(path)) {
         throw TextError(TextErrorCode::ConfigInvalid,
                         std::string(field) + " path must not contain '..' segments");
+    }
+}
+
+// The last path component must be a regular asset file, not a symbolic link
+// that could point outside the configured location.  A missing path is left to
+// the open call, which reports ASSET_NOT_FOUND.
+void rejectSymlink(const std::string &path, const char *field) {
+    std::error_code ec;
+    const auto status = std::filesystem::status(std::filesystem::path(path), ec);
+    if (ec) return;
+    if (std::filesystem::is_symlink(status)) {
+        throw TextError(TextErrorCode::ConfigInvalid,
+                        std::string(field) + " path must not be a symbolic link");
     }
 }
 
@@ -81,6 +95,7 @@ ModelPath parseModelPath(zval *zv, const char *field) {
 }
 
 std::string readAssetBytes(const ModelPath &mp, const char *what) {
+    rejectSymlink(mp.path, what);
     std::ifstream stream(mp.path, std::ios::binary);
     if (!stream.is_open()) {
         throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot open '" + mp.path + "'");
@@ -111,6 +126,7 @@ std::string readAssetBytes(const ModelPath &mp, const char *what) {
 }
 
 std::string sha256File(const ModelPath &mp, const char *what) {
+    rejectSymlink(mp.path, what);
     std::ifstream stream(mp.path, std::ios::binary);
     if (!stream.is_open()) {
         throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot open '" + mp.path + "'");

@@ -17,15 +17,44 @@ namespace {
 
 constexpr size_t kMinHomophoneSpan = 4;
 constexpr size_t kMaxHomophoneSpan = 4;
+constexpr size_t kMaxDatasetBytes = 16 * 1024 * 1024;
+constexpr size_t kMaxEntries = 100'000;
+constexpr size_t kMaxWordCodePoints = 64;
 
 bool isAsciiDigit(char character) { return character >= '0' && character <= '9'; }
 
+// Non-negative finite decimal: digits with at most one decimal point.  Parsed
+// by hand so the dictionary format is independent of the process locale (a
+// de_DE LC_NUMERIC could otherwise swap the decimal separator).  Scientific
+// notation, a leading/trailing dot, a sign, NaN and Inf are rejected.
 bool parsePositiveDouble(std::string_view field, double *out) {
     if (field.empty()) return false;
-    char *end = nullptr;
-    const std::string copy(field);
-    const double value = std::strtod(copy.c_str(), &end);
-    if (end == nullptr || *end != '\0') return false;
+    int dots = 0;
+    for (char character : field) {
+        if (character == '.') {
+            ++dots;
+            if (dots > 1) return false;
+        } else if (character < '0' || character > '9') {
+            return false;
+        }
+    }
+    if (field.front() == '.' || field.back() == '.') return false;
+
+    double value = 0.0;
+    size_t i = 0;
+    while (i < field.size() && field[i] != '.') {
+        value = value * 10.0 + (field[i] - '0');
+        ++i;
+    }
+    if (i < field.size() && field[i] == '.') {
+        ++i;
+        double scale = 10.0;
+        while (i < field.size()) {
+            value += (field[i] - '0') / scale;
+            scale *= 10.0;
+            ++i;
+        }
+    }
     if (!std::isfinite(value) || value <= 0) return false;
     *out = value;
     return true;
@@ -129,6 +158,7 @@ const char *spellTypeName(SpellErrorType type) {
 
 SpellDatasetStatus SpellLexicon::load(std::string_view bytes) {
     if (validateUtf8(bytes) != OffsetMapStatus::Ok) return SpellDatasetStatus::InvalidUtf8;
+    if (bytes.size() > kMaxDatasetBytes) return SpellDatasetStatus::InvalidLine;
 
     frequency.clear();
     total = 0;
@@ -157,8 +187,12 @@ SpellDatasetStatus SpellLexicon::load(std::string_view bytes) {
 
         std::string_view word = fields[0];
         double freq = 0;
-        if (word.empty() || !parsePositiveDouble(fields[1], &freq)) return SpellDatasetStatus::InvalidLine;
+        if (word.empty() || codePointCount(word) > kMaxWordCodePoints) {
+            return SpellDatasetStatus::InvalidLine;
+        }
+        if (!parsePositiveDouble(fields[1], &freq)) return SpellDatasetStatus::InvalidLine;
 
+        if (frequency.size() >= kMaxEntries) return SpellDatasetStatus::InvalidLine;
         if (!frequency.emplace(std::string(word), freq).second) return SpellDatasetStatus::DuplicateEntry;
         total += freq;
     }
@@ -167,11 +201,14 @@ SpellDatasetStatus SpellLexicon::load(std::string_view bytes) {
 
 SpellDatasetStatus SpellConfusion::load(std::string_view bytes) {
     if (validateUtf8(bytes) != OffsetMapStatus::Ok) return SpellDatasetStatus::InvalidUtf8;
+    if (bytes.size() > kMaxDatasetBytes) return SpellDatasetStatus::InvalidLine;
 
     bySource.clear();
+    multiWidths.clear();
     for (double &value : maxWeight) value = 0;
 
     std::map<std::tuple<std::string, std::string, int>, bool> seen;
+    size_t entryCount = 0;
     size_t lineStart = 0;
     while (lineStart <= bytes.size()) {
         size_t lineEnd = bytes.find('\n', lineStart);
@@ -201,9 +238,11 @@ SpellDatasetStatus SpellConfusion::load(std::string_view bytes) {
         if (!parsePositiveDouble(fields[3], &weight)) return SpellDatasetStatus::InvalidLine;
 
         const size_t width = codePointCount(fields[1]);
-        if (width == 0 || codePointCount(fields[2]) != width) {
+        if (width == 0 || codePointCount(fields[2]) != width ||
+            width > kMaxWordCodePoints) {
             return SpellDatasetStatus::InvalidLine;
         }
+        if (entryCount >= kMaxEntries) return SpellDatasetStatus::InvalidLine;
 
         const auto key = std::make_tuple(std::string(fields[1]), std::string(fields[2]),
                                          static_cast<int>(type));
@@ -216,9 +255,14 @@ SpellDatasetStatus SpellConfusion::load(std::string_view bytes) {
         entry.weight = weight;
         entry.width = width;
         bySource[entry.from].push_back(std::move(entry));
+        ++entryCount;
         maxWeight[static_cast<int>(type)] =
             std::max(maxWeight[static_cast<int>(type)], weight);
+        if (width >= 2) multiWidths.push_back(width);
     }
+    std::sort(multiWidths.begin(), multiWidths.end());
+    multiWidths.erase(std::unique(multiWidths.begin(), multiWidths.end()),
+                      multiWidths.end());
     return SpellDatasetStatus::Ok;
 }
 
@@ -316,18 +360,17 @@ SpellResult checkCjkSpell(const SpellLexicon &lexicon, const SpellConfusion &con
             }
         }
 
-        for (const auto &[source, entries] : confusion.bySource) {
-            if (entries.empty() || entries.front().width < 2) continue;
-            const size_t width = entries.front().width;
+        for (size_t width : confusion.multiWidths) {
             if (index + width > points.size()) continue;
 
             std::string span;
             for (size_t offset = 0; offset < width; ++offset) span += points[index + offset].utf8;
-            if (span != source) continue;
+            const auto entryIt = confusion.bySource.find(span);
+            if (entryIt == confusion.bySource.end()) continue;
 
             const int32_t start = points[index].start;
             const int32_t end = points[index + width - 1].end;
-            for (const auto &entry : entries) {
+            for (const auto &entry : entryIt->second) {
                 hits[{start, end}].push_back(Hit{entry.to, entry.type, entry.weight});
             }
         }

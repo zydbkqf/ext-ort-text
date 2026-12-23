@@ -50,7 +50,7 @@ bool isApostrophe(int32_t cp) { return cp == 0x0027 || cp == 0x2019; }
 WordSplitResult splitWords(std::string_view utf8) {
     WordSplitResult result;
     std::vector<Utf8CodePoint> points;
-    points.reserve(utf8.size());
+    points.reserve(utf8.size() / 3 + 1);
 
     size_t byte = 0;
     int32_t utf16 = 0;

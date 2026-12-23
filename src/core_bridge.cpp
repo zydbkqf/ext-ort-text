@@ -60,7 +60,7 @@ bool validateApi(const php_ort_core_api_v1 *api, std::string &reason) {
         return false;
     }
     const size_t requiredTail =
-        offsetof(php_ort_core_api_v1, outputs_release) + sizeof(api->outputs_release);
+        offsetof(php_ort_core_api_v1, err_release) + sizeof(api->err_release);
     if (api->struct_size < requiredTail) {
         reason = "core ABI struct is too small: core build predates required fields";
         return false;
@@ -83,11 +83,15 @@ bool validateApi(const php_ort_core_api_v1 *api, std::string &reason) {
                     api->input_dtype) &&
            required("input_shape", offsetof(php_ort_core_api_v1, input_shape),
                     api->input_shape) &&
-           required("run", offsetof(php_ort_core_api_v1, run), api->run) &&
            required("output_count", offsetof(php_ort_core_api_v1, output_count),
                     api->output_count) &&
            required("output_name", offsetof(php_ort_core_api_v1, output_name),
                     api->output_name) &&
+           required("output_dtype", offsetof(php_ort_core_api_v1, output_dtype),
+                    api->output_dtype) &&
+           required("output_shape", offsetof(php_ort_core_api_v1, output_shape),
+                    api->output_shape) &&
+           required("run", offsetof(php_ort_core_api_v1, run), api->run) &&
            required("tensor_shape", offsetof(php_ort_core_api_v1, tensor_shape),
                     api->tensor_shape) &&
            required("tensor_dtype", offsetof(php_ort_core_api_v1, tensor_dtype),
@@ -258,6 +262,31 @@ CoreInputInfo sessionInputInfo(zval *sessionZ, size_t index) {
 }
 
 namespace {
+
+/* Releases the core-owned output set on scope exit, including when a C++
+ * allocation inside readCoreOutput / push_back throws. */
+class OutputSetGuard {
+public:
+    OutputSetGuard(const php_ort_core_api_v1 *api, php_ort_tensor_t *outputs,
+                   size_t count)
+        : api_(api), outputs_(outputs), count_(count) {}
+    ~OutputSetGuard() { release(); }
+    OutputSetGuard(const OutputSetGuard &) = delete;
+    OutputSetGuard &operator=(const OutputSetGuard &) = delete;
+
+    void release() {
+        if (!released_ && outputs_ != nullptr) {
+            api_->outputs_release(outputs_, count_);
+        }
+        released_ = true;
+    }
+
+private:
+    const php_ort_core_api_v1 *api_;
+    php_ort_tensor_t *outputs_;
+    size_t count_;
+    bool released_ = false;
+};
 
 /* Read one output tensor back through the three accessors; bytes are copied
  * out so the borrowed ABI pointer need not outlive the release. */
@@ -480,6 +509,12 @@ CoreRunResult runDescs(zval *sessionZ, const std::vector<RunInputDesc> &descs) {
         res.released = true;
         return res;
     }
+    if (outputs == nullptr) {
+        res.error = "core returned a null output set";
+        return res;
+    }
+
+    OutputSetGuard guard(api, outputs, outputCount);
     res.runOk = true;
 
     res.outputNames.reserve(outputCount);
@@ -504,7 +539,7 @@ CoreRunResult runDescs(zval *sessionZ, const std::vector<RunInputDesc> &descs) {
         res.outputs.push_back(std::move(output));
     }
 
-    api->outputs_release(outputs, outputCount);
+    guard.release();
     res.released = true;
     return res;
 }

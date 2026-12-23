@@ -182,8 +182,24 @@ DependencyDecodeResult decodeDependencySentence(
     }
     const size_t relClasses = labels.deprel.size();
     const bool hasRelScores = relScores != nullptr;
-    if (arcScores.size() != n * (n + 1) || (!hasRelScores && relIds.size() != n) ||
-        (hasRelScores && relClasses != 0 && relScores->size() != n * (n + 1) * relClasses) ||
+
+    // Check the shape products for size_t wrap-around before comparison; an
+    // overflowed product would otherwise equal a small buffer size by luck.
+    const size_t maxSize = std::numeric_limits<size_t>::max();
+    bool shapeOverflow = n != 0 && n + 1 > maxSize / n;
+    const size_t arcExpected = shapeOverflow ? 0 : n * (n + 1);
+    size_t relExpected = 0;
+    if (!shapeOverflow && hasRelScores && relClasses != 0) {
+        if (arcExpected > maxSize / relClasses) {
+            shapeOverflow = true;
+        } else {
+            relExpected = arcExpected * relClasses;
+        }
+    }
+    if (shapeOverflow ||
+        arcScores.size() != arcExpected ||
+        (!hasRelScores && relIds.size() != n) ||
+        (hasRelScores && relClasses != 0 && relScores->size() != relExpected) ||
         (uposIds != nullptr && uposIds->size() != n)) {
         result.status = DependencyDecodeStatus::ShapeMismatch;
         return result;

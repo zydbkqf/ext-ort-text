@@ -25,8 +25,9 @@ listed = {f.get("name") for f in root.iter("{http://pear.php.net/dtd/package-2.0
 
 # Areas the release must cover. dev/ and third_party/ are developer-only and
 # deliberately not packaged; gitignored build products are excluded from
-# `git ls-files` and so are not expected here.
-areas = ("src/", "tests/")
+# `git ls-files` and so are not expected here. The Rust license texts are
+# redistributed alongside the staticlib, so they must be listed in package.xml.
+areas = ("src/", "tests/", "thirdparty/rust-licenses/")
 roots = ("config.m4", "config.w32", "README.md", "composer.json", "LICENSE", "NOTICE")
 
 tracked = subprocess.run(

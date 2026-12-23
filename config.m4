@@ -68,7 +68,12 @@ fi
 dnl The C++ standard applies to the C++ translation units only; the vendored
 dnl utf8proc C source is compiled by the C compiler and must not receive a
 dnl `-std=c++17` flag.
-CXXFLAGS="$CXXFLAGS -std=c++17"
+dnl Hardening: hide the default ELF/ Mach-O export (the module entry is already
+dnl `ZEND_DLEXPORT`/`PHPAPI`-annotated), strengthen stack smashing protection,
+dnl and enable fortified string/buffer checks.  The module entry stays visible.
+CXXFLAGS="$CXXFLAGS -std=c++17 -fvisibility=hidden -fstack-protector-strong"
+CFLAGS="$CFLAGS -fvisibility=hidden -fstack-protector-strong"
+CPPFLAGS="$CPPFLAGS -D_FORTIFY_SOURCE=2"
 
 dnl This self-contained build always ships the extension as a dynamic module.
 ext_shared=yes
@@ -149,6 +154,11 @@ AC_MSG_RESULT([yes])
 
 ORT_TEXT_SHARED_LIBADD="$ORT_TEXT_RUST_ARCHIVE $ORT_TEXT_SHARED_LIBADD"
 
+# The archive is an explicit link dependency (not just a link argument): when a
+# Rust source or the manifest changes, make relinks the module against the rebuilt
+# staticlib instead of silently keeping the stale configure-time archive.
+ORT_TEXT_SHARED_DEPENDENCIES="$ORT_TEXT_RUST_ARCHIVE"
+
 case $host_os in
   darwin*)
     dnl CCRandomGenerateBytes comes from the Security framework.
@@ -161,6 +171,10 @@ case $host_os in
 esac
 
 PHP_SUBST([ORT_TEXT_SHARED_LIBADD])
+PHP_SUBST([ORT_TEXT_SHARED_DEPENDENCIES])
+PHP_SUBST([ORT_TEXT_RUST_CARGO])
+PHP_SUBST([ORT_TEXT_RUST_DIR])
+PHP_SUBST([ORT_TEXT_RUST_ARCHIVE])
 
 PHP_NEW_EXTENSION([ort_text],
   [src/text.cpp src/text_error.cpp src/core_bridge.cpp src/id_batch.cpp src/zval_parse.cpp \
@@ -186,3 +200,7 @@ PHP_NEW_EXTENSION([ort_text],
    src/rewrite/rewrite_decode.cpp src/rewrite/rewrite_guard.cpp src/rewrite/rewrite_engine.cpp src/rewrite/rewrite_profile.cpp],
   [$ext_shared],,
   [-DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])
+
+# Rebuild the Rust staticlib from its sources/manifest on every `make`, not only
+# at configure time; the fragment rule is appended to Makefile.fragments.
+PHP_ADD_MAKEFILE_FRAGMENT()
