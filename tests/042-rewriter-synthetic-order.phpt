@@ -1,12 +1,14 @@
 --TEST--
-Rewriter synthetic graphs: name-based input slot resolution and name-based output binding under swapped input/output order. Weight-free round-trip fixtures; no trained weights required. SKIP if the fixtures or core are absent.
+Rewriter synthetic graphs: name-based input slot resolution and name-based output binding under swapped input/output order, plus budget-cut fallback and invalid-logits rejection. Weight-free round-trip fixtures; no trained weights required. SKIP if the fixtures or core are absent.
 --SKIPIF--
 <?php
 if (!extension_loaded('ort_text')) die('skip ort_text not loaded');
 if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
 $fixtures = __DIR__ . '/fixtures';
 foreach (['rw_encoder.onnx', 'rw_encoder_swap_inputs.onnx', 'rw_decoder.onnx',
-          'rw_decoder_swap_inputs.onnx', 'rw_decoder_swap_outputs.onnx'] as $f) {
+          'rw_decoder_swap_inputs.onnx', 'rw_decoder_swap_outputs.onnx',
+          'rw_decoder_non_eos.onnx', 'rw_decoder_nan.onnx',
+          'rw_decoder_wrong_width.onnx'] as $f) {
     if (!file_exists("$fixtures/$f")) die('skip fixture missing');
 }
 ?>
@@ -20,7 +22,7 @@ $fixtures = __DIR__ . '/fixtures';
 $tok = new Tokenizer();
 $tok->load(['tokenizer' => "$fixtures/tiny_bpe_tokenizer.json"]);
 
-function loadRewriter($tok, $enc, $dec) {
+function loadRewriter($tok, $enc, $dec, $maxNew = 4) {
     $r = new Rewriter();
     $r->load([
         'model' => $enc,
@@ -30,7 +32,7 @@ function loadRewriter($tok, $enc, $dec) {
         'specialTokens' => ['decoderStart' => 0, 'eos' => 1, 'pad' => 0],
         'vocabSize' => 4,
         'maxSequenceLength' => 128,
-        'maxNewTokens' => 4,
+        'maxNewTokens' => $maxNew,
         'outputs' => ['encoderHidden' => 'encoder_hidden_states', 'decoderLogits' => 'logits'],
     ]);
     return $r;
@@ -62,6 +64,40 @@ $swapOut = loadRewriter($tok, "$fixtures/rw_encoder.onnx",
                          "$fixtures/rw_decoder_swap_outputs.onnx");
 $swappedOut = $swapOut->rewrite('hello world');
 
+// A whitespace-only source is rejected before any encoder/decoder run.
+$blankOk = false;
+try {
+    $baseline->rewrite("   \t\n\r");
+} catch (\OnnxRuntime\Text\TextException $t) {
+    $blankOk = explode(':', $t->getMessage())[0] === 'EMPTY_TEXT';
+}
+
+// Budget cut: a non-eos token wins every step and the one-token budget runs
+// out, so the source is returned verbatim with `truncated` set.
+$budget = loadRewriter($tok, "$fixtures/rw_encoder.onnx",
+                       "$fixtures/rw_decoder_non_eos.onnx", 1);
+$cut = $budget->rewrite('hello world');
+$cutOk = hasResultShape($cut) && $cut['text'] === 'hello world' &&
+    $cut['truncated'] && !$cut['decodeFailed'] && $cut['guard'] === 'none';
+
+// Non-finite logits and a width that disagrees with the declared vocabulary
+// are rejected through the PHP API as contract mismatches.
+$nanOk = false;
+try {
+    loadRewriter($tok, "$fixtures/rw_encoder.onnx", "$fixtures/rw_decoder_nan.onnx")
+        ->rewrite('hello world');
+} catch (\OnnxRuntime\Text\TextException $t) {
+    $nanOk = explode(':', $t->getMessage())[0] === 'MODEL_CONTRACT_MISMATCH';
+}
+
+$widthOk = false;
+try {
+    loadRewriter($tok, "$fixtures/rw_encoder.onnx",
+                 "$fixtures/rw_decoder_wrong_width.onnx")->rewrite('hello world');
+} catch (\OnnxRuntime\Text\TextException $t) {
+    $widthOk = explode(':', $t->getMessage())[0] === 'MODEL_CONTRACT_MISMATCH';
+}
+
 $baselineOk = hasResultShape($base) && $base['text'] === '' &&
     !$base['truncated'] && !$base['decodeFailed'] && $base['guard'] === 'none';
 $swapInputOk = hasResultShape($swapped) && $swapped['text'] === $base['text'] &&
@@ -75,8 +111,16 @@ $swapOutputOk = hasResultShape($swappedOut) && $swappedOut['text'] === $base['te
 echo 'baseline=', $baselineOk ? 'ok' : 'bad', "\n";
 echo 'swapInput=', $swapInputOk ? 'ok' : 'bad', "\n";
 echo 'swapOutput=', $swapOutputOk ? 'ok' : 'bad', "\n";
+echo 'blank=', $blankOk ? 'ok' : 'bad', "\n";
+echo 'budgetCut=', $cutOk ? 'ok' : 'bad', "\n";
+echo 'nan=', $nanOk ? 'ok' : 'bad', "\n";
+echo 'width=', $widthOk ? 'ok' : 'bad', "\n";
 ?>
 --EXPECT--
 baseline=ok
 swapInput=ok
 swapOutput=ok
+blank=ok
+budgetCut=ok
+nan=ok
+width=ok

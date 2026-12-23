@@ -266,6 +266,9 @@
    <file name="tests/fixtures/rw_decoder.onnx" role="test"/>
    <file name="tests/fixtures/rw_decoder_swap_inputs.onnx" role="test"/>
    <file name="tests/fixtures/rw_decoder_swap_outputs.onnx" role="test"/>
+   <file name="tests/fixtures/rw_decoder_non_eos.onnx" role="test"/>
+   <file name="tests/fixtures/rw_decoder_nan.onnx" role="test"/>
+   <file name="tests/fixtures/rw_decoder_wrong_width.onnx" role="test"/>
    <file name="tests/fixtures/completer_dict.txt" role="test"/>
    <file name="tests/fixtures/syllable_dict.txt" role="test"/>
    <file name="tests/fixtures/lemma_dict.txt" role="test"/>

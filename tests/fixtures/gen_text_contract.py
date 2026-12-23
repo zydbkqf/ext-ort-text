@@ -191,15 +191,15 @@ def _rw_encoder(swap_inputs, name):
     return model
 
 
-def _rw_decoder(swap_inputs, swap_outputs, name):
+def _rw_decoder(row, swap_inputs, swap_outputs, name):
+    width = len(row)
     dec = helper.make_tensor_value_info("decoder_input_ids", TensorProto.INT64, [1, -1])
     hid = helper.make_tensor_value_info("encoder_hidden_states", TensorProto.FLOAT,
                                        [1, -1, RW_H])
-    logits_t = helper.make_tensor("logits_t", TensorProto.FLOAT, [1, 1, RW_V],
-                                  [0.0, 10.0, 0.0, 0.0])
+    logits_t = helper.make_tensor("logits_t", TensorProto.FLOAT, [1, 1, width], row)
     logits_node = helper.make_node("Constant", [], ["logits"], value=logits_t)
     logits_out = helper.make_tensor_value_info("logits", TensorProto.FLOAT,
-                                               [1, -1, RW_V])
+                                               [1, -1, width])
     inputs = [hid, dec] if swap_inputs else [dec, hid]
     nodes = [logits_node]
     outputs = [logits_out]
@@ -215,14 +215,27 @@ def _rw_decoder(swap_inputs, swap_outputs, name):
     return model
 
 
+EOS_ROW = [0.0, 10.0, 0.0, 0.0]          # eos id 1 wins, stops on step one
+NON_EOS_ROW = [0.0, 0.0, 10.0, 0.0]       # id 2 wins, runs to the token budget
+NAN_ROW = [float("nan"), 0.0, 0.0, 0.0]  # non-finite logit must be rejected
+SHORT_ROW = [0.0, 10.0, 0.0]              # width 3 != declared vocab 4
+
 onnx.save(_rw_encoder(False, "rw_enc"), "tests/fixtures/rw_encoder.onnx")
 onnx.save(_rw_encoder(True, "rw_enc_swap"), "tests/fixtures/rw_encoder_swap_inputs.onnx")
-onnx.save(_rw_decoder(False, False, "rw_dec"), "tests/fixtures/rw_decoder.onnx")
-onnx.save(_rw_decoder(True, False, "rw_dec_swap_in"),
+onnx.save(_rw_decoder(EOS_ROW, False, False, "rw_dec"), "tests/fixtures/rw_decoder.onnx")
+onnx.save(_rw_decoder(EOS_ROW, True, False, "rw_dec_swap_in"),
           "tests/fixtures/rw_decoder_swap_inputs.onnx")
-onnx.save(_rw_decoder(False, True, "rw_dec_swap_out"),
+onnx.save(_rw_decoder(EOS_ROW, False, True, "rw_dec_swap_out"),
           "tests/fixtures/rw_decoder_swap_outputs.onnx")
+onnx.save(_rw_decoder(NON_EOS_ROW, False, False, "rw_dec_non_eos"),
+          "tests/fixtures/rw_decoder_non_eos.onnx")
+onnx.save(_rw_decoder(NAN_ROW, False, False, "rw_dec_nan"),
+          "tests/fixtures/rw_decoder_nan.onnx")
+onnx.save(_rw_decoder(SHORT_ROW, False, False, "rw_dec_short"),
+          "tests/fixtures/rw_decoder_wrong_width.onnx")
 
 print("wrote text_contract, text_multi_input, text_static_seq, text_static_batch")
 print("wrote text_cls, text_cls_binary, text_rerank_pair, text_nli, text_ner, text_pos")
-print("wrote rw_encoder, rw_encoder_swap_inputs, rw_decoder, rw_decoder_swap_inputs, rw_decoder_swap_outputs")
+print("wrote rw_encoder, rw_encoder_swap_inputs, rw_decoder, rw_decoder_swap_inputs, "
+      "rw_decoder_swap_outputs, rw_decoder_non_eos, rw_decoder_nan, "
+      "rw_decoder_wrong_width")
