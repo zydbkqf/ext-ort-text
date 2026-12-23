@@ -3,9 +3,9 @@
  * both `availableComponents()` ("what this build compiled in") and
  * `capabilities()` ("to what degree it works right now").
  *
- * The aggregation rules mirror the RN reference: a dimension is disabled if
- * any dependency unit is disabled, and its verification takes the most severe
- * unit state (failed-permanent > failed-retryable > unverified > verified).
+ * A dimension is disabled if any dependency unit is disabled, and its
+ * verification takes the most severe unit state (failed-permanent >
+ * failed-retryable > unverified > verified).
  *
  * This module is Zend-free: it owns the declaration table, the per-component
  * state tree and the aggregation only.  The Zend array serialization lives in

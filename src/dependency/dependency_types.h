@@ -1,7 +1,6 @@
 /*
- * Biaffine dependency parser: shared types.  Mirrors the RN
- * DependencyTypes. Offsets are UTF-16 code units against the input text; the
- * decoder produces a single-rooted tree per sentence.
+ * Biaffine dependency parser: shared types.  Offsets are UTF-16 code units
+ * against the input text; the decoder produces a single-rooted tree per sentence.
  */
 
 #ifndef ORTT_DEPENDENCY_TYPES_H

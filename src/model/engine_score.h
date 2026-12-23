@@ -1,6 +1,5 @@
 /*
- * Score transforms for cross-encoder rerank and NLI head decoding.  Pure
- * C++, mirrors the RN RerankScoring / NliScoring.
+ * Score transforms for cross-encoder rerank and NLI head decoding.  Pure C++.
  */
 
 #ifndef ORTT_ENGINE_SCORE_H

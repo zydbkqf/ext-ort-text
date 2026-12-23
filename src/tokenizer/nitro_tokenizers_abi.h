@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// C ABI exported by packages/text/rust/nitro_tokenizers.
+// C ABI exported by the vendored `rust/nitro_tokenizers` staticlib.
 //
 // Version 2 (dev/P1-extend.md §3.3, §3.5, §3.6, §4) adds the ABI version
 // probe, the strategy-carrying truncation entry point and the pair surface.

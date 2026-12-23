@@ -1,6 +1,5 @@
 /*
- * Text extension wire error codes.  Names align with the RN contract
- * (OnnxText.nitro.ts / TextErrors.def); the name travels, not the index.
+ * Text extension wire error codes.  The name travels, not the index.
  * Adding a code means one entry here; keep the PHP exception mapping in step.
  */
 

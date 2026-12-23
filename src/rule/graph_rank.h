@@ -1,8 +1,7 @@
 /*
  * Weighted, undirected PageRank shared by sentence TextRank and the keyword
- * graph.  Uniform teleport, 30 iterations, damping 0.85 (frozen to match the
- * RN rankGraph).  Returns raw unnormalised ranks; callers normalise against
- * their own best.
+ * graph.  Uniform teleport, 30 iterations, damping 0.85.  Returns raw
+ * unnormalised ranks; callers normalise against their own best.
  */
 
 #ifndef ORTT_GRAPH_RANK_H

@@ -1,7 +1,7 @@
 /*
  * Numeric half of the model heads: activation, sequence pooling, L2
  * normalisation and cosine similarity.  Pure C++, no ORT / Zend dependency so
- * the rules stay unit-testable, mirroring the RN PoolingEngine.
+ * the rules stay unit-testable.
  */
 
 #ifndef ORTT_ENGINE_NUMERIC_H

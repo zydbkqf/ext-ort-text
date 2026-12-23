@@ -337,7 +337,11 @@ No ABI handle or borrowed pointer survives the call.
   and `labelMap` maps the five raw checkpoint classes to these contract ids.
   On this checkpoint the raw classes are `QUESTIONMARK`, `EXLAMATIONMARK`,
   `COMMA`, `O`, `PERIOD`; `EXLAMATIONMARK` remaps to `exclamation`, so `!` is
-  restored.
+  restored. This checkpoint does not predict `EXLAMATIONMARK` on natural input,
+  so the real-model PHPT does not cover that class's prediction ability; the
+  raw-to-contract mapping and the `labelId → '!'` assembly are covered by the
+  engine harness with synthetic logits. Swapping in a checkpoint that emits
+  exclamation marks is a model-asset selection task, not a code defect.
   Pure-punctuation and whitespace tokens are existing text structure, not words
   to recover a mark after: they are skipped, so a punctuation already present in
   the input is never doubled by a new insertion. `restore(text)` returns
@@ -352,11 +356,14 @@ No ABI handle or borrowed pointer survives the call.
   takes **two** core Sessions (encoder + decoder) and the artifact tokenizer;
   the encoder runs once to produce the hidden states, then the decoder loops
   autoregressively over the whole prefix (no past-KV cache: each step re-runs
-  the prefix). Decoding is greedy, ties go to the lowest token id so the result
-  does not depend on the execution provider. The caller passes a sentence, not
-  a prompt; `promptPrefix` is prepended verbatim when the catalog entry needs
-  a task prefix. The source is encoded without special tokens and the source
-  eos id is appended before the encoder runs.
+  the whole prefix, so decoding is O(T²) in generated length). Decoding is
+  greedy, ties go to the lowest token id so the result does not depend on the
+  execution provider. This is a bounded sentence-level GEC first pass, not a
+  general-purpose seq2seq runtime: the O(T²) prefix re-run does not scale to
+  long generation or large models. The caller passes a sentence, not a prompt;
+  `promptPrefix` is prepended verbatim when the catalog entry needs a task
+  prefix. The source is encoded without special tokens and the source eos id is
+  appended before the encoder runs.
 
   The decoder stops on `eos` or when `maxNewTokens` is reached. A budget cut
   (`truncated`) or an untokenizable decode (`decodeFailed`) returns the
@@ -370,12 +377,17 @@ No ABI handle or borrowed pointer survives the call.
   Load contract: `specialTokens.decoderStart/eos/pad` are non-negative ids
   inside `vocabSize`, and `decoderStart` must differ from `eos`; the encoder
   must declare `input_ids`/`attention_mask` (int64) and the decoder
-  `decoder_input_ids` (int64) + `encoder_hidden_states` (float32); the decoder
-  logits are checked as `[1, positions, vocabSize]` float32. `maxSequenceLength`
-  caps encoder source tokens, `maxNewTokens` caps generated tokens, and
-  `memoryBudgetBytes` (bytes; `0` = no cap) rejects a run whose estimated
-  activations exceed the cap with `MEMORY_LIMIT_EXCEEDED` before the first
-  decode step.
+  `decoder_input_ids` (int64) + `encoder_hidden_states` (float32). Inputs and
+  outputs are resolved by name against the session metadata at load time, not
+  by graph order; `outputs.encoderHidden` (default `encoder_hidden_states`) and
+  `outputs.decoderLogits` (default `logits`) name the two bound tensors, and the
+  decoder logits are checked as `[1, positions, vocabSize]` float32.
+  `maxSequenceLength` caps encoder source tokens, `maxNewTokens` caps generated
+  tokens, and `memoryBudgetBytes` (bytes; `0` = no cap) rejects a run whose
+  estimated activation buffers exceed the cap with `MEMORY_LIMIT_EXCEEDED`.
+  The estimate covers the encoder hidden state and decoder logits only; it
+  does not count model weights, ORT intermediate activations or scratch
+  buffers, so it is not a hard peak-memory ceiling.
 
 The word splitter here is a general rule-based tokenizer, not the UD/EWT
 training tokenizer: contractions, hyphenated compounds, possessives and mixed
@@ -459,12 +471,12 @@ The NLI three columns map by label name (`entailment` / `neutral` /
   `X != Y` closes the prior entity and opens a new one; an unclosed B/I run
   finishes at the sequence end; entities never span padding or unmapped
   special positions.
-- **Punctuator labels:** the four contract tags are frozen and must match by
-  name and order: `none`, `comma`, `period`, `question`; renaming or reordering
-  them is rejected at load. The raw 5-class winner is remapped through
-  `labelMap` before the label name is read, so a raw class can collapse to
-  `none`. A `none` prediction produces no edit; other tags insert one mark
-  (`,` `.` `?`) at the word's end offset.
+- **Punctuator labels:** the five contract tags are frozen and must match by
+  name and order: `none`, `comma`, `period`, `question`, `exclamation`; renaming
+  or reordering them is rejected at load. The raw 5-class winner is remapped
+  through `labelMap` before the label name is read, so a raw class can collapse
+  to `none`. A `none` prediction produces no edit; other tags insert one mark
+  (`,` `.` `?` `!`) at the word's end offset.
 
 ## Load contract
 
@@ -660,7 +672,7 @@ weights:
 | `035-nli-deberta-multiref-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | multi-reference aggregation: per-reference order alignment and `bestReferenceIndex` |
 | `034-grammar-cola-real.phpt` | Grammar | `09panesara/distilbert-base-uncased-finetuned-cola` (ONNX exported locally) | binary acceptable/unacceptable softmax, ids + mask (no type ids), top-1 verdict |
 | `039-parser-dep-ewt-real.phpt` | Parser | `ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt` | biaffine head `subwords [B,W,20]` int64 → `s_arc` / `s_rel`(53) / `s_pos`(19), single-root decoder, dense `rel_vocab`/`pos_vocab` id→label tables and ROOT-slot `[CLS]`/`[PAD]` token mapping |
-| `040-punct-distilbert-en-real.phpt` | Punctuator | `ldenoue/distilbert-punctuator` | WordPiece word-level aggregation over `logits [B,W,5]`, raw 5 classes remapped through `labelMap` to the frozen five tags (`none`/`comma`/`period`/`question`/`exclamation`); `EXLAMATIONMARK` restores `!`. Restore round-trips: insertions are UTF-16 word-end offsets, original text is preserved verbatim |
+| `040-punct-distilbert-en-real.phpt` | Punctuator | `ldenoue/distilbert-punctuator` | WordPiece word-level aggregation over `logits [B,W,5]`, raw 5 classes remapped through `labelMap` to the frozen five tags (`none`/`comma`/`period`/`question`/`exclamation`); `EXLAMATIONMARK` remaps to `exclamation` and restores `!` (that class's prediction is not exercised by this real fixture; the mapping and assembly are harness-covered). Restore round-trips: insertions are UTF-16 word-end offsets, original text is preserved verbatim |
 | `041-rewriter-gec-t5-real.phpt` | Rewriter | `Unbabel/gec-t5_small` (int8) | two graphs: encoder `input_ids`/`attention_mask` int64 → hidden, decoder `decoder_input_ids` int64 + `encoder_hidden_states` fp32 → `logits [1,D,32128]`. Greedy autoregressive decode, eos/maxNewTokens stop, trailing-ellipsis guard, truncated/decodeFailed fall back to the source |
 
 The real-model PHPTs above exercise the injected tokenizer, name-based input

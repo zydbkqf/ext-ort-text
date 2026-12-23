@@ -1,7 +1,6 @@
 /*
  * Token-classification head decoding: subword-to-word label aggregation and
- * BIO/BIOES entity merging.  Pure C++, mirrors the RN TokenDecoding / the
- * aggregation half of TextTokenEngine::runRows.
+ * BIO/BIOES entity merging.  Pure C++, Zend-free.
  */
 
 #ifndef ORTT_ENGINE_DECODE_H

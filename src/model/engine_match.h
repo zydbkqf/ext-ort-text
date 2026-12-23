@@ -1,7 +1,7 @@
 /*
- * Semantic matcher decision layer.  Pure C++, mirrors the RN MatchDecision:
- * bidirectional NLI probabilities are aggregated per reference, then the label
- * is computed from the resolved thresholds (never a model head output).
+ * Semantic matcher decision layer.  Pure C++: bidirectional NLI probabilities
+ * are aggregated per reference, then the label is computed from the resolved
+ * thresholds (never a model head output).
  *
  * P0 has no tokenizer, so truncation flags are not carried here; the caller
  * supplies already-encoded bidirectional pairs.
