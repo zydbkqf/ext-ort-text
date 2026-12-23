@@ -989,9 +989,15 @@ int main() {
         auto etcQuote = splitSentences("We bought apples, etc. \"Next, we bought pears.\"");
         check(etcQuote.status == SentenceBreakStatus::Ok && etcQuote.spans.size() == 2,
               "discourse abbreviation splits before a quoted capitalized sentence");
+        check(etcQuote.spans[0].end == 22 && etcQuote.spans[1].start == 23 &&
+                  etcQuote.spans[1].end == 47,
+              "quoted sentence keeps the opening quote at its start and the closing quote at its end");
         auto etcParen = splitSentences("We bought apples, etc. (Next, we bought pears.)");
         check(etcParen.status == SentenceBreakStatus::Ok && etcParen.spans.size() == 2,
               "discourse abbreviation splits before a parenthesized capitalized sentence");
+        check(etcParen.spans[0].end == 22 && etcParen.spans[1].start == 23 &&
+                  etcParen.spans[1].end == 47,
+              "parenthesized sentence keeps the opening paren at its start and the closing paren at its end");
         auto quoted = splitSentences("He said, \"Stop!\" Then left.");
         check(quoted.status == SentenceBreakStatus::Ok && quoted.spans.size() == 2,
               "closing quote stays in the first sentence, next still splits");
