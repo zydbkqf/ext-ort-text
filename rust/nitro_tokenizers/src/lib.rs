@@ -1,6 +1,5 @@
-//! Minimal C ABI over the HuggingFace `tokenizers` crate, sized to what
-//! P0-design §5 EncodedBatch needs, plus the P1 pair surface
-//! (dev/P1-extend.md §3.2–§3.6, §4).
+//! Minimal C ABI over the HuggingFace `tokenizers` crate, sized to the
+//! EncodedBatch surface, plus the pair encode entry point.
 //!
 //! Offsets are UTF-8 **byte** offsets into the input string, matching the Rust
 //! API. Conversion to UTF-16 happens in C++ (`base/utf8_offset`).
@@ -69,7 +68,7 @@ pub struct NtEncodePairResult {
     pub len: usize,
     /// 2 * len entries, [start, end) relative to the token's own input.
     pub offsets: *mut u32,
-    /// word ids normalised per side (see §4.2); -1 for non-word tokens.
+    /// word ids normalised per side; -1 for non-word tokens.
     pub word_ids: *mut i32,
     pub type_ids: *mut u32,
     /// 0 = A, 1 = B, -1 = special.
@@ -283,7 +282,7 @@ pub extern "C" fn nt_tokenizer_encode(
     }
 }
 
-/// Normalises `word_ids` per dev/P1-extend.md §4.2. The only accepted shapes are
+/// Normalises `word_ids` per side. The only accepted shapes are
 /// "both sides start at 0" (independent numbering) and "A starts at 0, B starts
 /// at A's max + 1" (continuous numbering, B shifted down by its first id).
 /// Anything else is a contract violation, not something to paper over.
@@ -356,7 +355,7 @@ pub extern "C" fn nt_tokenizer_encode_pair(
     let Some(out) = (unsafe { out.as_mut() }) else {
         return 1;
     };
-    // §3.6: out is zeroed on entry so every failure path returns a struct the
+    // out is zeroed on entry so every failure path returns a struct the
     // caller may free safely, and only a fully built result is assigned below.
     *out = NtEncodePairResult::empty();
     let Some(t) = (unsafe { t.as_ref() }) else {
@@ -451,8 +450,8 @@ pub extern "C" fn nt_tokenizer_encode_pair(
         let end = offsets[i * 2 + 1] as usize;
         let limit = if sequence_ids[i] == 0 { len_a } else { len_b };
         if start > end || end > limit {
-            // §4.1: a token that escapes its own input means the pair template
-            // and the tokenizer disagree, which is the same class as §4.3 code 4.
+            // a token that escapes its own input means the pair template
+            // and the tokenizer disagree; this returns code 4.
             return 4;
         }
     }

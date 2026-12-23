@@ -5,8 +5,8 @@
 
 // C ABI exported by the vendored `rust/nitro_tokenizers` staticlib.
 //
-// Version 2 (dev/P1-extend.md §3.3, §3.5, §3.6, §4) adds the ABI version
-// probe, the strategy-carrying truncation entry point and the pair surface.
+// Version 2 adds the ABI version probe, the strategy-carrying truncation
+// entry point and the pair surface.
 // The prebuilt static libraries must be rebuilt whenever this value changes;
 // the adapter links `nt_tokenizer_abi_version` so a stale archive fails at
 // build time instead of silently writing an old struct layout.
@@ -37,7 +37,7 @@ typedef struct NtEncodePairResult {
   uint32_t* ids;           // len
   size_t len;
   uint32_t* offsets;       // 2 * len, UTF-8 byte offsets relative to the token's own input
-  int32_t* word_ids;       // len, normalised per side (§4.2); -1 = non-word
+  int32_t* word_ids;       // len, normalised per side; -1 = non-word
   uint32_t* type_ids;      // len, tokenizer output verbatim
   int8_t* sequence_ids;    // len, 0 = A, 1 = B, -1 = special
   uint8_t* special_mask;   // len
