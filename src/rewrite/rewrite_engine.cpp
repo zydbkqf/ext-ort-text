@@ -17,11 +17,22 @@ namespace {
     throw TextError(TextErrorCode::ModelContractMismatch, detail);
 }
 
-const CoreInputInfo *findInput(const std::vector<CoreInputInfo> &infos, const std::string &name) {
-    for (const CoreInputInfo &info : infos) {
-        if (info.name == name) return &info;
+// Resolve the single input slot named `name`. A duplicated name is an invalid
+// export: the first match must not be silently preferred over the second.
+int resolveInputSlot(const std::vector<CoreInputInfo> &infos, const std::string &name,
+                     const char *what) {
+    int found = -1;
+    for (size_t i = 0; i < infos.size(); ++i) {
+        if (infos[i].name != name) continue;
+        if (found >= 0) {
+            contractBroken(std::string(what) + " declares a duplicate input '" + name + "'");
+        }
+        found = static_cast<int>(i);
     }
-    return nullptr;
+    if (found < 0) {
+        contractBroken(std::string(what) + " must declare input '" + name + "'");
+    }
+    return found;
 }
 
 std::vector<CoreInputInfo> readInputs(zval *session, const char *what) {
@@ -49,9 +60,54 @@ void requireInt64(const CoreInputInfo &info, const char *what) {
     }
 }
 
-const CoreOutput &pickOutput(const CoreRunResult &result, const char *what) {
-    if (result.outputs.empty()) runFailed(std::string(what) + " returned no outputs");
-    return result.outputs.front();
+void requireRank(const CoreInputInfo &info, const char *what, size_t rank) {
+    if (info.shape.size() != rank) {
+        contractBroken(std::string(what) + " input '" + info.name + "' must be rank " +
+                       std::to_string(rank));
+    }
+}
+
+const CoreOutput &pickOutputByName(const CoreRunResult &result, const std::string &name,
+                                   const char *what) {
+    const int index = findOutputIndex(result, name);
+    if (index < 0) {
+        contractBroken(std::string(what) + " output '" + name + "' is absent");
+    }
+    return result.outputs[static_cast<size_t>(index)];
+}
+
+// Load-time check that a graph declares the named output with the expected dtype
+// and rank; output order is not treated as a stable contract.
+void requireOutputSlot(zval *session, const std::string &name, const char *what,
+                       int32_t dtype, size_t rank) {
+    std::string error;
+    const size_t count = sessionOutputCount(session, error);
+    if (count == 0) {
+        contractBroken(std::string(what) + " session output metadata unavailable: " +
+                       (error.empty() ? "model declares no outputs" : error));
+    }
+    int matched = -1;
+    for (size_t i = 0; i < count; ++i) {
+        const CoreOutputInfo info = sessionOutputInfo(session, i);
+        if (!info.valid) {
+            contractBroken(std::string(what) + " session output metadata unavailable: " + info.error);
+        }
+        if (info.name != name) continue;
+        if (matched >= 0) {
+            contractBroken(std::string(what) + " declares a duplicate output '" + name + "'");
+        }
+        matched = static_cast<int>(i);
+        if (info.dtype != dtype) {
+            contractBroken(std::string(what) + " output '" + name + "' has the wrong dtype");
+        }
+        if (info.shape.size() != rank) {
+            contractBroken(std::string(what) + " output '" + name + "' must be rank " +
+                           std::to_string(rank));
+        }
+    }
+    if (matched < 0) {
+        contractBroken(std::string(what) + " graph must declare output '" + name + "'");
+    }
 }
 
 // Shape, dtype and buffer size are one check: a float16 tensor has the right
@@ -110,35 +166,46 @@ Seq2SeqEngine::Seq2SeqEngine(zval *encoderSession, zval *decoderSession, Seq2Seq
     hasEncoder_ = true;
     hasDecoder_ = true;
 
-    // Names come from the catalog-free convention both exported graphs share.
-    // A graph that does not follow it is rejected here rather than fed by
-    // position: feeding by position is how a mask ends up in the ids slot and
-    // the model still returns a tensor.
+    // Resolve both graphs' input slots by name against the session metadata; the
+    // run descriptors are laid out in model order at those resolved indexes, so a
+    // graph that swaps the two inputs is still fed correctly instead of letting
+    // the mask land in the ids slot.
     const auto encoderInputs = readInputs(&encoderSession_, "encoder");
     const auto decoderInputs = readInputs(&decoderSession_, "decoder");
-
-    const CoreInputInfo *encIds = findInput(encoderInputs, "input_ids");
-    const CoreInputInfo *encMask = findInput(encoderInputs, "attention_mask");
-    if (encIds == nullptr || encMask == nullptr) {
-        contractBroken("the encoder graph must declare 'input_ids' and 'attention_mask'");
+    encoderInputCount_ = encoderInputs.size();
+    decoderInputCount_ = decoderInputs.size();
+    if (encoderInputCount_ != 2 || decoderInputCount_ != 2) {
+        contractBroken("the encoder and decoder graphs each declare exactly two inputs");
     }
-    requireInt64(*encIds, "encoder");
-    requireInt64(*encMask, "encoder");
 
-    const CoreInputInfo *decIds = findInput(decoderInputs, "decoder_input_ids");
-    const CoreInputInfo *decHidden = findInput(decoderInputs, "encoder_hidden_states");
-    if (decIds == nullptr || decHidden == nullptr) {
-        contractBroken("the decoder graph must declare 'decoder_input_ids' and 'encoder_hidden_states'");
+    encoderIdsIndex_ = resolveInputSlot(encoderInputs, "input_ids", "encoder");
+    encoderMaskIndex_ = resolveInputSlot(encoderInputs, "attention_mask", "encoder");
+    if (encoderIdsIndex_ == encoderMaskIndex_) {
+        contractBroken("encoder ids and mask map to the same input slot");
     }
-    requireInt64(*decIds, "decoder");
-    if (decHidden->dtype != PHP_ORT_TENSOR_FLOAT) {
+    requireInt64(encoderInputs[static_cast<size_t>(encoderIdsIndex_)], "encoder");
+    requireInt64(encoderInputs[static_cast<size_t>(encoderMaskIndex_)], "encoder");
+    requireRank(encoderInputs[static_cast<size_t>(encoderIdsIndex_)], "encoder", 2);
+    requireRank(encoderInputs[static_cast<size_t>(encoderMaskIndex_)], "encoder", 2);
+
+    decoderIdsIndex_ = resolveInputSlot(decoderInputs, "decoder_input_ids", "decoder");
+    decoderHiddenIndex_ = resolveInputSlot(decoderInputs, "encoder_hidden_states", "decoder");
+    if (decoderIdsIndex_ == decoderHiddenIndex_) {
+        contractBroken("decoder ids and hidden state map to the same input slot");
+    }
+    requireInt64(decoderInputs[static_cast<size_t>(decoderIdsIndex_)], "decoder");
+    requireRank(decoderInputs[static_cast<size_t>(decoderIdsIndex_)], "decoder", 2);
+    const CoreInputInfo &hiddenInfo = decoderInputs[static_cast<size_t>(decoderHiddenIndex_)];
+    if (hiddenInfo.dtype != PHP_ORT_TENSOR_FLOAT) {
         contractBroken("the decoder expects 'encoder_hidden_states' as float32");
     }
+    requireRank(hiddenInfo, "decoder", 3);
 
-    encoderIdsName_ = encIds->name;
-    encoderMaskName_ = encMask->name;
-    decoderIdsName_ = decIds->name;
-    decoderHiddenName_ = decHidden->name;
+    // Outputs are bound by name; order in the exported graph is not a contract.
+    requireOutputSlot(&encoderSession_, limits_.encoderHiddenName, "encoder",
+                      PHP_ORT_TENSOR_FLOAT, 3);
+    requireOutputSlot(&decoderSession_, limits_.decoderLogitsName, "decoder",
+                      PHP_ORT_TENSOR_FLOAT, 3);
 }
 
 Seq2SeqEngine::~Seq2SeqEngine() {
@@ -163,20 +230,34 @@ Seq2SeqResult Seq2SeqEngine::run(const Seq2SeqRequest &request) {
         throw TextError(TextErrorCode::RequestCancelled, "the decode was cancelled before the encoder ran");
     }
 
-    // Encoder: ids and mask are int64, shape [1, S].
+    // Encoder: ids and mask are int64, shape [1, S]. Descriptors fill the
+    // resolved slots in model input order.
     const size_t sourceLen = request.sourceIds.size();
     std::vector<int64_t> encoderIds(request.sourceIds.begin(), request.sourceIds.end());
     std::vector<int64_t> encoderMask(sourceLen, 1);
     const std::vector<int64_t> sourceShape{1, static_cast<int64_t>(sourceLen)};
-    const std::vector<RunInputDesc> encoderDescs{
-        {encoderIds.data(), encoderIds.size() * sizeof(int64_t), sourceShape, PHP_ORT_TENSOR_INT64},
-        {encoderMask.data(), encoderMask.size() * sizeof(int64_t), sourceShape, PHP_ORT_TENSOR_INT64},
-    };
+
+    // The decoder logits upper bound is known before the encoder runs; reject a
+    // hopeless budget up front so it fails before the encoder allocates anything.
+    const size_t logitsBytes = checkedByteCount(
+        checkedProduct(limits.maxNewTokens, limits.vocabSize, "logits"), sizeof(float), "logits");
+    if (limits.memoryBudgetBytes != 0 && logitsBytes > limits.memoryBudgetBytes) {
+        throw TextError(TextErrorCode::MemoryLimitExceeded,
+                        "the decode needs about " + std::to_string(logitsBytes) +
+                            " bytes of logits activations, the cap is " +
+                            std::to_string(limits.memoryBudgetBytes));
+    }
+
+    std::vector<RunInputDesc> encoderDescs(encoderInputCount_);
+    encoderDescs[static_cast<size_t>(encoderIdsIndex_)] = {
+        encoderIds.data(), encoderIds.size() * sizeof(int64_t), sourceShape, PHP_ORT_TENSOR_INT64};
+    encoderDescs[static_cast<size_t>(encoderMaskIndex_)] = {
+        encoderMask.data(), encoderMask.size() * sizeof(int64_t), sourceShape, PHP_ORT_TENSOR_INT64};
     CoreRunResult encoderResult = runDescs(&encoderSession_, encoderDescs);
     if (!encoderResult.available) throw TextError(TextErrorCode::FeatureUnavailable, encoderResult.error);
     if (!encoderResult.runOk) runFailed(encoderResult.error.empty() ? "encoder inference failed" : encoderResult.error);
 
-    const CoreOutput &hidden = pickOutput(encoderResult, "the encoder");
+    const CoreOutput &hidden = pickOutputByName(encoderResult, limits.encoderHiddenName, "the encoder");
     if (!hidden.valid) contractBroken("the encoder returned an unreadable hidden state");
     if (hidden.dtype != PHP_ORT_TENSOR_FLOAT) contractBroken("the encoder returned a non-float32 hidden state");
     if (hidden.shape.size() != 3 || hidden.shape[0] != 1 ||
@@ -185,17 +266,18 @@ Seq2SeqResult Seq2SeqEngine::run(const Seq2SeqRequest &request) {
                        " dims], expected [1," + std::to_string(sourceLen) + ",H]");
     }
     const size_t hiddenSize = static_cast<size_t>(hidden.shape[2]);
+    if (hiddenSize == 0) contractBroken("the encoder returned a zero-width hidden state");
+    const size_t hiddenBytes = checkedByteCount(checkedProduct(sourceLen, hiddenSize, "hidden"),
+                                                sizeof(float), "hidden");
+    if (hidden.bytes.size() != hiddenBytes) {
+        contractBroken("the encoder hidden buffer size disagrees with its shape");
+    }
 
     if (limits.memoryBudgetBytes != 0) {
-        // The logits tensor is the peak: the decoder returns every position, so one
-        // step allocates maxNewTokens x vocab floats.  Checked before the first
-        // step because throwing after half a sentence produced is the same as
-        // throwing before, only slower.
-        const size_t hiddenBytes = checkedByteCount(checkedProduct(sourceLen, hiddenSize, "hidden"),
-                                                    sizeof(float), "hidden");
-        const size_t logitsBytes = checkedByteCount(checkedProduct(limits.maxNewTokens, limits.vocabSize,
-                                                                  "logits"),
-                                                    sizeof(float), "logits");
+        // Estimated activation bytes only: this does not cover the model weights,
+        // ORT's intermediate activations or scratch buffers, so it is not a hard
+        // peak-memory ceiling. The logits bound was checked before the encoder;
+        // the hidden bytes are now recomputed from the actual encoder shape.
         const size_t need = checkedAdd(hiddenBytes, logitsBytes, "activation estimate");
         if (need > limits.memoryBudgetBytes) {
             throw TextError(TextErrorCode::MemoryLimitExceeded,
@@ -224,10 +306,10 @@ Seq2SeqResult Seq2SeqEngine::run(const Seq2SeqRequest &request) {
         fed.assign(prefix.begin(), prefix.end());
         const std::vector<int64_t> decodeShape{1, static_cast<int64_t>(fed.size())};
         std::vector<int64_t> decoderIds(fed.begin(), fed.end());
-        const std::vector<RunInputDesc> decoderDescs{
-            {decoderIds.data(), decoderIds.size() * sizeof(int64_t), decodeShape, PHP_ORT_TENSOR_INT64},
-            hiddenDesc,
-        };
+        std::vector<RunInputDesc> decoderDescs(decoderInputCount_);
+        decoderDescs[static_cast<size_t>(decoderIdsIndex_)] = {
+            decoderIds.data(), decoderIds.size() * sizeof(int64_t), decodeShape, PHP_ORT_TENSOR_INT64};
+        decoderDescs[static_cast<size_t>(decoderHiddenIndex_)] = hiddenDesc;
         CoreRunResult decodeResult = runDescs(&decoderSession_, decoderDescs);
         if (!decodeResult.available) {
             throw TextError(TextErrorCode::FeatureUnavailable, decodeResult.error);
@@ -235,7 +317,7 @@ Seq2SeqResult Seq2SeqEngine::run(const Seq2SeqRequest &request) {
         if (!decodeResult.runOk) {
             runFailed(decodeResult.error.empty() ? "decoder inference failed" : decodeResult.error);
         }
-        const CoreOutput &logits = pickOutput(decodeResult, "the decoder");
+        const CoreOutput &logits = pickOutputByName(decodeResult, limits.decoderLogitsName, "the decoder");
         readLogitsRow(logits, fed.size(), limits.vocabSize, rowScratch);
         return rowScratch;
     });

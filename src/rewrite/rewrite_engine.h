@@ -33,8 +33,11 @@ struct Seq2SeqLimits {
     // Encoder input cap in tokens; 0 means the graph's own limit.
     size_t maxSourceTokens = 0;
     size_t maxNewTokens = 1;
-    // Peak bytes this run may allocate; 0 disables the check.
+    // Estimated activation bytes this run may allocate; 0 disables the check.
     size_t memoryBudgetBytes = 0;
+    // Output slots the two graphs are bound by name, not by output order.
+    std::string encoderHiddenName = "encoder_hidden_states";
+    std::string decoderLogitsName = "logits";
 };
 
 struct Seq2SeqRequest {
@@ -65,10 +68,15 @@ private:
     bool hasDecoder_ = false;
     Seq2SeqLimits limits_;
 
-    std::string encoderIdsName_;
-    std::string encoderMaskName_;
-    std::string decoderIdsName_;
-    std::string decoderHiddenName_;
+    // Input slots resolved against the session metadata at load time, indexed by
+    // model order; the run descriptors are laid out in this order, not in the
+    // order the engine lists them. -1 until the lookup succeeds.
+    int encoderIdsIndex_ = -1;
+    int encoderMaskIndex_ = -1;
+    int decoderIdsIndex_ = -1;
+    int decoderHiddenIndex_ = -1;
+    size_t encoderInputCount_ = 0;
+    size_t decoderInputCount_ = 0;
 };
 
 }  // namespace ortt

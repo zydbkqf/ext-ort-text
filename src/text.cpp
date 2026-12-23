@@ -3325,6 +3325,8 @@ static zend_result rewriterLoad(zval *object, HashTable *config) {
         limits.maxSourceTokens = contract.maxSequenceLength;
         limits.maxNewTokens = contract.maxNewTokens;
         limits.memoryBudgetBytes = contract.memoryBudgetBytes;
+        limits.encoderHiddenName = contract.encoderHiddenOutput;
+        limits.decoderLogitsName = contract.decoderLogitsOutput;
         auto engine = std::make_shared<ortt::Seq2SeqEngine>(encZ, decZ, limits);
 
         auto session = std::make_shared<RewriteSession>();

@@ -1,8 +1,7 @@
 /*
- * Load-time model contract for the text backends.  Mirrors the RN
- * `ModelContract`/`ModelConfig` split: the parser turns the PHP `load(config)`
- * array into plain enums and scalars, and the runner applies them to every
- * inference without re-reading the config.
+ * Load-time model contract for the text backends: the parser turns the PHP
+ * `load(config)` array into plain enums and scalars, and the runner applies them
+ * to every inference without re-reading the config.
  *
  * The contract is task-agnostic on purpose: each task reads only the fields it
  * owns, and an illegal combination (e.g. a scoreMode on a classifier) is
@@ -139,6 +138,9 @@ struct BackendContract {
     bool hasSpecialTokens = false;
     std::string promptPrefix;
     size_t memoryBudgetBytes = 0;
+    // Output slots the two graphs are bound by name (not by output order).
+    std::string encoderHiddenOutput = "encoder_hidden_states";
+    std::string decoderLogitsOutput = "logits";
 };
 
 /* Parse the PHP config array into a contract.  Throws TextError(CONFIG_INVALID)

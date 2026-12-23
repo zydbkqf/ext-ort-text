@@ -329,6 +329,10 @@ void validateTaskContract(BackendContract &c) {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "task 'rewrite' needs specialTokens.decoderStart/eos/pad");
             }
+            if (c.encoderHiddenOutput.empty() || c.decoderLogitsOutput.empty()) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'rewrite' needs outputs.encoderHidden and outputs.decoderLogits");
+            }
             const auto idInRange = [&](int32_t id, const char *name) {
                 if (id < 0) {
                     throw TextError(TextErrorCode::ConfigInvalid,
@@ -456,6 +460,11 @@ BackendContract parseBackendContract(zval *config, TaskKind task) {
         c.promptPrefix = prefix;
     }
     c.memoryBudgetBytes = asSize(config, "memoryBudgetBytes", 0);
+
+    c.encoderHiddenOutput = enumString(config, "outputs", "encoderHidden");
+    if (c.encoderHiddenOutput.empty()) c.encoderHiddenOutput = "encoder_hidden_states";
+    c.decoderLogitsOutput = enumString(config, "outputs", "decoderLogits");
+    if (c.decoderLogitsOutput.empty()) c.decoderLogitsOutput = "logits";
 
     c.arcOutput = enumString(config, "outputs", "arc");
     if (c.arcOutput.empty()) c.arcOutput = "s_arc";
