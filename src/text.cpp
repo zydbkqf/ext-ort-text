@@ -1,6 +1,7 @@
 #include "php_ort_text.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -305,6 +306,28 @@ static ortt::ModelBackend *ruleBackend(zval *object, bool create) {
     return self->backend;
 }
 
+// Compare the recorded lowercase-hex digest against an optional caller-supplied
+// expectedDigest; a mismatch refuses the load as an asset integrity failure.
+// An absent/empty expectation leaves the asset unchecked.
+static void checkExpectedDigest(const std::string &actualHex,
+                                const zval *expected,
+                                const char *what) {
+    if (expected == nullptr || Z_ISUNDEF_P(expected)) return;
+    if (Z_TYPE_P(expected) != IS_STRING) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                              "expectedDigest must be a string");
+    }
+    std::string want(Z_STRVAL_P(expected), Z_STRLEN_P(expected));
+    for (char &c : want) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (want.empty()) return;
+    if (want != actualHex) {
+        throw ortt::TextError(ortt::TextErrorCode::AssetIntegrityMismatch,
+                              std::string(what) + " digest does not match the expected asset");
+    }
+}
+
 static const char *taskName(ortt::TaskKind task) {
     switch (task) {
         case ortt::TaskKind::Embedding: return "embedding";
@@ -381,10 +404,18 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
             backend->setMatchPolicy(matchPolicyFromConfig(config));
             // A placeholder identifier (session supplied directly) carries no
             // readable artifact; the digest stays empty instead of failing load.
+            zval *expectedDigest =
+                zend_hash_str_find(config, "expectedDigest", sizeof("expectedDigest") - 1);
+            std::string actualDigest;
             try {
                 const ortt::ModelPath nliPath = ortt::parseModelPath(modelPath, "model");
-                backend->setNliArtifactDigest(ortt::sha256File(nliPath, "nli model"));
+                actualDigest = ortt::sha256File(nliPath, "nli model");
             } catch (...) {
+                actualDigest.clear();
+            }
+            if (!actualDigest.empty()) {
+                checkExpectedDigest(actualDigest, expectedDigest, "model");
+                backend->setNliArtifactDigest(actualDigest);
             }
         }
 
@@ -1214,6 +1245,9 @@ static void ZEND_FASTCALL zendLemmatizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
         }
         const ortt::ModelPath mp = ortt::parseModelPath(dictZ, "dictionary");
         const std::string bytes = ortt::readAssetBytes(mp, "dictionary");
+        checkExpectedDigest(ortt::sha256Hex(bytes),
+                            zend_hash_str_find(ht, "expectedDigest", sizeof("expectedDigest") - 1),
+                            "dictionary");
 
         auto dictionary = std::make_shared<ortt::LemmaDictionary>();
         switch (dictionary->load(bytes)) {
@@ -1401,6 +1435,10 @@ static void ZEND_FASTCALL zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
         }
         const ortt::ModelPath mp = ortt::parseModelPath(tokZ, "tokenizer");
         const std::string bytes = ortt::readAssetBytes(mp, "tokenizer");
+        const std::string actualDigest = ortt::sha256Hex(bytes);
+        checkExpectedDigest(actualDigest,
+                            zend_hash_str_find(ht, "expectedDigest", sizeof("expectedDigest") - 1),
+                            "tokenizer");
 
         size_t maxLength = 0;
         if (zval *v = zend_hash_str_find(ht, "maxLength", sizeof("maxLength") - 1);
@@ -1425,7 +1463,7 @@ static void ZEND_FASTCALL zendTokenizerLoad(INTERNAL_FUNCTION_PARAMETERS) {
 
         auto state = std::make_shared<TokenizerState>();
         state->adapter = std::move(adapter);
-        state->digest = ortt::sha256Hex(bytes);
+        state->digest = actualDigest;
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {
@@ -1839,6 +1877,10 @@ static void ZEND_FASTCALL zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
         HashTable *ht = Z_ARRVAL_P(config);
         const ortt::ModelPath model = shellRequirePath(ht, "model", "model");
         const std::string bytes = ortt::readAssetBytes(model, "model");
+        const std::string actualDigest = ortt::sha256Hex(bytes);
+        checkExpectedDigest(actualDigest,
+                            zend_hash_str_find(ht, "expectedDigest", sizeof("expectedDigest") - 1),
+                            "model");
 
         size_t minLength = LidState::kDefaultMinLength;
         if (zval *v = zend_hash_str_find(ht, "minLength", sizeof("minLength") - 1);
@@ -1854,7 +1896,7 @@ static void ZEND_FASTCALL zendLidLoad(INTERNAL_FUNCTION_PARAMETERS) {
         auto state = std::make_shared<LidState>();
         state->adapter = std::move(adapter);
         state->minLength = minLength;
-        state->modelDigest = ortt::sha256Hex(bytes);
+        state->modelDigest = actualDigest;
         backend->setEngine(state);
         backend->state().finishLoad();
     } catch (...) {

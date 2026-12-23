@@ -10,7 +10,8 @@ if (!file_exists(__DIR__ . '/fixtures/lemma_dict.txt')) die('skip fixture missin
 use OnnxRuntime\Text\Lemmatizer;
 
 $l = new Lemmatizer();
-$l->load(['language' => 'en', 'dictionary' => __DIR__ . '/fixtures/lemma_dict.txt']);
+$l->load(['language' => 'en', 'dictionary' => __DIR__ . '/fixtures/lemma_dict.txt',
+          'expectedDigest' => hash_file('sha256', __DIR__ . '/fixtures/lemma_dict.txt')]);
 echo 'loaded=', $l->isLoaded() ? '1' : '0', "\n";
 
 foreach ($l->lemmatize('The studies went running bigger') as $t) {

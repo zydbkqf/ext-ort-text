@@ -379,6 +379,7 @@
    <file name="tests/045-lid-fasttext-real.phpt" role="test"/>
    <file name="tests/046-punct-felflare15-real.phpt" role="test"/>
   <file name="tests/047-binding-input-errors.phpt" role="test"/>
+   <file name="tests/048-tokenizer-digest.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>

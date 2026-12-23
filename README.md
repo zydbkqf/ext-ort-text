@@ -236,7 +236,10 @@ object follows that object's methods and error codes.
   returns `ids`, `tokens`, UTF-16 code-unit `offsets` (special/prefix tokens keep
   the `[-1, -1]` sentinel), `wordIds` and `specialMask`. `decode(ids, ['skipSpecialTokens' => true])`
   restores the decoded text; `vocabSize()` returns the vocabulary size or `null`
-  before a successful load. The tokenizer config and vocabulary are caller-supplied
+  before a successful load. The optional `expectedDigest` is a SHA-256 lowercase
+  hex of the `tokenizer.json` bytes; when supplied it is compared against the
+  loaded asset and a mismatch rejects the load as `ASSET_INTEGRITY_MISMATCH`.
+  The tokenizer config and vocabulary are caller-supplied
   assets: load `tokenizer.json` only from a trusted source, and verify the tokenizer
   on real hardware before deployment. A malformed `tokenizer.json` rejects with
   `MODEL_LOAD_FAILED`; an invalid-UTF-8 input rejects with `INVALID_UNICODE_INPUT`.
@@ -583,6 +586,11 @@ parsing its own `tokenizer.json`. The config also accepts:
   `"truncate-answer"` (protect the reference, cut the answer),
   `"truncate-longest"` (cut the longer side), or `"error"` (reject the pair);
   defaults to `"truncate-answer"`.
+- `expectedDigest`: optional SHA-256 lowercase hex for the loaded readable
+  asset (NLI model, tokenizer, language detector, lemmatizer dictionary). When
+  supplied it is compared against the loaded bytes; a mismatch rejects the load
+  as `ASSET_INTEGRITY_MISMATCH`. Assets Text does not read as a file (e.g. a
+  session-supplied model) carry no digest to verify here.
 
 The text entry pads rows to the widest encoded sequence (or the declared cap),
 so unlike the `*Ids()` contract the caller does not pad themselves.
