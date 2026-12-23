@@ -56,6 +56,25 @@ foreach ($results as $name => $res) {
 }
 $repeatOk = json_encode($run($cases['entailment-ish'])) === json_encode($results['entailment-ish']);
 
+// Bidirectional inference sends a reference's forward/backward rows in one
+// batch, so the matcher cannot run under a declared single-row batch.
+$batchOneRejected = false;
+try {
+    (new SemanticMatcher())->load([
+        'model' => $assets['model'],
+        'session' => new Session($assets['model']),
+        'tokenizer' => $tok,
+        'references' => ['The cat sat on the mat.'],
+        'inputs' => ['inputIds' => 'input_ids', 'attentionMask' => 'attention_mask'],
+        'outputs' => ['logits' => 'logits'],
+        'id2label' => $labels,
+        'maxBatchSize' => 1,
+        'padding' => ['tokenId' => 0],
+    ]);
+} catch (\OnnxRuntime\Text\TextException $x) {
+    $batchOneRejected = explode(':', $x->getMessage())[0] === 'CONFIG_INVALID';
+}
+
 $ent = $results['entailment-ish']['perReference'][0];
 $con = $results['contradiction-ish']['perReference'][0];
 $entWins = $ent['entailment'] > $ent['contradiction'];
@@ -70,6 +89,7 @@ echo 'contWins=', $contWins ? 'yes' : 'no', "\n";
 echo 'known=', $known ? 'yes' : 'no', "\n";
 echo 'finite=', $finite ? 'yes' : 'no', "\n";
 echo 'repeatOk=', $repeatOk ? 'yes' : 'no', "\n";
+echo 'batchOneRejected=', $batchOneRejected ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
 labels=3
@@ -80,3 +100,4 @@ contWins=yes
 known=yes
 finite=yes
 repeatOk=yes
+batchOneRejected=yes

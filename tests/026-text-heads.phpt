@@ -104,6 +104,7 @@ $nliFwd->load([
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'id2label' => ['entailment', 'neutral', 'contradiction'],
     'references' => ['initial reference'], 'matchDirection' => 'forward',
+    'maxBatchSize' => 2,
 ]);
 $fwd = $nliFwd->matchIds(['ids' => [[3, 3, 3], [1, 1, 1]]]);
 echo 'nli forward label=', $fwd['label'], ' score=', round($fwd['score'], 2),
@@ -115,6 +116,7 @@ $nliBoth->load([
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'id2label' => ['entailment', 'neutral', 'contradiction'],
     'references' => ['initial reference'], 'matchDirection' => 'both',
+    'maxBatchSize' => 2,
 ]);
 $both = $nliBoth->matchIds(['ids' => [[3, 3, 3], [1, 1, 1]]]);
 echo 'nli both label=', $both['label'], ' score=', round($both['score'], 2),
@@ -166,6 +168,7 @@ echo 'nli width: ', rejects(new SemanticMatcher(), [
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'id2label' => ['entailment', 'neutral', 'contradiction'],
     'references' => ['reference'],
+    'maxBatchSize' => 2,
 ]), "\n";
 
 // A single-class head must use sigmoid; softmax on one logit is rejected.
@@ -191,12 +194,14 @@ echo 'nli four labels: ', rejects(new SemanticMatcher(), [
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'id2label' => ['entailment', 'neutral', 'contradiction', 'extra'],
     'references' => ['reference'],
+    'maxBatchSize' => 2,
 ]), "\n";
 echo 'nli dup labels: ', rejects(new SemanticMatcher(), [
     'model' => '/tmp/x.onnx', 'session' => new Session($base . 'text_nli.onnx'),
     'inputs' => ['inputIds' => 'input_ids'], 'outputs' => ['logits' => 'logits'],
     'id2label' => ['entailment', 'entailment', 'contradiction'],
     'references' => ['reference'],
+    'maxBatchSize' => 2,
 ]), "\n";
 ?>
 --EXPECT--

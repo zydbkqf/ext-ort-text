@@ -102,6 +102,7 @@ foreach ($loadCases as $label => $refs) {
             "id2label" => ["entailment", "neutral", "contradiction"],
             "inputs" => ["inputIds" => "input_ids"],
             "outputs" => ["logits" => "logits"],
+            "maxBatchSize" => 2,
         ];
         if ($refs !== null) {
             $cfg["references"] = $refs;
@@ -123,6 +124,7 @@ $matcher->load([
     "id2label" => ["entailment", "neutral", "contradiction"],
     "inputs" => ["inputIds" => "input_ids"],
     "outputs" => ["logits" => "logits"],
+    "maxBatchSize" => 2,
 ]);
 try {
     $matcher->setReferences([]);

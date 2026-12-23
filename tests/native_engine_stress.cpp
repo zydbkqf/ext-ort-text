@@ -617,6 +617,15 @@ int main() {
                   "full-width sentence keeps its CJK text");
         }
 
+        check(ortt::spanOffsetInRange(0) &&
+                  ortt::spanOffsetInRange(static_cast<int64_t>(INT32_MAX)),
+              "zero and INT32_MAX offsets fit the 32-bit span field");
+        check(!ortt::spanOffsetInRange(static_cast<int64_t>(INT32_MAX) + 1),
+              "INT32_MAX+1 offset is rejected before narrowing");
+        check(!ortt::spanOffsetInRange(-1), "negative offset is rejected");
+        check(!ortt::spanOffsetInRange(std::numeric_limits<int64_t>::min()),
+              "large negative offset is rejected");
+
         auto split = splitWords("don't 猫 狗, cat123");
         check(split.status == WordSplitStatus::Ok, "splitter accepts mixed input");
         check(split.tokens.size() == 4, "ASCII word, two CJK chars and an alnum token");
@@ -1415,6 +1424,9 @@ int main() {
         check(graphemeCount("é") == 1, "grapheme: base plus combining mark is one cluster");
         check(graphemeCount("👨‍👩‍👧") == 1, "grapheme: ZWJ family sequence is one cluster");
         check(graphemeCount("中文字") == 3, "grapheme: CJK ideographs count individually");
+        check(graphemeCount("🇺🇸") == 1, "grapheme: a paired regional indicator flag is one cluster");
+        check(graphemeCount("🇺🇸🇪🇺") == 2, "grapheme: two regional indicator flags stay separate");
+        check(graphemeCount("क्ष") == 1, "grapheme: virama-linked Indic conjunct is one cluster");
         check(graphemeCount("\xff\xfe") == -1, "grapheme: invalid UTF-8 reports -1");
     }
 
