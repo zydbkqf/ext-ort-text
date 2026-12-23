@@ -568,7 +568,7 @@ struct FlatSentence {
 
 std::vector<std::vector<DependencyTree>> runDependencyParser(
     zval *sessionZ, const BackendContract &contract, const DependencyLabelSet &labels,
-    TokenizerAdapter &adapter, const std::vector<std::string> &texts) {
+    TokenizerSink &adapter, const std::vector<std::string> &texts) {
     std::vector<std::vector<DependencyTree>> out(texts.size());
     auto bridge = makeBridgeExecutor(sessionZ);
 

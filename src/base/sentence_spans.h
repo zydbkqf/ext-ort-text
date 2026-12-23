@@ -22,6 +22,12 @@ struct SentenceSpanIn {
     int32_t end = 0;
 };
 
+/* A caller offset must be non-negative and fit the 32-bit span field; checked
+ * before narrowing so an out-of-range long cannot wrap into a small value. */
+constexpr bool spanOffsetInRange(int64_t value) {
+    return value >= 0 && value <= static_cast<int64_t>(INT32_MAX);
+}
+
 enum class SpanCheckError {
     Ok,
     Reversed,

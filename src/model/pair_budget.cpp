@@ -75,7 +75,10 @@ std::optional<PairBudget> allocatePair(PairTruncationPolicy policy,
         case PairTruncationPolicy::TruncateLongest:
             return allocateTruncateLongest(referenceTokens, answerTokens, contentBudget);
         case PairTruncationPolicy::Error:
-            if (referenceTokens + answerTokens > contentBudget) return std::nullopt;
+            if (referenceTokens > contentBudget ||
+                answerTokens > contentBudget - referenceTokens) {
+                return std::nullopt;
+            }
             return keepAll(referenceTokens, answerTokens);
     }
     return std::nullopt;

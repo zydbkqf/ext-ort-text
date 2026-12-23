@@ -181,6 +181,10 @@ void validateTaskContract(BackendContract &c) {
             break;
         }
         case TaskKind::Nli: {
+            if (c.maxBatchSize < 2) {
+                throw TextError(TextErrorCode::ConfigInvalid,
+                                "task 'nli' needs maxBatchSize of at least 2; each reference runs forward and backward in one inference");
+            }
             if (c.typeIdsMode == TypeIdsMode::Zeros) {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "typeIds 'zeros' is not allowed for pair tasks; use 'auto' or 'none'");

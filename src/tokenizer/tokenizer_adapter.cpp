@@ -125,6 +125,25 @@ TokenizerError TokenizerAdapter::encode(std::string_view text, bool addSpecialTo
     return TokenizerError::None;
 }
 
+TokenizerError TokenizerAdapter::encodeProbe(std::string_view text, bool addSpecialTokens,
+                                            TokenizedSequence &out) const {
+    const bool savedHasTruncation = hasTruncation_;
+    const size_t savedMaxLength = maxLength_;
+    const PairTruncationStrategy savedStrategy = activeStrategy_;
+    if (savedHasTruncation) {
+        nt_tokenizer_set_truncation(handle_, 0);
+        hasTruncation_ = false;
+    }
+    const TokenizerError error = encode(text, addSpecialTokens, out);
+    if (savedHasTruncation) {
+        nt_tokenizer_set_truncation_v2(handle_, savedMaxLength,
+                                       static_cast<int32_t>(savedStrategy));
+        hasTruncation_ = true;
+        activeStrategy_ = savedStrategy;
+    }
+    return error;
+}
+
 bool TokenizerAdapter::validatePairLayout(const TokenizedPair &pair) {
     const size_t n = pair.ids.size();
     if (n == 0) return false;

@@ -1950,9 +1950,16 @@ static void ZEND_FASTCALL zendLidDetectSentences(INTERNAL_FUNCTION_PARAMETERS) {
                                       "segments[" + std::to_string(segIndex) +
                                           "] must hold integer offsets");
             }
+            const zend_long start = Z_LVAL_P(startZ);
+            const zend_long end = Z_LVAL_P(endZ);
+            if (!ortt::spanOffsetInRange(start) || !ortt::spanOffsetInRange(end)) {
+                throw ortt::TextError(ortt::TextErrorCode::InvalidInput,
+                                      "segments[" + std::to_string(segIndex) +
+                                          "] offsets exceed the supported range");
+            }
             ortt::SentenceSpanIn span;
-            span.start = static_cast<int32_t>(Z_LVAL_P(startZ));
-            span.end = static_cast<int32_t>(Z_LVAL_P(endZ));
+            span.start = static_cast<int32_t>(start);
+            span.end = static_cast<int32_t>(end);
             spans.push_back(span);
             ++segIndex;
         }
@@ -3106,7 +3113,7 @@ struct EncodedSide {
 static EncodedSide encodeMatcherSide(const ortt::TokenizerAdapter &adapter, std::string_view text) {
     EncodedSide side;
     side.text.assign(text);
-    throwTokenizerError(adapter.encode(text, false, side.sequence));
+    throwTokenizerError(adapter.encodeProbe(text, false, side.sequence));
     return side;
 }
 

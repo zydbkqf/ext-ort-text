@@ -88,6 +88,12 @@ public:
     TokenizerError encode(std::string_view text, bool addSpecialTokens,
                           TokenizedSequence &out) const override;
 
+    /* Probe encoding for pair-budget sizing: any configured single-sequence
+     * truncation is temporarily disabled so the full token count is visible,
+     * and the prior truncation state is restored before returning. */
+    TokenizerError encodeProbe(std::string_view text, bool addSpecialTokens,
+                               TokenizedSequence &out) const;
+
     /** Pair entry. On success `out` is validated for template shape and offsets. */
     TokenizerError encodePair(std::string_view textA, std::string_view textB,
                               bool addSpecialTokens, TokenizedPair &out) const;

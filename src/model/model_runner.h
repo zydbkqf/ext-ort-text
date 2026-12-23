@@ -89,7 +89,7 @@ MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
  * sentence into a single-rooted tree. Results align 1:1 with `texts`. */
 std::vector<std::vector<DependencyTree>> runDependencyParser(
     zval *sessionZ, const BackendContract &contract, const DependencyLabelSet &labels,
-    class TokenizerAdapter &adapter, const std::vector<std::string> &texts);
+    class TokenizerSink &adapter, const std::vector<std::string> &texts);
 
 }  // namespace ortt
 
