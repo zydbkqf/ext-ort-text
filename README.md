@@ -607,14 +607,17 @@ does not build or rebuild one.
 - **The v1 ABI exposes neither an EP-constitution query nor an EP-list edit.**
   Text cannot inspect which providers the Session actually uses. Any such
   capability state is marked unverified rather than claimed: this extension does
-  not assert that XNNPACK (or any other provider) has been excluded or avoided.
-- Text transformer graphs and quantized graphs are poor fits for XNNPACK; keep
-  that in mind when the caller assembles the provider list.
+  not assert that any particular provider has been excluded or avoided.
+- The providers available in this PHP build follow the core extension: CPU,
+  OpenVINO, CoreML, CUDA / TensorRT, DirectML, and DNNL / oneDNN. Whether one
+  suits a given text transformer or quantized graph is assessed on the target
+  device; Text does not pre-judge provider compatibility.
 - **Non-CPU providers must be verified on a real device before deployment.** For
-  CoreML / QNN / NNAPI and similar, load a real token/model/configuration, warm
-  up once, align the output against the CPU baseline, and cycle
+  CoreML / CUDA / TensorRT / DirectML / OpenVINO, load a real
+  token/model/configuration, warm up once, align the output against the CPU
+  baseline, and cycle
   load → inference → unload repeatedly; otherwise stay on CPU. Quantized text
-  graphs can reach dynamic-shape branches that an NPU/HTP rejects as a native
+  graphs can reach dynamic-shape branches that an accelerator rejects as a native
   fatal error, which cannot be surfaced as a PHP exception, so device testing is
   mandatory rather than optional.
 
