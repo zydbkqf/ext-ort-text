@@ -21,6 +21,7 @@ These crates are compiled into the tokenizer staticlib for the host target. Thei
 | crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | `crossbeam-deque-0.8.8-LICENSE-APACHE`, `crossbeam-deque-0.8.8-LICENSE-MIT` |
 | crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | `crossbeam-epoch-0.9.21-LICENSE-APACHE`, `crossbeam-epoch-0.9.21-LICENSE-MIT` |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | `crossbeam-utils-0.8.23-LICENSE-APACHE`, `crossbeam-utils-0.8.23-LICENSE-MIT` |
+| daachorse | 3.0.3 | MIT OR Apache-2.0 | `daachorse-3.0.3-LICENSE-APACHE`, `daachorse-3.0.3-LICENSE-MIT` |
 | darling | 0.20.11 | MIT | `darling-0.20.11-LICENSE` |
 | darling_core | 0.20.11 | MIT | `darling_core-0.20.11-LICENSE` |
 | darling_macro | 0.20.11 | MIT | `darling_macro-0.20.11-LICENSE` |
@@ -30,7 +31,7 @@ These crates are compiled into the tokenizer staticlib for the host target. Thei
 | derive_builder_macro | 0.20.2 | MIT OR Apache-2.0 | `derive_builder_macro-0.20.2-LICENSE-APACHE`, `derive_builder_macro-0.20.2-LICENSE-MIT` |
 | either | 1.19.0 | MIT OR Apache-2.0 | `either-1.19.0-LICENSE-APACHE`, `either-1.19.0-LICENSE-MIT` |
 | esaxx-rs | 0.1.10 | Apache-2.0 | `esaxx-rs-0.1.10-LICENSE` |
-| fancy-regex | 0.14.0 | MIT | `fancy-regex-0.14.0-LICENSE` |
+| fancy-regex | 0.17.0 | MIT | `fancy-regex-0.17.0-LICENSE` |
 | fnv | 1.0.7 | Apache-2.0 / MIT | `fnv-1.0.7-LICENSE-APACHE`, `fnv-1.0.7-LICENSE-MIT` |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 | `getrandom-0.3.4-LICENSE-APACHE`, `getrandom-0.3.4-LICENSE-MIT` |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 | `getrandom-0.4.4-LICENSE-APACHE`, `getrandom-0.4.4-LICENSE-MIT` |
@@ -75,7 +76,7 @@ These crates are compiled into the tokenizer staticlib for the host target. Thei
 | syn | 3.0.10 | MIT OR Apache-2.0 | `syn-3.0.10-LICENSE-APACHE`, `syn-3.0.10-LICENSE-MIT` |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | `thiserror-2.0.21-LICENSE-APACHE`, `thiserror-2.0.21-LICENSE-MIT` |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 | `thiserror-impl-2.0.21-LICENSE-APACHE`, `thiserror-impl-2.0.21-LICENSE-MIT` |
-| tokenizers | 0.21.4 | Apache-2.0 | `tokenizers-0.21.4-LICENSE` |
+| tokenizers | 0.23.2 | Apache-2.0 | `tokenizers-0.23.2-LICENSE` |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | `unicode-ident-1.0.27-LICENSE-APACHE`, `unicode-ident-1.0.27-LICENSE-MIT`, `unicode-ident-1.0.27-LICENSE-UNICODE` |
 | unicode-normalization-alignments | 0.1.12 | MIT/Apache-2.0 | `unicode-normalization-alignments-0.1.12-LICENSE-APACHE`, `unicode-normalization-alignments-0.1.12-LICENSE-MIT` |
 | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 | `unicode-segmentation-1.14.0-LICENSE-APACHE`, `unicode-segmentation-1.14.0-LICENSE-MIT` |

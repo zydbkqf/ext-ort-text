@@ -243,7 +243,7 @@ object follows that object's methods and error codes.
   assets: load `tokenizer.json` only from a trusted source, and verify the tokenizer
   on real hardware before deployment. A malformed `tokenizer.json` rejects with
   `MODEL_LOAD_FAILED`; an invalid-UTF-8 input rejects with `INVALID_UNICODE_INPUT`.
-  The Rust backend pins `tokenizers` 0.21.4; CVE-2026-85670 affects versions
+  The Rust backend pins `tokenizers` 0.23.2; CVE-2026-85670 affects versions
   ≤0.23.2 and is fixed only in 1.0.0, with no stable fix release in between, so
   the only mitigation is to load tokenizer assets from a trusted source. Moving
   to 1.0.0 needs an ABI/API compatibility and regression pass (some 0.23

@@ -213,6 +213,8 @@
    <file name="thirdparty/rust-licenses/crossbeam-epoch-0.9.21-LICENSE-MIT" role="doc"/>
    <file name="thirdparty/rust-licenses/crossbeam-utils-0.8.23-LICENSE-APACHE" role="doc"/>
    <file name="thirdparty/rust-licenses/crossbeam-utils-0.8.23-LICENSE-MIT" role="doc"/>
+   <file name="thirdparty/rust-licenses/daachorse-3.0.3-LICENSE-APACHE" role="doc"/>
+   <file name="thirdparty/rust-licenses/daachorse-3.0.3-LICENSE-MIT" role="doc"/>
    <file name="thirdparty/rust-licenses/darling-0.20.11-LICENSE" role="doc"/>
    <file name="thirdparty/rust-licenses/darling_core-0.20.11-LICENSE" role="doc"/>
    <file name="thirdparty/rust-licenses/darling_macro-0.20.11-LICENSE" role="doc"/>
@@ -227,7 +229,7 @@
    <file name="thirdparty/rust-licenses/either-1.19.0-LICENSE-APACHE" role="doc"/>
    <file name="thirdparty/rust-licenses/either-1.19.0-LICENSE-MIT" role="doc"/>
    <file name="thirdparty/rust-licenses/esaxx-rs-0.1.10-LICENSE" role="doc"/>
-   <file name="thirdparty/rust-licenses/fancy-regex-0.14.0-LICENSE" role="doc"/>
+   <file name="thirdparty/rust-licenses/fancy-regex-0.17.0-LICENSE" role="doc"/>
    <file name="thirdparty/rust-licenses/fnv-1.0.7-LICENSE-APACHE" role="doc"/>
    <file name="thirdparty/rust-licenses/fnv-1.0.7-LICENSE-MIT" role="doc"/>
    <file name="thirdparty/rust-licenses/getrandom-0.3.4-LICENSE-APACHE" role="doc"/>
@@ -315,7 +317,7 @@
    <file name="thirdparty/rust-licenses/thiserror-2.0.21-LICENSE-MIT" role="doc"/>
    <file name="thirdparty/rust-licenses/thiserror-impl-2.0.21-LICENSE-APACHE" role="doc"/>
    <file name="thirdparty/rust-licenses/thiserror-impl-2.0.21-LICENSE-MIT" role="doc"/>
-   <file name="thirdparty/rust-licenses/tokenizers-0.21.4-LICENSE" role="doc"/>
+   <file name="thirdparty/rust-licenses/tokenizers-0.23.2-LICENSE" role="doc"/>
    <file name="thirdparty/rust-licenses/unicode-ident-1.0.27-LICENSE-APACHE" role="doc"/>
    <file name="thirdparty/rust-licenses/unicode-ident-1.0.27-LICENSE-MIT" role="doc"/>
    <file name="thirdparty/rust-licenses/unicode-ident-1.0.27-LICENSE-UNICODE" role="doc"/>
