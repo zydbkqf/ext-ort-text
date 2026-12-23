@@ -65,6 +65,9 @@
 # Office lock/temp files
 ~$*.docx
 
+# Tool/editor code directories at the repo root (e.g. .mimocode/); anchored so
+# source trees under src/ are not matched.
+/.*code*/
 /dev/
 /logs/
 /third_party/
