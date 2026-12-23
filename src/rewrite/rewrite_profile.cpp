@@ -59,20 +59,18 @@ RewriteResult rewriteSentence(Seq2SeqEngine &engine, const TokenizerAdapter &tok
     const Seq2SeqResult decoded = engine.run(request);
 
     RewriteResult result;
-    if (decoded.finish == Seq2SeqFinish::MaxNewTokens) {
-        // Half a sentence decoded is not "a shorter correction", it is an unknown
-        // one.  Return the input and say so.
-        result.text.assign(text.data(), text.size());
-        result.truncated = true;
+    std::string rewritten;
+    const bool decodeOk =
+        tokenizer.decode(decoded.ids, /*skipSpecialTokens=*/true, rewritten) == TokenizerError::None;
+    const RewriteFallback fallback = applyRewriteFallback(text, decoded.finish, decodeOk);
+    if (fallback.truncated || fallback.decodeFailed) {
+        result.text = fallback.source;
+        result.truncated = fallback.truncated;
+        result.decodeFailed = fallback.decodeFailed;
+        result.guard = RewriteOutputGuard::None;
         return result;
     }
 
-    std::string rewritten;
-    if (tokenizer.decode(decoded.ids, /*skipSpecialTokens=*/true, rewritten) != TokenizerError::None) {
-        result.text.assign(text.data(), text.size());
-        result.decodeFailed = true;
-        return result;
-    }
     GuardedSentence guarded = guardRewriteOutput(text, std::move(rewritten));
     result.text = std::move(guarded.text);
     result.guard = guarded.guard;

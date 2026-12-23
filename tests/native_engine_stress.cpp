@@ -1125,6 +1125,21 @@ int main() {
             check(rejected, "rewrite: maxNewTokens 0 rejected");
         }
 
+        // Fallback assembly: a budget cut or an untokenizable decode returns the
+        // source verbatim; a normal eos decode sets neither flag.
+        {
+            auto cut = applyRewriteFallback("hello world", Seq2SeqFinish::MaxNewTokens, true);
+            check(cut.source == "hello world" && cut.truncated && !cut.decodeFailed,
+                  "rewrite: budget cut falls back to the source");
+
+            auto bad = applyRewriteFallback("hello world", Seq2SeqFinish::Eos, false);
+            check(bad.source == "hello world" && !bad.truncated && bad.decodeFailed,
+                  "rewrite: decode failure falls back to the source");
+
+            auto ok = applyRewriteFallback("hello world", Seq2SeqFinish::Eos, true);
+            check(!ok.truncated && !ok.decodeFailed, "rewrite: eos decode has no fallback");
+        }
+
         // Output guard.
         {
             auto g1 = guardRewriteOutput("She goes to school.", "She goes to school...");

@@ -57,6 +57,18 @@ using LogitsFn = std::function<std::vector<float>(const std::vector<int32_t> &de
 
 GreedyOutcome greedyDecode(const GreedySettings &settings, const LogitsFn &nextLogits);
 
+// How a finished decode falls back to the source. A budget cut or an
+// untokenizable decode returns the original sentence verbatim; a normal eos
+// decode leaves both flags clear so the caller guards the generated text.
+struct RewriteFallback {
+    std::string source;
+    bool truncated = false;
+    bool decodeFailed = false;
+};
+
+RewriteFallback applyRewriteFallback(std::string_view source, Seq2SeqFinish finish,
+                                     bool decodeOk);
+
 }  // namespace ortt
 
 #endif  // ORTT_REWRITE_DECODE_H

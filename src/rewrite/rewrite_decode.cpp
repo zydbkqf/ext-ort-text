@@ -82,4 +82,18 @@ GreedyOutcome greedyDecode(const GreedySettings &settings, const LogitsFn &nextL
     return outcome;
 }
 
+RewriteFallback applyRewriteFallback(std::string_view source, Seq2SeqFinish finish,
+                                     bool decodeOk) {
+    RewriteFallback fallback;
+    fallback.source.assign(source);
+    if (finish == Seq2SeqFinish::MaxNewTokens) {
+        fallback.truncated = true;
+        return fallback;
+    }
+    if (!decodeOk) {
+        fallback.decodeFailed = true;
+    }
+    return fallback;
+}
+
 }  // namespace ortt
