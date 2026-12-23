@@ -49,6 +49,7 @@ extern size_t g_abi_stub_v2_max_length;
 extern int32_t g_abi_stub_v2_strategy;
 extern int g_abi_stub_set_calls;
 extern int g_abi_stub_v2_installed;
+extern int g_abi_stub_return_empty;
 
 // The runner's zval entry points are never called here, so a null placeholder
 // only satisfies the link; tests inject a fake SessionExecutor instead. The
@@ -511,6 +512,7 @@ int main() {
             g_abi_stub_v2_strategy = -1;
             g_abi_stub_set_calls = 0;
             g_abi_stub_v2_installed = 0;
+            g_abi_stub_return_empty = 0;
         };
         auto makeAdapter = [](bool withTruncation) {
             ortt::TokenizerError err = ortt::TokenizerError::None;
@@ -526,9 +528,11 @@ int main() {
         resetStub();
         {
             auto a = makeAdapter(true);
-            ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
-            check(guard.ok(), "guard engages on a configured truncation");
-            check(guard.restore(), "guard restore succeeds on first attempt");
+            {
+                ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
+                check(guard.ok(), "guard engages on a configured truncation");
+                check(guard.restore(), "guard restore succeeds on first attempt");
+            }
             check(a->hasTruncation(), "truncation re-enabled after successful restore");
             check(g_abi_stub_v2_strategy == 1, "restore installs the saved strategy");
         }
@@ -539,8 +543,10 @@ int main() {
         g_abi_stub_v2_fail_first = 2;
         {
             auto a = makeAdapter(true);
-            ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
-            check(!guard.restore(), "guard restore reports the first failure");
+            {
+                ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
+                check(!guard.restore(), "guard restore reports the first failure");
+            }
             check(!a->hasTruncation(), "local truncation stays off after failed restore");
         }
 
@@ -583,6 +589,27 @@ int main() {
             check(g_abi_stub_set_calls == 0 && g_abi_stub_v2_calls == 0,
                   "no truncation ABI call without configured truncation");
         }
+
+        // 6. A zero-length encode result carries null array pointers; the adapter
+        //    must not form a [null, null + 0) range on any array.
+        resetStub();
+        g_abi_stub_return_empty = 1;
+        {
+            auto a = makeAdapter(false);
+
+            ortt::TokenizedSequence seq;
+            auto err = a->encode("", false, seq);
+            check(err == ortt::TokenizerError::None, "empty single-sequence encode succeeds");
+            check(seq.ids.empty() && seq.wordIds.empty() && seq.specialMask.empty() &&
+                      seq.offsets.empty() && seq.tokens.empty(),
+                  "empty sequence leaves every array clear");
+
+            ortt::TokenizedPair pair;
+            auto perr = a->encodePair("", "", false, pair);
+            check(perr == ortt::TokenizerError::EncodeFailed, "empty pair is rejected by layout");
+            check(pair.ids.empty() && pair.tokens.empty(), "rejected pair leaves arrays clear");
+        }
+        g_abi_stub_return_empty = 0;
     }
 
     /* ---- BIO / BIOES entity merge ---------------------------------------- */

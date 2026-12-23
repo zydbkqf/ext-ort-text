@@ -17,6 +17,9 @@ size_t g_abi_stub_v2_max_length = 0;
 int32_t g_abi_stub_v2_strategy = -1;
 int g_abi_stub_set_calls = 0;
 int g_abi_stub_v2_installed = 0;
+// When set, encode/encode_pair report a successful zero-length result with all
+// array pointers null, mirroring the Rust side's empty-output contract.
+int g_abi_stub_return_empty = 0;
 
 uint32_t nt_tokenizer_abi_version(void) { return 2u; }
 
@@ -47,7 +50,11 @@ int32_t nt_tokenizer_set_truncation_v2(NtTokenizerHandle, size_t max_length,
 }
 
 int32_t nt_tokenizer_encode(const NtTokenizerHandle, const char *, size_t,
-                            int32_t, NtEncodeResult *) {
+                            int32_t, NtEncodeResult *out) {
+    if (g_abi_stub_return_empty) {
+        *out = NtEncodeResult{};
+        return 0;
+    }
     return 1;
 }
 
@@ -55,7 +62,11 @@ void nt_encode_result_free(NtEncodeResult *) {}
 
 int32_t nt_tokenizer_encode_pair(const NtTokenizerHandle, const char *, size_t,
                                  const char *, size_t, int32_t,
-                                 NtEncodePairResult *) {
+                                 NtEncodePairResult *out) {
+    if (g_abi_stub_return_empty) {
+        *out = NtEncodePairResult{};
+        return 0;
+    }
     return 1;
 }
 

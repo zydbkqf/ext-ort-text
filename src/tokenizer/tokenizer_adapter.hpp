@@ -142,8 +142,14 @@ public:
 
     size_t vocabSize() const;
 
-    bool hasTruncation() const { return hasTruncation_; }
-    PairTruncationStrategy activeStrategy() const { return activeStrategy_; }
+    bool hasTruncation() const {
+        std::unique_lock lock(mutex_);
+        return hasTruncation_;
+    }
+    PairTruncationStrategy activeStrategy() const {
+        std::unique_lock lock(mutex_);
+        return activeStrategy_;
+    }
 
 private:
     friend class ProbeTruncationGuard;

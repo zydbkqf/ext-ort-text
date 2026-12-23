@@ -150,8 +150,18 @@ TokenizerError TokenizerAdapter::encodeLocked(std::string_view text, bool addSpe
     if (rc != 0) return mapEncodeFailure(rc);
     EncodeResultGuard guard(&raw);
 
-    if (raw.len > 0 && (raw.ids == nullptr || raw.word_ids == nullptr ||
-                        raw.special_mask == nullptr || raw.offsets == nullptr)) {
+    if (raw.len == 0) {
+        // Rust reports a zero-length result with null array pointers; do not form
+        // a [null, null + 0) range, which is not a valid pointer interval.
+        out.ids.clear();
+        out.wordIds.clear();
+        out.specialMask.clear();
+        out.tokens.clear();
+        out.offsets.clear();
+        return TokenizerError::None;
+    }
+    if (raw.ids == nullptr || raw.word_ids == nullptr ||
+        raw.special_mask == nullptr || raw.offsets == nullptr) {
         return TokenizerError::EncodeFailed;
     }
     out.ids.assign(reinterpret_cast<int32_t *>(raw.ids), reinterpret_cast<int32_t *>(raw.ids) + raw.len);
@@ -334,12 +344,16 @@ TokenizerError TokenizerAdapter::encodePairLocked(std::string_view textA, std::s
     }
 
     TokenizedPair built;
-    built.ids.assign(reinterpret_cast<int32_t *>(raw.ids), reinterpret_cast<int32_t *>(raw.ids) + n);
-    built.typeIds.assign(reinterpret_cast<int32_t *>(raw.type_ids),
-                         reinterpret_cast<int32_t *>(raw.type_ids) + n);
-    built.wordIds.assign(raw.word_ids, raw.word_ids + n);
-    built.sequenceIds.assign(raw.sequence_ids, raw.sequence_ids + n);
-    built.specialMask.assign(raw.special_mask, raw.special_mask + n);
+    if (n > 0) {
+        // A zero-length pair reports null array pointers; do not form a
+        // [null, null + 0) range. The empty pair is rejected by validatePairLayout.
+        built.ids.assign(reinterpret_cast<int32_t *>(raw.ids), reinterpret_cast<int32_t *>(raw.ids) + n);
+        built.typeIds.assign(reinterpret_cast<int32_t *>(raw.type_ids),
+                             reinterpret_cast<int32_t *>(raw.type_ids) + n);
+        built.wordIds.assign(raw.word_ids, raw.word_ids + n);
+        built.sequenceIds.assign(raw.sequence_ids, raw.sequence_ids + n);
+        built.specialMask.assign(raw.special_mask, raw.special_mask + n);
+    }
     built.tokens = splitTokens(raw.tokens_blob, raw.tokens_blob_len, raw.token_offsets, n);
 
     // Offsets are relative to their own input, so each side maps against its own

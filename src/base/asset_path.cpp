@@ -71,6 +71,14 @@ int openAssetFd(const std::string &path, const char *what) {
 // The last path component must resolve to a regular asset file, not a symbolic
 // link. `symlink_status` does not follow the link; a missing path is left to
 // the open call, which reports ASSET_NOT_FOUND.
+//
+// TOCTOU note: the link check and the subsequent `ifstream` open below are not
+// the same handle, so a theoretical check-then-open race remains between the
+// two calls. The POSIX path closes this gap by opening with O_NOFOLLOW on a
+// single descriptor and fstat-ing it. Reaching parity on Windows would require a
+// descriptor-based check (reparse-point inspection on the opened handle)
+// instead of a separate status probe; the Windows build is advisory and this
+// residual gap is documented rather than closed here.
 void rejectSymlink(const std::string &path, const char *field) {
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(std::filesystem::path(path), ec);

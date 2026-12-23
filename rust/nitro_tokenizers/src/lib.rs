@@ -805,6 +805,18 @@ mod tests {
         nt_encode_result_free(&mut seq);
         assert!(encode_is_empty(&seq), "free zeroes the encode struct");
 
+        // Empty input with specials disabled: a plain zero-length result. The
+        // committed empty slices may be dangling non-null pointers, so only the
+        // length is asserted here; the free path must tolerate len-zero arrays.
+        let mut plain = NtEncodeResult::empty();
+        assert_eq!(
+            nt_tokenizer_encode(handle, b"".as_ptr() as *const c_char, 0, 0, &mut plain),
+            0,
+        );
+        assert_eq!(plain.len, 0, "specials disabled yields an empty plain sequence");
+        nt_encode_result_free(&mut plain);
+        assert!(encode_is_empty(&plain), "free zeroes the plain encode struct");
+
         nt_tokenizer_free(handle);
     }
 
