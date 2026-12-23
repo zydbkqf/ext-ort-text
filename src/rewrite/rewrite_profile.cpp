@@ -6,6 +6,13 @@ namespace ortt {
 
 namespace {
 
+bool isWhitespaceOnly(std::string_view text) {
+    for (char c : text) {
+        if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v') return false;
+    }
+    return true;
+}
+
 void encodeOrThrow(const TokenizerAdapter &tokenizer, std::string_view text, TokenizedSequence &out) {
     const TokenizerError error = tokenizer.encode(text, /*addSpecialTokens=*/false, out);
     switch (error) {
@@ -29,7 +36,7 @@ void encodeOrThrow(const TokenizerAdapter &tokenizer, std::string_view text, Tok
 
 RewriteResult rewriteSentence(Seq2SeqEngine &engine, const TokenizerAdapter &tokenizer,
                               const RewriteConfig &config, std::string_view text) {
-    if (text.empty()) {
+    if (text.empty() || isWhitespaceOnly(text)) {
         throw TextError(TextErrorCode::EmptyText, "the sentence to rewrite is empty");
     }
 

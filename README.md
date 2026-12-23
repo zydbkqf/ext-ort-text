@@ -363,7 +363,8 @@ No ABI handle or borrowed pointer survives the call.
   long generation or large models. The caller passes a sentence, not a prompt;
   `promptPrefix` is prepended verbatim when the catalog entry needs a task
   prefix. The source is encoded without special tokens and the source eos id is
-  appended before the encoder runs.
+  appended before the encoder runs. A source that is empty or whitespace-only
+  is rejected before the encoder runs with `EMPTY_TEXT`.
 
   The decoder stops on `eos` or when `maxNewTokens` is reached. A budget cut
   (`truncated`) or an untokenizable decode (`decodeFailed`) returns the
