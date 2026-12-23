@@ -327,6 +327,14 @@ No ABI handle or borrowed pointer survives the call.
   are supplied in the call (`thresholds: {contradiction, equivalent, partial}`)
   or fall back to the built-in triple; a supplied triple must be complete and
   satisfy `partial <= equivalent`.
+  The result carries `algorithm` (`"match-v1"`, a result-shape version, not a
+  model name), `truncation` (`{answer, reference}`, true when any reference was
+  cut), `truncationPolicy` (`"truncate-answer"` | `"truncate-longest"` |
+  `"error"`, default `"truncate-answer"`), and `provenance` (`catalogId`,
+  `catalogEntryDigest`, `catalogEntryDigestVersion`, `nliArtifactDigest`,
+  `tokenizerDigest`). Each `perReference` entry repeats its own
+  `truncation: {answer, reference}`. A blank answer short-circuits to an
+  `unrelated` result without running the Session.
 - **DependencyParser** splits the input into sentences, drops whitespace and
   pure-punctuation tokens, and packs one 3D `subwords` grid `[batch, words, 20]`
   (int64): the ROOT slot is filled with token id 1 (`[CLS]`), every real word is
@@ -558,6 +566,10 @@ parsing its own `tokenizer.json`. The config also accepts:
 - `references`: candidate reference strings for the matcher, stored at load;
   `setReferences(references)` replaces them after load. An empty list and any
   empty or whitespace-only entry are rejected as `CONFIG_INVALID`.
+- `truncationPolicy`: how a pair that exceeds the sequence window is cut:
+  `"truncate-answer"` (protect the reference, cut the answer),
+  `"truncate-longest"` (cut the longer side), or `"error"` (reject the pair);
+  defaults to `"truncate-answer"`.
 
 The text entry pads rows to the widest encoded sequence (or the declared cap),
 so unlike the `*Ids()` contract the caller does not pad themselves.
@@ -743,7 +755,8 @@ The Chinese POS model tokenizes per character, so its PHPT exercises single-
 char offsets and tags rather than word-level Chinese POS quality. The
 multi-reference NLI case (`035`) verifies per-reference scores stay aligned
 with the reference order and `bestReferenceIndex` points at the winning
-reference.
+reference, and that the result carries the `algorithm`, `truncationPolicy`,
+`truncation` and `provenance` contract fields.
 
 P2 / out-of-contract follow-ups (no decode path in this slice): GECToR-style
 edit-tag prediction (`$KEEP`/`$DELETE`/`$REPLACE`). It needs a new task kind and
