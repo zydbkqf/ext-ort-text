@@ -332,19 +332,21 @@ No ABI handle or borrowed pointer survives the call.
   subword logits per real word (`simple` mean, `first` opening subword, `max`)
   the same way NER/POS do. The winner over the raw checkpoint classes is
   remapped through `labelMap` (raw class id → frozen contract id) before the
-  label name is read; `labels` must list the four frozen contract tags
-  `none`, `comma`, `period`, `question` in exactly this order, and `labelMap`
-  is the five raw classes' mapping. On this checkpoint the merge is **lossy**:
-  the raw exclamation and `O` classes map to `none`, so `!` cannot be restored.
+  label name is read; `labels` must list the five frozen contract tags
+  `none`, `comma`, `period`, `question`, `exclamation` in exactly this order,
+  and `labelMap` maps the five raw checkpoint classes to these contract ids.
+  On this checkpoint the raw classes are `QUESTIONMARK`, `EXLAMATIONMARK`,
+  `COMMA`, `O`, `PERIOD`; `EXLAMATIONMARK` remaps to `exclamation`, so `!` is
+  restored.
   Pure-punctuation and whitespace tokens are existing text structure, not words
   to recover a mark after: they are skipped, so a punctuation already present in
   the input is never doubled by a new insertion. `restore(text)` returns
   `{text, edits: [{position, text, label}]}`; each edit's `position` is the word
-  end as a UTF-16 code-unit offset, `text` is the inserted mark (`,`, `.`, `?`),
-  and `label` is the contract tag. Existing spaces, line breaks and punctuation
-  are preserved verbatim — only new marks are inserted. This is a word-level
-  WordPiece aggregation, deliberately diverging from the character-level RN
-  implementation; it is not a universal punctuation-recovery contract.
+  end as a UTF-16 code-unit offset, `text` is the inserted mark (`,`, `.`,
+  `?`, `!`), and `label` is the contract tag. Existing spaces, line breaks and
+  punctuation are preserved verbatim — only new marks are inserted. This is a
+  word-level WordPiece aggregation; it is not a universal punctuation-recovery
+  contract.
 
 - **Rewriter** is an encoder-decoder seq2seq engine for sentence-level GEC. It
   takes **two** core Sessions (encoder + decoder) and the artifact tokenizer;
@@ -371,7 +373,9 @@ No ABI handle or borrowed pointer survives the call.
   `decoder_input_ids` (int64) + `encoder_hidden_states` (float32); the decoder
   logits are checked as `[1, positions, vocabSize]` float32. `maxSequenceLength`
   caps encoder source tokens, `maxNewTokens` caps generated tokens, and
-  `memoryBudgetBytes` rejects a run whose estimated activations exceed the cap.
+  `memoryBudgetBytes` (bytes; `0` = no cap) rejects a run whose estimated
+  activations exceed the cap with `MEMORY_LIMIT_EXCEEDED` before the first
+  decode step.
 
 The word splitter here is a general rule-based tokenizer, not the UD/EWT
 training tokenizer: contractions, hyphenated compounds, possessives and mixed
@@ -656,7 +660,7 @@ weights:
 | `035-nli-deberta-multiref-real.phpt` | NLI | `Xenova/nli-deberta-v3-small` | multi-reference aggregation: per-reference order alignment and `bestReferenceIndex` |
 | `034-grammar-cola-real.phpt` | Grammar | `09panesara/distilbert-base-uncased-finetuned-cola` (ONNX exported locally) | binary acceptable/unacceptable softmax, ids + mask (no type ids), top-1 verdict |
 | `039-parser-dep-ewt-real.phpt` | Parser | `ghotriw/deberta-v3-xsmall-biaffine-dep-pos-en-ewt` | biaffine head `subwords [B,W,20]` int64 → `s_arc` / `s_rel`(53) / `s_pos`(19), single-root decoder, dense `rel_vocab`/`pos_vocab` id→label tables and ROOT-slot `[CLS]`/`[PAD]` token mapping |
-| `040-punct-distilbert-en-real.phpt` | Punctuator | `ldenoue/distilbert-punctuator` | WordPiece word-level aggregation over `logits [B,W,5]`, raw 5 classes remapped through `labelMap` to the frozen four tags. The 5→4 merge is **lossy**: `EXLAMATIONMARK` and `O` map to `none`, so this checkpoint cannot restore exclamation marks. Restore round-trips: insertions are UTF-16 word-end offsets, original text is preserved verbatim |
+| `040-punct-distilbert-en-real.phpt` | Punctuator | `ldenoue/distilbert-punctuator` | WordPiece word-level aggregation over `logits [B,W,5]`, raw 5 classes remapped through `labelMap` to the frozen five tags (`none`/`comma`/`period`/`question`/`exclamation`); `EXLAMATIONMARK` restores `!`. Restore round-trips: insertions are UTF-16 word-end offsets, original text is preserved verbatim |
 | `041-rewriter-gec-t5-real.phpt` | Rewriter | `Unbabel/gec-t5_small` (int8) | two graphs: encoder `input_ids`/`attention_mask` int64 → hidden, decoder `decoder_input_ids` int64 + `encoder_hidden_states` fp32 → `logits [1,D,32128]`. Greedy autoregressive decode, eos/maxNewTokens stop, trailing-ellipsis guard, truncated/decodeFailed fall back to the source |
 
 The real-model PHPTs above exercise the injected tokenizer, name-based input
@@ -671,9 +675,8 @@ The Punctuator word-level adaptation settles these points as follows:
   verbatim; punctuation/whitespace-only tokens are skipped instead of being
   re-predicted, so an existing mark is never doubled by a new insertion.
 - edit offsets keep the UTF-16 code-unit contract against the original text.
-- a sequence longer than the declared `maxSequenceLength` / `maxTokens` is
-  truncated like the other word-level tasks; boundary marks are not recovered
-  outside the retained window.
+- a sequence longer than the declared `maxSequenceLength` is rejected with
+  `INPUT_TOO_LONG`; it is not decoded on a truncated window.
 
 The punctuator label table freezes five contract tags (`none`/`comma`/
 `period`/`question`/`exclamation`); the raw `EXLAMATIONMARK` class remaps to
