@@ -679,8 +679,9 @@ bash tests/run-tests.sh
 # ORTT_HUNSPELL_AFF; otherwise it skips.
 # Zend-free engine harness: pooling/activation, L2/cosine, subword aggregation,
 # BIO merge, rerank scoring, NLI softmax, match adjudication, the rule
-# segmentation/splitting/TextRank degradation paths, and the capability report
-# aggregation rules against synthetic inputs.
+# segmentation/splitting/TextRank degradation paths, the capability report
+# aggregation rules, the rewriter fallback paths, and the classifier input/output
+# slot binding and values through a fake session, against synthetic inputs.
 bash tests/run-engine-tests.sh
 ```
 
