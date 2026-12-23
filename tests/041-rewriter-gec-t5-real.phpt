@@ -41,6 +41,7 @@ $rewriter->load([
     'vocabSize' => 32128,
     'maxSequenceLength' => 512,
     'maxNewTokens' => 64,
+    'outputs' => ['encoderHidden' => 'encoder_hidden_states', 'decoderLogits' => 'logits'],
 ]);
 
 // (input, accepted rewrite). A half-decoded budget cut or an untokenizable
@@ -49,6 +50,12 @@ $cases = [
     ['She go to school every day .', 'She goes to school every day.'],
     ['I has a apple .', 'I have an apple.'],
 ];
+
+// An already-correct sentence is returned unchanged (no over-correction).
+$correct = 'She goes to school every day.';
+// Terminal question/exclamation marks are kept verbatim.
+$question = 'What is your name?';
+$exclaim = 'How are you!';
 
 $legalGuards = ['none', 'trailing-ellipsis'];
 $allOk = true;
@@ -75,6 +82,25 @@ foreach ($cases as [$source, $golden]) {
         ' guard=', $result['guard'], "\n";
 }
 
+// An already-correct sentence is returned unchanged, with no truncation/guard flag.
+$correctRes = $rewriter->rewrite($correct);
+$preserveOk = $correctRes['text'] === $correct &&
+    !$correctRes['truncated'] && !$correctRes['decodeFailed'];
+
+// Terminal question/exclamation marks are kept verbatim on their sentences.
+$qRes = $rewriter->rewrite($question);
+$eRes = $rewriter->rewrite($exclaim);
+$punctKeepOk = str_ends_with($qRes['text'], '?') && str_ends_with($eRes['text'], '!') &&
+    !$qRes['truncated'] && !$eRes['truncated'];
+
+// An empty source is rejected before any encoder/decoder run.
+$emptyOk = false;
+try {
+    $rewriter->rewrite('');
+} catch (\OnnxRuntime\Text\TextException $t) {
+    $emptyOk = explode(':', $t->getMessage())[0] === 'EMPTY_TEXT';
+}
+
 // Memory budget: a sub-byte cap rejects the run before the first decode step,
 // before any half-decoded string is produced.
 $budgetRewriter = new Rewriter();
@@ -96,12 +122,36 @@ try {
     $budgetOk = explode(':', $t->getMessage())[0] === 'MEMORY_LIMIT_EXCEEDED';
 }
 
+// A decoder output the graph does not expose is rejected at load, bound by name
+// rather than by output order.
+$badOutputOk = false;
+try {
+    $bad = new Rewriter();
+    $bad->load([
+        'model' => $assets['encoder'],
+        'encoder' => new Session($assets['encoder']),
+        'decoder' => new Session($assets['decoder']),
+        'tokenizer' => $tok,
+        'specialTokens' => ['decoderStart' => 0, 'eos' => 1, 'pad' => 0],
+        'vocabSize' => 32128,
+        'maxSequenceLength' => 512,
+        'maxNewTokens' => 64,
+        'outputs' => ['decoderLogits' => 'no_such_output'],
+    ]);
+} catch (\OnnxRuntime\Text\TextException $t) {
+    $badOutputOk = explode(':', $t->getMessage())[0] === 'MODEL_CONTRACT_MISMATCH';
+}
+
 echo 'contract=', $contractOk ? 'yes' : 'no', "\n";
 echo 'golden=', $allOk ? 'yes' : 'no', "\n";
 echo 'flags=', $flagsOk ? 'ok' : 'bad', "\n";
 echo 'guard=', $guardOk ? 'ok' : 'bad', "\n";
 echo 'repeat=', $repeatOk ? 'ok' : 'bad', "\n";
 echo 'budget=', $budgetOk ? 'ok' : 'bad', "\n";
+echo 'preserve=', $preserveOk ? 'yes' : 'no', "\n";
+echo 'punctKeep=', $punctKeepOk ? 'yes' : 'no', "\n";
+echo 'empty=', $emptyOk ? 'ok' : 'bad', "\n";
+echo 'badOutput=', $badOutputOk ? 'ok' : 'bad', "\n";
 ?>
 --EXPECT--
 rewrite=She goes to school every day.
@@ -114,3 +164,7 @@ flags=ok
 guard=ok
 repeat=ok
 budget=ok
+preserve=yes
+punctKeep=yes
+empty=ok
+badOutput=ok

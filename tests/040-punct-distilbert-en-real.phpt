@@ -1,5 +1,5 @@
 --TEST--
-Punctuator (DistilBERT EN) real fixture: 5-class label table, WordPiece word-level aggregation and an end-to-end restore. The raw 5 classes remap through labelMap to the frozen 5 labels (none/comma/period/question/exclamation); the exclamation class restores '!'. SKIP if the weights are absent.
+Punctuator (DistilBERT EN) real fixture: 5-class label table, WordPiece word-level aggregation and an end-to-end restore. The raw 5 classes remap through labelMap to the frozen 5 labels (none/comma/period/question/exclamation); the exclamation class restores '!'. This checkpoint does not predict EXLAMATIONMARK on natural input, so this test does not cover that class's prediction ability; the raw-to-contract mapping and the labelId-to-'!' assembly are covered by the engine harness with synthetic logits. SKIP if the weights are absent.
 --SKIPIF--
 <?php
 require __DIR__ . '/fixtures/real_fixture_helper.php';

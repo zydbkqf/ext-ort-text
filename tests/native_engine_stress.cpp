@@ -799,8 +799,8 @@ int main() {
         check(enInf != nullptr, "inflector declares English");
         if (enInf != nullptr) {
             const std::vector<std::string> expectedFeatures{"Degree", "Number", "Person", "Tense", "VerbForm"};
-            check(enInf->analyzeFeatures == expectedFeatures, "inflector/en analyze features match RN set");
-            check(enInf->generateFeatures == expectedFeatures, "inflector/en generate features match RN set");
+            check(enInf->analyzeFeatures == expectedFeatures, "inflector/en analyze features match the expected English set");
+            check(enInf->generateFeatures == expectedFeatures, "inflector/en generate features match the expected English set");
             check(enInf->paradigmFeatures.empty(), "inflector/en paradigm carries no feature list");
         }
 
