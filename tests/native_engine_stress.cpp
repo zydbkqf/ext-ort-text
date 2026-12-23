@@ -19,6 +19,7 @@
 #include "model/engine_decode.h"
 #include "model/engine_score.h"
 #include "model/engine_match.h"
+#include "model/pair_budget.h"
 #include "text_error.h"
 #include "rule/text_rank_engine.h"
 #include "rule/keyword_extractor.h"
@@ -499,6 +500,48 @@ int main() {
         auto bd = decideMatch(asym, builtin, MatchDirection::Both);
         check(bd.label == "partial" && approx(bd.score, 0.4),
               "both takes the weaker backward entailment");
+
+        auto keep = allocatePair(PairTruncationPolicy::TruncateAnswer, 3, 4, 10);
+        check(keep && keep->reference == 3 && keep->answer == 4 &&
+                  !keep->referenceTruncated && !keep->answerTruncated,
+              "pair budget keeps both sides within the window");
+
+        auto ansBudget = allocatePair(PairTruncationPolicy::TruncateAnswer, 3, 8, 10);
+        check(ansBudget && ansBudget->reference == 3 && ansBudget->answer == 7 &&
+                  !ansBudget->referenceTruncated && ansBudget->answerTruncated,
+              "truncate-answer cuts the answer only and protects the reference");
+
+        check(!allocatePair(PairTruncationPolicy::TruncateAnswer, 10, 2, 10),
+              "truncate-answer refuses when the reference leaves no room for the answer");
+
+        auto longRef = allocatePair(PairTruncationPolicy::TruncateLongest, 8, 3, 10);
+        check(longRef && longRef->reference == 7 && longRef->answer == 3 &&
+                  longRef->referenceTruncated && !longRef->answerTruncated,
+              "truncate-longest cuts the longer reference side");
+        auto longAns = allocatePair(PairTruncationPolicy::TruncateLongest, 3, 8, 10);
+        check(longAns && longAns->reference == 3 && longAns->answer == 7 &&
+                  !longAns->referenceTruncated && longAns->answerTruncated,
+              "truncate-longest cuts the longer answer side");
+
+        check(allocatePair(PairTruncationPolicy::Error, 3, 4, 10).has_value(),
+              "error policy keeps a within-budget pair");
+        check(!allocatePair(PairTruncationPolicy::Error, 6, 6, 10),
+              "error policy refuses an overflowing pair");
+
+        bool policyOk = false;
+        auto parsed = policyFromString("truncate-longest", &policyOk);
+        check(policyOk && parsed == PairTruncationPolicy::TruncateLongest &&
+                  std::string(toString(parsed)) == "truncate-longest",
+              "policy parses and renders its spec text");
+        bool policyBad = false;
+        policyFromString("nope", &policyBad);
+        check(!policyBad, "an unknown policy string is rejected");
+
+        std::vector<PairJudgement> trunc = {{0.6, 0.6, 0.1, 0.1, true, false}};
+        auto tdTrunc = decideMatch(trunc, builtin, MatchDirection::Both);
+        check(tdTrunc.answerTruncated && !tdTrunc.referenceTruncated &&
+                  tdTrunc.perReference[0].answerTruncated && !tdTrunc.perReference[0].referenceTruncated,
+              "truncation flags pass through to the verdict and top-level summary");
     }
 
     /* ---- Rule engines: segmentation, splitting, TextRank degradation ------ */

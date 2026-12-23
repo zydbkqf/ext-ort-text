@@ -88,6 +88,20 @@ if (isset($byIndex[2])) {
 }
 $repeatOk = json_encode($repeat) === json_encode($res);
 
+$algorithmOk = ($res['algorithm'] ?? null) === 'match-v1';
+$policyOk = ($res['truncationPolicy'] ?? null) === 'truncate-answer';
+$prov = $res['provenance'] ?? [];
+$provOk = ($prov['catalogId'] ?? null) === '' &&
+          ($prov['catalogEntryDigest'] ?? null) === '' &&
+          ($prov['catalogEntryDigestVersion'] ?? null) === 0 &&
+          strlen($prov['nliArtifactDigest'] ?? '') === 64 &&
+          strlen($prov['tokenizerDigest'] ?? '') === 64;
+$truncOk = isset($res['truncation']['answer'], $res['truncation']['reference']);
+$perTruncOk = true;
+foreach ($res['perReference'] as $pr) {
+    if (!isset($pr['truncation']['answer'], $pr['truncation']['reference'])) $perTruncOk = false;
+}
+
 echo 'labels=', count($labels), "\n";
 echo 'refs=', count($res['perReference']), "\n";
 echo 'best=', $best, "\n";
@@ -103,6 +117,11 @@ echo 'topLabel=', $res['label'], "\n";
 echo 'known=', $known ? 'yes' : 'no', "\n";
 echo 'finite=', $finite ? 'yes' : 'no', "\n";
 echo 'repeatOk=', $repeatOk ? 'yes' : 'no', "\n";
+echo 'algorithmOk=', $algorithmOk ? 'yes' : 'no', "\n";
+echo 'policyOk=', $policyOk ? 'yes' : 'no', "\n";
+echo 'provOk=', $provOk ? 'yes' : 'no', "\n";
+echo 'truncOk=', $truncOk ? 'yes' : 'no', "\n";
+echo 'perTruncOk=', $perTruncOk ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
 labels=3
@@ -120,3 +139,8 @@ topLabel=partial
 known=yes
 finite=yes
 repeatOk=yes
+algorithmOk=yes
+policyOk=yes
+provOk=yes
+truncOk=yes
+perTruncOk=yes
