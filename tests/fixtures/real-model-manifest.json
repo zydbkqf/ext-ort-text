@@ -197,5 +197,15 @@
         "sha256": "1d414b072d20c1205df8fcf92a0c5f8e1d84aca21c7380dad14f7044cf8a59c9"
       }
     }
+  },
+  "lid_fasttext": {
+    "source": "fastText supervised lid.176.ftz (official fasttext.cc 176-language identifier)",
+    "notes": "Quantised fastText supervised 176-language detection model. The fastText backend is compiled into the module; only this .ftz weight is external. Backs the LanguageDetector.detect / detectSentences paths: predicted, below-min-length and no-prediction statuses plus provenance. The lid.176 model returns a default label for empty/symbolic input, so the no-prediction branch is not exercised by this fixture.",
+    "assets": {
+      "model": {
+        "path": "real-backlog/lid_fasttext/lid.176.ftz",
+        "sha256": "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"
+      }
+    }
   }
 }
