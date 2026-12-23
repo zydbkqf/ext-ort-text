@@ -13,13 +13,16 @@
 #include <string>
 #include <vector>
 
-#include "core_bridge.h"
 #include "dependency/dependency_types.h"
 #include "id_batch.h"
 #include "model/backend_contract.h"
 #include "model/engine_decode.h"
 #include "model/engine_match.h"
 #include "model/engine_score.h"
+#include "model/session_io.h"
+
+struct _zval_struct;
+typedef struct _zval_struct zval;
 
 namespace ortt {
 
@@ -46,6 +49,11 @@ EmbeddingResult runEncoder(zval *sessionZ, const BackendContract &contract,
 
 /* Classifier: read `[B, C]` logits, apply the activation, rank per row. */
 std::vector<ClassifyRow> runClassifier(zval *sessionZ, const BackendContract &contract,
+                                       const IdBatch &batch, size_t topK, bool all);
+
+/* Executor-backed classifier, for tests that inject a fake session. */
+std::vector<ClassifyRow> runClassifier(SessionExecutor &executor,
+                                       const BackendContract &contract,
                                        const IdBatch &batch, size_t topK, bool all);
 
 /* NER: aggregate subword labels per word, then merge into entities. */

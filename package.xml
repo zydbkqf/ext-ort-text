@@ -63,6 +63,8 @@
    <file name="src/model/pair_budget.cpp" role="src"/>
    <file name="src/model/model_runner.h" role="src"/>
    <file name="src/model/model_runner.cpp" role="src"/>
+   <file name="src/model/session_io.h" role="src"/>
+   <file name="src/model/session_io.cpp" role="src"/>
    <file name="src/dependency/dependency_types.h" role="src"/>
    <file name="src/dependency/dependency_aligner.h" role="src"/>
    <file name="src/dependency/dependency_aligner.cpp" role="src"/>
@@ -74,6 +76,7 @@
    <file name="src/rewrite/rewrite_guard.cpp" role="src"/>
    <file name="src/rewrite/rewrite_engine.h" role="src"/>
    <file name="src/rewrite/rewrite_engine.cpp" role="src"/>
+   <file name="src/rewrite/rewrite_runner.h" role="src"/>
    <file name="src/rewrite/rewrite_profile.h" role="src"/>
    <file name="src/rewrite/rewrite_profile.cpp" role="src"/>
    <file name="src/base/utf8_offset.h" role="src"/>
@@ -110,6 +113,7 @@
    <file name="src/tokenizer/nitro_tokenizers_abi.h" role="src"/>
    <file name="src/tokenizer/tokenizer_adapter.hpp" role="src"/>
    <file name="src/tokenizer/tokenizer_adapter.cpp" role="src"/>
+   <file name="src/tokenizer/tokenizer_error.cpp" role="src"/>
    <file name="src/engine/fasttext_lid_adapter.hpp" role="src"/>
    <file name="src/engine/fasttext_lid_adapter.cpp" role="src"/>
    <file name="src/engine/jieba_adapter.hpp" role="src"/>

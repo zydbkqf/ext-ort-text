@@ -164,7 +164,8 @@ void runInChunks(const IdBatch &batch, const BackendContract &contract, Fn &&fn)
  * out in model input order: when the session metadata resolved the slots, each
  * descriptor sits at the index its mapped name holds in the model; otherwise
  * fall back to the declared config order. */
-CoreRunResult runChunk(zval *sessionZ, const BackendContract &contract, const IdBatch &batch) {
+CoreRunResult runChunk(SessionExecutor &executor, const BackendContract &contract,
+                       const IdBatch &batch) {
     std::vector<uint8_t> idsBuf = packIds(batch.ids, contract.inputIdsDtype);
     std::vector<int64_t> idsShape{static_cast<int64_t>(batch.batchSize),
                                   static_cast<int64_t>(batch.seqLength)};
@@ -204,7 +205,7 @@ CoreRunResult runChunk(zval *sessionZ, const BackendContract &contract, const Id
         if (hasType) place(contract.typeIdsIndex, typeBuf, idsShape, contract.typeIdsDtype, "typeIds");
     }
 
-    CoreRunResult result = runDescs(sessionZ, descs);
+    CoreRunResult result = executor.run(descs);
     if (!result.available) {
         throw TextError(TextErrorCode::FeatureUnavailable, result.error);
     }
@@ -267,11 +268,12 @@ const float *readFloat(const CoreOutput &out, const char *what) {
 EmbeddingResult runEncoder(zval *sessionZ, const BackendContract &contract, const IdBatch &batch) {
     EmbeddingResult out;
     out.dimension = 0;
+    auto bridge = makeBridgeExecutor(sessionZ);
 
     const bool tokenPool = !contract.tokenEmbeddings.empty() && contract.pooling != Pooling::None;
 
     runInChunks(batch, contract, [&](const IdBatch &part, size_t /*begin*/) {
-        CoreRunResult result = runChunk(sessionZ, contract, part);
+        CoreRunResult result = runChunk(*bridge, contract, part);
         if (tokenPool) {
             const CoreOutput &hidden = pickOutput(result, contract.tokenEmbeddings, "token embeddings");
             if (hidden.shape.size() != 3) {
@@ -317,13 +319,13 @@ EmbeddingResult runEncoder(zval *sessionZ, const BackendContract &contract, cons
     return out;
 }
 
-std::vector<ClassifyRow> runClassifier(zval *sessionZ, const BackendContract &contract,
+std::vector<ClassifyRow> runClassifier(SessionExecutor &executor, const BackendContract &contract,
                                        const IdBatch &batch, size_t topK, bool all) {
     std::vector<ClassifyRow> out;
     const bool isProbability = contract.activation != Activation::None;
 
     runInChunks(batch, contract, [&](const IdBatch &part, size_t /*begin*/) {
-        CoreRunResult result = runChunk(sessionZ, contract, part);
+        CoreRunResult result = runChunk(executor, contract, part);
         const CoreOutput &logits = pickOutput(result, contract.headOutput, "classification logits");
         if (logits.shape.size() != 2) {
             throw TextError(TextErrorCode::InferenceFailed, "classification logits are not rank 2");
@@ -362,15 +364,21 @@ std::vector<ClassifyRow> runClassifier(zval *sessionZ, const BackendContract &co
     return out;
 }
 
+std::vector<ClassifyRow> runClassifier(zval *sessionZ, const BackendContract &contract,
+                                       const IdBatch &batch, size_t topK, bool all) {
+    auto bridge = makeBridgeExecutor(sessionZ);
+    return runClassifier(*bridge, contract, batch, topK, all);
+}
+
 static std::vector<std::vector<WordPrediction>> runTokenClassification(
-    zval *sessionZ, const BackendContract &contract, const IdBatch &batch) {
+    SessionExecutor &executor, const BackendContract &contract, const IdBatch &batch) {
     if (!batch.hasWordIds || !batch.hasOffsets || !batch.hasTexts) {
         throw TextError(TextErrorCode::InvalidInput,
                         "this task requires wordIds, offsets and texts");
     }
     std::vector<std::vector<WordPrediction>> out;
     runInChunks(batch, contract, [&](const IdBatch &part, size_t /*begin*/) {
-        CoreRunResult result = runChunk(sessionZ, contract, part);
+        CoreRunResult result = runChunk(executor, contract, part);
         const CoreOutput &logits = pickOutput(result, contract.headOutput, "token logits");
         if (logits.shape.size() != 3) {
             throw TextError(TextErrorCode::InferenceFailed, "token logits are not rank 3");
@@ -398,7 +406,8 @@ static std::vector<std::vector<WordPrediction>> runTokenClassification(
 
 std::vector<std::vector<DecodedEntity>> runNer(zval *sessionZ, const BackendContract &contract,
                                                const IdBatch &batch) {
-    const auto words = runTokenClassification(sessionZ, contract, batch);
+    auto bridge = makeBridgeExecutor(sessionZ);
+    const auto words = runTokenClassification(*bridge, contract, batch);
     std::vector<std::vector<DecodedEntity>> out;
     out.reserve(words.size());
     for (size_t row = 0; row < words.size(); ++row) {
@@ -409,7 +418,8 @@ std::vector<std::vector<DecodedEntity>> runNer(zval *sessionZ, const BackendCont
 
 std::vector<std::vector<WordPrediction>> runPos(zval *sessionZ, const BackendContract &contract,
                                                const IdBatch &batch) {
-    return runTokenClassification(sessionZ, contract, batch);
+    auto bridge = makeBridgeExecutor(sessionZ);
+    return runTokenClassification(*bridge, contract, batch);
 }
 
 std::vector<std::vector<WordPrediction>> runPunctuator(zval *sessionZ, const BackendContract &contract,
@@ -418,9 +428,10 @@ std::vector<std::vector<WordPrediction>> runPunctuator(zval *sessionZ, const Bac
         throw TextError(TextErrorCode::InvalidInput,
                         "this task requires wordIds, offsets and texts");
     }
+    auto bridge = makeBridgeExecutor(sessionZ);
     std::vector<std::vector<WordPrediction>> out;
     runInChunks(batch, contract, [&](const IdBatch &part, size_t /*begin*/) {
-        CoreRunResult result = runChunk(sessionZ, contract, part);
+        CoreRunResult result = runChunk(*bridge, contract, part);
         const CoreOutput &logits = pickOutput(result, contract.headOutput, "punctuation logits");
         if (logits.shape.size() != 3) {
             throw TextError(TextErrorCode::InferenceFailed, "punctuation logits are not rank 3");
@@ -453,9 +464,10 @@ std::vector<RankedScore> runReranker(zval *sessionZ, const BackendContract &cont
     // a SIZE_MAX sentinel means "keep every document".
     if (topK == 0) return {};
 
+    auto bridge = makeBridgeExecutor(sessionZ);
     std::vector<RankedScore> ranked;
     runInChunks(batch, contract, [&](const IdBatch &part, size_t begin) {
-        CoreRunResult result = runChunk(sessionZ, contract, part);
+        CoreRunResult result = runChunk(*bridge, contract, part);
         const CoreOutput &logits = pickOutput(result, contract.headOutput, "rerank logits");
         if (logits.shape.size() != 2) {
             throw TextError(TextErrorCode::InferenceFailed, "rerank logits are not rank 2");
@@ -500,10 +512,11 @@ MatchDecision runNliMatcher(zval *sessionZ, const BackendContract &contract,
     std::vector<NliProbabilities> all;
     all.reserve(batch.batchSize);
 
+    auto bridge = makeBridgeExecutor(sessionZ);
     for (size_t begin = 0; begin < batch.batchSize; begin += rowChunk) {
         const size_t count = std::min(rowChunk, batch.batchSize - begin);
         IdBatch part = sliceBatch(batch, begin, count);
-        CoreRunResult result = runChunk(sessionZ, contract, part);
+        CoreRunResult result = runChunk(*bridge, contract, part);
         const CoreOutput &logits = pickOutput(result, contract.headOutput, "nli logits");
         if (logits.shape.size() != 2) {
             throw TextError(TextErrorCode::InferenceFailed, "nli logits are not rank 2");
@@ -557,6 +570,7 @@ std::vector<std::vector<DependencyTree>> runDependencyParser(
     zval *sessionZ, const BackendContract &contract, const DependencyLabelSet &labels,
     TokenizerAdapter &adapter, const std::vector<std::string> &texts) {
     std::vector<std::vector<DependencyTree>> out(texts.size());
+    auto bridge = makeBridgeExecutor(sessionZ);
 
     std::vector<FlatSentence> flat;
     for (size_t t = 0; t < texts.size(); ++t) {
@@ -643,7 +657,7 @@ std::vector<std::vector<DependencyTree>> runDependencyParser(
         std::vector<RunInputDesc> descs;
         descs.push_back({grid.data(), grid.size() * sizeof(int64_t), shape, PHP_ORT_TENSOR_INT64});
 
-        CoreRunResult result = runDescs(sessionZ, descs);
+        CoreRunResult result = (*bridge).run(descs);
         if (!result.available) {
             throw TextError(TextErrorCode::FeatureUnavailable, result.error);
         }

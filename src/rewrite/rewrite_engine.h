@@ -17,12 +17,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <string>
-#include <vector>
 
 #include "core_bridge.h"
-#include "rewrite/rewrite_decode.h"
+#include "rewrite/rewrite_runner.h"
 
 namespace ortt {
 
@@ -40,26 +38,14 @@ struct Seq2SeqLimits {
     std::string decoderLogitsName = "logits";
 };
 
-struct Seq2SeqRequest {
-    std::vector<int32_t> sourceIds;
-    // Polled before the encoder and before every decoder step.  A null callable
-    // means no cancellation source (the PHP synchronous entry has none).
-    std::function<bool()> cancelled;
-};
-
-struct Seq2SeqResult {
-    std::vector<int32_t> ids;
-    Seq2SeqFinish finish = Seq2SeqFinish::MaxNewTokens;
-};
-
-class Seq2SeqEngine {
+class Seq2SeqEngine : public Seq2SeqRunner {
 public:
     Seq2SeqEngine(zval *encoderSession, zval *decoderSession, Seq2SeqLimits limits);
     Seq2SeqEngine(const Seq2SeqEngine &) = delete;
     Seq2SeqEngine &operator=(const Seq2SeqEngine &) = delete;
-    ~Seq2SeqEngine();
+    ~Seq2SeqEngine() override;
 
-    Seq2SeqResult run(const Seq2SeqRequest &request);
+    Seq2SeqResult run(const Seq2SeqRequest &request) override;
 
 private:
     zval encoderSession_ = {};

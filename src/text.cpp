@@ -55,6 +55,7 @@ extern "C" {
 #include "base/sentence_break.h"
 #include "dependency/dependency_types.h"
 #include "rewrite/rewrite_profile.h"
+#include "rewrite/rewrite_engine.h"
 
 namespace {
 

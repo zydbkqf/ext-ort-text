@@ -7,7 +7,7 @@ namespace ortt {
 
 namespace {
 
-void encodeOrThrow(const TokenizerAdapter &tokenizer, std::string_view text, TokenizedSequence &out) {
+void encodeOrThrow(const TokenizerSink &tokenizer, std::string_view text, TokenizedSequence &out) {
     const TokenizerError error = tokenizer.encode(text, /*addSpecialTokens=*/false, out);
     switch (error) {
         case TokenizerError::None: return;
@@ -28,7 +28,7 @@ void encodeOrThrow(const TokenizerAdapter &tokenizer, std::string_view text, Tok
 
 }  // namespace
 
-RewriteResult rewriteSentence(Seq2SeqEngine &engine, const TokenizerAdapter &tokenizer,
+RewriteResult rewriteSentence(Seq2SeqRunner &runner, const TokenizerSink &tokenizer,
                               const RewriteConfig &config, std::string_view text) {
     if (text.empty() || isBlankText(text)) {
         throw TextError(TextErrorCode::EmptyText, "the sentence to rewrite is empty");
@@ -50,7 +50,7 @@ RewriteResult rewriteSentence(Seq2SeqEngine &engine, const TokenizerAdapter &tok
         request.sourceIds.push_back(config.sourceEosId);
     }
 
-    const Seq2SeqResult decoded = engine.run(request);
+    const Seq2SeqResult decoded = runner.run(request);
 
     RewriteResult result;
     // Budget exhausted: return the source verbatim without a decode pass over an

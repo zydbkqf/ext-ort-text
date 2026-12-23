@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-#include "rewrite/rewrite_engine.h"
+#include "rewrite/rewrite_runner.h"
 #include "rewrite/rewrite_guard.h"
 #include "tokenizer/tokenizer_adapter.hpp"
 
@@ -44,8 +44,8 @@ struct RewriteResult {
     RewriteOutputGuard guard = RewriteOutputGuard::None;
 };
 
-RewriteResult rewriteSentence(Seq2SeqEngine &engine, const TokenizerAdapter &tokenizer,
-                             const RewriteConfig &config, std::string_view text);
+RewriteResult rewriteSentence(Seq2SeqRunner &runner, const TokenizerSink &tokenizer,
+                              const RewriteConfig &config, std::string_view text);
 
 }  // namespace ortt
 

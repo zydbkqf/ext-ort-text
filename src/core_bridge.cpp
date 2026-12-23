@@ -434,8 +434,7 @@ CoreOutputInfo sessionOutputInfo(zval *sessionZ, size_t index) {
     return res;
 }
 
-CoreRunResult runDescs(zval *sessionZ, const std::vector<RunInputDesc> &descs) {
-    CoreRunResult res;
+CoreRunResult runDescs(zval *sessionZ, const std::vector<RunInputDesc> &descs) {    CoreRunResult res;
     const php_ort_core_api_v1 *api = coreApi();
     if (api == nullptr) {
         res.error = g_invalidReason.empty() ? "core API unavailable" : g_invalidReason;
@@ -510,12 +509,23 @@ CoreRunResult runDescs(zval *sessionZ, const std::vector<RunInputDesc> &descs) {
     return res;
 }
 
-int findOutputIndex(const CoreRunResult &result, const std::string &want) {
-    if (want.empty()) return -1;
-    for (size_t i = 0; i < result.outputNames.size(); ++i) {
-        if (result.outputNames[i] == want) return static_cast<int>(i);
+namespace {
+
+class BridgeSessionExecutor : public SessionExecutor {
+public:
+    explicit BridgeSessionExecutor(zval *sessionZ) : sessionZ_(sessionZ) {}
+    CoreRunResult run(const std::vector<RunInputDesc> &inputs) override {
+        return runDescs(sessionZ_, inputs);
     }
-    return -1;
+
+private:
+    zval *sessionZ_ = nullptr;
+};
+
+}  // namespace
+
+std::unique_ptr<SessionExecutor> makeBridgeExecutor(zval *sessionZ) {
+    return std::unique_ptr<SessionExecutor>(new BridgeSessionExecutor(sessionZ));
 }
 
 }  // namespace ortt

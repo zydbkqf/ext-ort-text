@@ -51,9 +51,20 @@ enum class PairTruncationStrategy {
     OnlySecond = 1,
 };
 
+// Encode/decode capability the Rewriter depends on.  Abstracted so a test
+// double can force a decode failure without the Rust-backed adapter.
+class TokenizerSink {
+public:
+    virtual ~TokenizerSink() = default;
+    virtual TokenizerError encode(std::string_view text, bool addSpecialTokens,
+                                  TokenizedSequence &out) const = 0;
+    virtual TokenizerError decode(const std::vector<int32_t> &ids, bool skipSpecialTokens,
+                                  std::string &out) const = 0;
+};
+
 // Owns a Rust-backed tokenizer. Offsets are converted to UTF-16 here, so the
 // Rust side never has to know about surrogate pairs.
-class TokenizerAdapter {
+class TokenizerAdapter : public TokenizerSink {
 public:
     /**
      * `error` receives AbiMismatch / InvalidJson so `load()` can tell a stale
@@ -75,14 +86,14 @@ public:
     TokenizerError setTruncation(size_t maxLength, PairTruncationStrategy strategy);
 
     TokenizerError encode(std::string_view text, bool addSpecialTokens,
-                          TokenizedSequence &out) const;
+                          TokenizedSequence &out) const override;
 
     /** Pair entry. On success `out` is validated for template shape and offsets. */
     TokenizerError encodePair(std::string_view textA, std::string_view textB,
                               bool addSpecialTokens, TokenizedPair &out) const;
 
     TokenizerError decode(const std::vector<int32_t> &ids, bool skipSpecialTokens,
-                          std::string &out) const;
+                          std::string &out) const override;
 
     size_t vocabSize() const;
 

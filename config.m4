@@ -168,7 +168,7 @@ PHP_NEW_EXTENSION([ort_text],
    src/base/sha256.cpp src/base/lemma_key.cpp src/base/grapheme.cpp src/base/sentence_spans.cpp \
    src/capability_report.cpp \
    src/rule/graph_rank.cpp src/rule/text_rank_engine.cpp src/rule/sentence_segmenter.cpp src/rule/keyword_extractor.cpp src/rule/completer.cpp src/rule/readability.cpp src/rule/lemmatizer.cpp \
-   src/tokenizer/tokenizer_adapter.cpp \
+   src/tokenizer/tokenizer_adapter.cpp src/tokenizer/tokenizer_error.cpp \
    src/engine/fasttext_lid_adapter.cpp src/engine/jieba_adapter.cpp \
   src/engine/hunspell_adapter.cpp \
   src/spell/cjk_spell_engine.cpp \
@@ -181,6 +181,7 @@ PHP_NEW_EXTENSION([ort_text],
    thirdparty/fasttext/src/vector.cc \
    src/model/backend_contract.cpp src/model/engine_numeric.cpp src/model/engine_decode.cpp \
    src/model/engine_score.cpp src/model/engine_match.cpp src/model/pair_budget.cpp src/model/model_runner.cpp \
+   src/model/session_io.cpp \
    src/dependency/dependency_aligner.cpp src/dependency/dependency_decoder.cpp \
    src/rewrite/rewrite_decode.cpp src/rewrite/rewrite_guard.cpp src/rewrite/rewrite_engine.cpp src/rewrite/rewrite_profile.cpp],
   [$ext_shared],,
