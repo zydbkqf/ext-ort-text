@@ -75,11 +75,33 @@ foreach ($cases as [$source, $golden]) {
         ' guard=', $result['guard'], "\n";
 }
 
+// Memory budget: a sub-byte cap rejects the run before the first decode step,
+// before any half-decoded string is produced.
+$budgetRewriter = new Rewriter();
+$budgetRewriter->load([
+    'model' => $assets['encoder'],
+    'encoder' => new Session($assets['encoder']),
+    'decoder' => new Session($assets['decoder']),
+    'tokenizer' => $tok,
+    'specialTokens' => ['decoderStart' => 0, 'eos' => 1, 'pad' => 0],
+    'vocabSize' => 32128,
+    'maxSequenceLength' => 512,
+    'maxNewTokens' => 64,
+    'memoryBudgetBytes' => 1,
+]);
+$budgetOk = false;
+try {
+    $budgetRewriter->rewrite('She go to school every day .');
+} catch (\OnnxRuntime\Text\TextException $t) {
+    $budgetOk = explode(':', $t->getMessage())[0] === 'MEMORY_LIMIT_EXCEEDED';
+}
+
 echo 'contract=', $contractOk ? 'yes' : 'no', "\n";
 echo 'golden=', $allOk ? 'yes' : 'no', "\n";
 echo 'flags=', $flagsOk ? 'ok' : 'bad', "\n";
 echo 'guard=', $guardOk ? 'ok' : 'bad', "\n";
 echo 'repeat=', $repeatOk ? 'ok' : 'bad', "\n";
+echo 'budget=', $budgetOk ? 'ok' : 'bad', "\n";
 ?>
 --EXPECT--
 rewrite=She goes to school every day.
@@ -91,3 +113,4 @@ golden=yes
 flags=ok
 guard=ok
 repeat=ok
+budget=ok
