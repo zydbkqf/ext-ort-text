@@ -82,7 +82,8 @@ constexpr size_t kMaxGraphSentences = 128;
 
 }  // namespace
 
-std::vector<RankedSentence> rankSentences(const std::string &text, const TextRankOptions &options) {
+TextRankResult rankSentences(const std::string &text, const TextRankOptions &options) {
+    TextRankResult result;
     const SentenceBreakResult split = splitSentences(text);
     if (split.status == SentenceBreakStatus::InvalidUtf8) {
         throw TextError(TextErrorCode::InvalidUnicodeInput, "text contains invalid UTF-8");
@@ -90,10 +91,11 @@ std::vector<RankedSentence> rankSentences(const std::string &text, const TextRan
     if (split.status == SentenceBreakStatus::OffsetOverflow) {
         throw TextError(TextErrorCode::InvalidInput, "text offset overflow");
     }
-    if (split.spans.empty()) return {};
+    if (split.spans.empty()) return result;
 
     const Utf16ByteIndex units(text);
 
+    result.truncated = split.spans.size() > kMaxGraphSentences;
     const size_t n = std::min(split.spans.size(), kMaxGraphSentences);
     std::vector<std::unordered_set<std::string>> terms;
     terms.reserve(n);
@@ -147,7 +149,10 @@ std::vector<RankedSentence> rankSentences(const std::string &text, const TextRan
         return a.start < b.start;
     });
 
-    if (options.maxLength == 0) return out;
+    if (options.maxLength == 0) {
+        result.sentences = std::move(out);
+        return result;
+    }
 
     std::vector<RankedSentence> budgeted;
     size_t used = 0;
@@ -172,7 +177,8 @@ std::vector<RankedSentence> rankSentences(const std::string &text, const TextRan
         budgeted.push_back(std::move(sentence));
         break;
     }
-    return budgeted;
+    result.sentences = std::move(budgeted);
+    return result;
 }
 
 }  // namespace ortt

@@ -83,7 +83,7 @@ struct CjkSpellSuggestion {
     double score = 0;
 };
 
-enum class SpellStatus { Ok, InvalidUtf8, EmptyText };
+enum class SpellStatus { Ok, InvalidUtf8, EmptyText, OffsetOverflow };
 
 struct SpellResult {
     SpellStatus status = SpellStatus::Ok;

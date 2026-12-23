@@ -934,6 +934,12 @@ int main() {
         auto us = splitSentences("U.S. economy grew.");
         check(us.status == SentenceBreakStatus::Ok && us.spans.size() == 1,
               "breaker keeps a country dotted abbreviation in one sentence");
+        auto quoted = splitSentences("He said, \"Stop!\" Then left.");
+        check(quoted.status == SentenceBreakStatus::Ok && quoted.spans.size() == 2,
+              "closing quote stays in the first sentence, next still splits");
+        auto guillemet = splitSentences("Bonjour!» Ensuite.");
+        check(guillemet.status == SentenceBreakStatus::Ok && guillemet.spans.size() == 2,
+              "trailing guillemet stays in the first sentence");
 
         // Common Unicode spaces are inter-sentence whitespace, dropped from spans.
         auto ws = segmentText("Hello.　World.");
@@ -956,7 +962,7 @@ int main() {
 
         // No shared term: no edge. Isolated nodes keep the teleport baseline,
         // equal ranks stay tied and ties break by document position.
-        auto iso = rankSentences("Alpha walks. Beta runs. Gamma jumps.", ropt);
+        auto iso = rankSentences("Alpha walks. Beta runs. Gamma jumps.", ropt).sentences;
         check(iso.size() == 3, "unrelated sentences all remain as nodes");
         if (iso.size() == 3) {
             check(iso[0].score > 0.0f && iso[1].score > 0.0f && iso[2].score > 0.0f,
@@ -968,14 +974,14 @@ int main() {
         }
 
         // Repeated sentences are preserved, never de-duplicated.
-        auto dup = rankSentences("The cat sits. The cat sits.", ropt);
+        auto dup = rankSentences("The cat sits. The cat sits.", ropt).sentences;
         check(dup.size() == 2, "repeated sentences are kept, not de-duplicated");
         if (dup.size() == 2) {
             check(dup[0].text == dup[1].text, "duplicate sentence text is preserved");
         }
 
-        check(rankSentences("", ropt).empty(), "empty input returns an empty sentence list");
-        auto punct = rankSentences("!!! ???", ropt);
+        check(rankSentences("", ropt).sentences.empty(), "empty input returns an empty sentence list");
+        auto punct = rankSentences("!!! ???", ropt).sentences;
         check(!punct.empty(), "term-less sentences do not crash the ranker");
 
         // maxLength is a strict upper bound: a supplementary character at the
@@ -984,11 +990,21 @@ int main() {
         TextRankOptions oneUnit;
         oneUnit.maxSentences = 10;
         oneUnit.maxLength = 1;
-        auto supp = rankSentences("\xF0\x9F\x98\x80.", oneUnit);  // U+1F600
+        auto supp = rankSentences("\xF0\x9F\x98\x80.", oneUnit).sentences;  // U+1F600
         check(supp.empty(), "maxLength drops a supplementary char that does not fit");
-        auto ascii = rankSentences("Ab.", oneUnit);
+        auto ascii = rankSentences("Ab.", oneUnit).sentences;
         check(ascii.size() == 1 && ascii[0].end - ascii[0].start == 1,
               "maxLength keeps a whole ASCII char inside the budget");
+
+        // Above the graph cap, only the leading 128 sentences are ranked and the
+        // result exposes the truncation instead of silently dropping the tail.
+        TextRankOptions many;
+        many.maxSentences = 1000;
+        std::string doc;
+        for (int i = 0; i < 130; ++i) doc += "Word. ";
+        auto over = rankSentences(doc, many);
+        check(over.truncated, "over-cap document reports truncated");
+        check(over.sentences.size() == 128, "only the leading 128 sentences are ranked");
     }
 
     {

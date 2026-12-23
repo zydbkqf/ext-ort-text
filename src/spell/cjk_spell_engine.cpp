@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <tuple>
 #include <utility>
@@ -89,24 +90,31 @@ struct CodePoint {
     int32_t end = 0;
 };
 
-std::vector<CodePoint> splitCodePoints(std::string_view text, bool *valid) {
+enum class SplitStatus { Ok, InvalidUtf8, OffsetOverflow };
+
+std::vector<CodePoint> splitCodePoints(std::string_view text, SplitStatus *status) {
     std::vector<CodePoint> out;
     size_t byte = 0;
     int32_t utf16 = 0;
-    *valid = true;
+    *status = SplitStatus::Ok;
     while (byte < text.size()) {
         utf8proc_int32_t cp = 0;
         const auto read = utf8proc_iterate(
             reinterpret_cast<const utf8proc_uint8_t *>(text.data() + byte),
             static_cast<utf8proc_ssize_t>(text.size() - byte), &cp);
         if (read <= 0) {
-            *valid = false;
+            *status = SplitStatus::InvalidUtf8;
+            return {};
+        }
+        const int32_t width = cp > 0xFFFF ? 2 : 1;
+        if (utf16 > std::numeric_limits<int32_t>::max() - width) {
+            *status = SplitStatus::OffsetOverflow;
             return {};
         }
         CodePoint point;
         point.utf8 = std::string(text.substr(byte, static_cast<size_t>(read)));
         point.start = utf16;
-        utf16 += cp > 0xFFFF ? 2 : 1;
+        utf16 += width;
         point.end = utf16;
         out.push_back(std::move(point));
         byte += static_cast<size_t>(read);
@@ -194,7 +202,9 @@ SpellDatasetStatus SpellLexicon::load(std::string_view bytes) {
 
         if (frequency.size() >= kMaxEntries) return SpellDatasetStatus::InvalidLine;
         if (!frequency.emplace(std::string(word), freq).second) return SpellDatasetStatus::DuplicateEntry;
-        total += freq;
+        const double nextTotal = total + freq;
+        if (!std::isfinite(nextTotal)) return SpellDatasetStatus::InvalidLine;
+        total = nextTotal;
     }
     return SpellDatasetStatus::Ok;
 }
@@ -327,10 +337,14 @@ SpellResult checkCjkSpell(const SpellLexicon &lexicon, const SpellConfusion &con
         return result;
     }
 
-    bool valid = true;
-    const std::vector<CodePoint> points = splitCodePoints(utf8, &valid);
-    if (!valid) {
+    SplitStatus splitStatus;
+    const std::vector<CodePoint> points = splitCodePoints(utf8, &splitStatus);
+    if (splitStatus == SplitStatus::InvalidUtf8) {
         result.status = SpellStatus::InvalidUtf8;
+        return result;
+    }
+    if (splitStatus == SplitStatus::OffsetOverflow) {
+        result.status = SpellStatus::OffsetOverflow;
         return result;
     }
 

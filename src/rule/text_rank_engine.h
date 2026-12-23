@@ -28,7 +28,14 @@ struct TextRankOptions {
     size_t maxLength = 0;
 };
 
-std::vector<RankedSentence> rankSentences(const std::string &text, const TextRankOptions &options);
+struct TextRankResult {
+    std::vector<RankedSentence> sentences;
+    /* True when the document held more sentences than the graph cap; only the
+     * leading cap-sized prefix was ranked. */
+    bool truncated = false;
+};
+
+TextRankResult rankSentences(const std::string &text, const TextRankOptions &options);
 
 }  // namespace ortt
 

@@ -132,10 +132,10 @@ dnl a staticlib and linked straight into the dynamic module. Cargo is required
 dnl at configure/build time; there is no runtime dlopen of a system Rust lib.
 ORT_TEXT_RUST_CARGO=""
 for ortt_cargo_cand in cargo "$HOME/.cargo/bin/cargo"; do
-  if command -v "$ortt_cargo_cand" >/dev/null 2>&1; then
-    ORT_TEXT_RUST_CARGO="$ortt_cargo_cand"
+  ortt_cargo_path=$(command -v "$ortt_cargo_cand" 2>/dev/null) && {
+    ORT_TEXT_RUST_CARGO="$ortt_cargo_path"
     break
-  fi
+  }
 done
 if test -z "$ORT_TEXT_RUST_CARGO"; then
   AC_MSG_ERROR([Rust cargo not found in PATH or ~/.cargo/bin; install Rust (https://rustup.rs) to build the tokenizer])
@@ -143,6 +143,10 @@ fi
 
 ORT_TEXT_RUST_DIR="$abs_srcdir/rust/nitro_tokenizers"
 ORT_TEXT_RUST_ARCHIVE="$ORT_TEXT_RUST_DIR/target/release/libnitro_tokenizers.a"
+
+# Every Rust source under src/ becomes a make prerequisite so adding a module
+# file triggers a staticlib rebuild instead of relying on lib.rs alone.
+ORT_TEXT_RUST_SOURCES=$(cd "$ORT_TEXT_RUST_DIR" && find src -name '*.rs' -print | sed "s|^|$ORT_TEXT_RUST_DIR/|")
 
 AC_MSG_CHECKING([building Rust tokenizer static library with $ORT_TEXT_RUST_CARGO])
 ( cd "$ORT_TEXT_RUST_DIR" && "$ORT_TEXT_RUST_CARGO" build --release ) ||
@@ -175,6 +179,7 @@ PHP_SUBST([ORT_TEXT_SHARED_DEPENDENCIES])
 PHP_SUBST([ORT_TEXT_RUST_CARGO])
 PHP_SUBST([ORT_TEXT_RUST_DIR])
 PHP_SUBST([ORT_TEXT_RUST_ARCHIVE])
+PHP_SUBST([ORT_TEXT_RUST_SOURCES])
 
 PHP_NEW_EXTENSION([ort_text],
   [src/text.cpp src/text_error.cpp src/core_bridge.cpp src/id_batch.cpp src/zval_parse.cpp \

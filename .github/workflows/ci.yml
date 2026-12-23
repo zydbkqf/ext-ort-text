@@ -49,6 +49,10 @@ jobs:
         working-directory: ext-ort-text
         run: bash tests/check-package-contents.sh
 
+      - name: Verify Rust license manifest is in sync
+        working-directory: ext-ort-text
+        run: python3 tests/refresh-rust-licenses.py --check
+
       - name: Build the sibling core extension
         working-directory: ext-onnxruntime
         run: |

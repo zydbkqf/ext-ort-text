@@ -76,8 +76,9 @@ public:
 
     /* RAII scope that disables any configured truncation for probe encoding and
      * restores the prior state on leave, including when an exception unwinds.
-     * Truncation lives on the shared handle, so callers must not hold two
-     * adapters over the same tokenizer concurrently. */
+     * The lock is held for the whole guard lifetime, so probe encodes run in one
+     * atomic transaction on the shared handle; encode/encodePair go through the
+     * guard while it is engaged. */
     class ProbeTruncationGuard {
     public:
         explicit ProbeTruncationGuard(const TokenizerAdapter &owner);
@@ -89,6 +90,12 @@ public:
          * that case, because the handle state could not be trusted. */
         bool ok() const { return ok_; }
 
+        /* Encode while the guard holds the lock and truncation is disabled. */
+        TokenizerError encode(std::string_view text, bool addSpecialTokens,
+                              TokenizedSequence &out);
+        TokenizerError encodePair(std::string_view textA, std::string_view textB,
+                                  bool addSpecialTokens, TokenizedPair &out);
+
         /* Attempt to restore the prior truncation state. Returns false when the
          * ABI restore call failed; the destructor re-runs this as a fallback for
          * the exception path. Callers that can surface a failure should invoke
@@ -97,6 +104,7 @@ public:
 
     private:
         const TokenizerAdapter &owner_;
+        std::unique_lock<std::mutex> lock_;
         bool ok_ = true;
         bool engaged_ = false;
         bool restored_ = false;
@@ -147,6 +155,14 @@ private:
 
     /** The pair path may sit on `only_second`, but a single-sequence encode must never inherit it. */
     bool useStrategy(bool forPair) const;
+
+    /** Locked-path encoders; the caller must already hold `mutex_`. */
+    TokenizerError encodeLocked(std::string_view text, bool addSpecialTokens,
+                                TokenizedSequence &out) const;
+    TokenizerError encodePairLocked(std::string_view textA, std::string_view textB,
+                                    bool addSpecialTokens, TokenizedPair &out) const;
+    TokenizerError decodeLocked(const std::vector<int32_t> &ids, bool skipSpecialTokens,
+                                std::string &out) const;
 
     void *handle_ = nullptr;
     size_t maxLength_ = 0;

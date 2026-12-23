@@ -98,24 +98,26 @@ TokenizerAdapter::~TokenizerAdapter() {
 
 TokenizerError TokenizerAdapter::setTruncation(size_t maxLength) {
     std::unique_lock lock(mutex_);
+    const int32_t rc = nt_tokenizer_set_truncation(handle_, maxLength);
+    if (rc != 0) return TokenizerError::EncodeFailed;
     maxLength_ = maxLength;
     hasTruncation_ = maxLength > 0;
     pairStrategy_ = PairTruncationStrategy::LongestFirst;
     activeStrategy_ = PairTruncationStrategy::LongestFirst;
-    return nt_tokenizer_set_truncation(handle_, maxLength) == 0 ? TokenizerError::None
-                                                               : TokenizerError::EncodeFailed;
+    return TokenizerError::None;
 }
 
 TokenizerError TokenizerAdapter::setTruncation(size_t maxLength, PairTruncationStrategy strategy) {
     std::unique_lock lock(mutex_);
+    const int32_t rc =
+        nt_tokenizer_set_truncation_v2(handle_, maxLength, static_cast<int32_t>(strategy));
+    if (rc != 0) return TokenizerError::EncodeFailed;
     maxLength_ = maxLength;
     hasTruncation_ = maxLength > 0;
     pairStrategy_ = strategy;
     // Install the pair strategy; `useStrategy()` flips it per call.
     activeStrategy_ = strategy;
-    const int32_t rc =
-        nt_tokenizer_set_truncation_v2(handle_, maxLength, static_cast<int32_t>(strategy));
-    return rc == 0 ? TokenizerError::None : TokenizerError::EncodeFailed;
+    return TokenizerError::None;
 }
 
 bool TokenizerAdapter::useStrategy(bool forPair) const {
@@ -128,11 +130,19 @@ bool TokenizerAdapter::useStrategy(bool forPair) const {
     return true;
 }
 
-size_t TokenizerAdapter::vocabSize() const { return nt_tokenizer_vocab_size(handle_); }
+size_t TokenizerAdapter::vocabSize() const {
+    std::unique_lock lock(mutex_);
+    return nt_tokenizer_vocab_size(handle_);
+}
 
 TokenizerError TokenizerAdapter::encode(std::string_view text, bool addSpecialTokens,
                                        TokenizedSequence &out) const {
     std::unique_lock lock(mutex_);
+    return encodeLocked(text, addSpecialTokens, out);
+}
+
+TokenizerError TokenizerAdapter::encodeLocked(std::string_view text, bool addSpecialTokens,
+                                              TokenizedSequence &out) const {
     if (!useStrategy(false)) return TokenizerError::EncodeFailed;
     NtEncodeResult raw{};
     const int32_t rc = nt_tokenizer_encode(handle_, text.data(), text.size(),
@@ -172,8 +182,7 @@ TokenizerError TokenizerAdapter::encode(std::string_view text, bool addSpecialTo
 }
 
 TokenizerAdapter::ProbeTruncationGuard::ProbeTruncationGuard(const TokenizerAdapter &owner)
-    : owner_(owner) {
-    std::unique_lock lock(owner.mutex_);
+    : owner_(owner), lock_(owner.mutex_) {
     if (!owner.hasTruncation_) return;
     savedMaxLength_ = owner.maxLength_;
     savedStrategy_ = owner.activeStrategy_;
@@ -186,8 +195,17 @@ TokenizerAdapter::ProbeTruncationGuard::ProbeTruncationGuard(const TokenizerAdap
     engaged_ = true;
 }
 
+TokenizerError TokenizerAdapter::ProbeTruncationGuard::encode(
+    std::string_view text, bool addSpecialTokens, TokenizedSequence &out) {
+    return owner_.encodeLocked(text, addSpecialTokens, out);
+}
+
+TokenizerError TokenizerAdapter::ProbeTruncationGuard::encodePair(
+    std::string_view textA, std::string_view textB, bool addSpecialTokens, TokenizedPair &out) {
+    return owner_.encodePairLocked(textA, textB, addSpecialTokens, out);
+}
+
 bool TokenizerAdapter::ProbeTruncationGuard::restore() {
-    std::unique_lock lock(owner_.mutex_);
     if (!engaged_ || restored_) return true;
     const int32_t rc = nt_tokenizer_set_truncation_v2(
         owner_.handle_, savedMaxLength_, static_cast<int32_t>(savedStrategy_));
@@ -213,7 +231,7 @@ TokenizerError TokenizerAdapter::encodeProbe(std::string_view text, bool addSpec
                                             TokenizedSequence &out) const {
     ProbeTruncationGuard guard(*this);
     if (!guard.ok()) return TokenizerError::EncodeFailed;
-    const TokenizerError error = encode(text, addSpecialTokens, out);
+    const TokenizerError error = guard.encode(text, addSpecialTokens, out);
     // Restore explicitly before leaving: a restore failure must surface to the
     // caller instead of being silently swallowed by the destructor fallback.
     if (!guard.restore()) {
@@ -281,6 +299,11 @@ bool TokenizerAdapter::validatePairLayout(const TokenizedPair &pair) {
 TokenizerError TokenizerAdapter::encodePair(std::string_view textA, std::string_view textB,
                                            bool addSpecialTokens, TokenizedPair &out) const {
     std::unique_lock lock(mutex_);
+    return encodePairLocked(textA, textB, addSpecialTokens, out);
+}
+
+TokenizerError TokenizerAdapter::encodePairLocked(std::string_view textA, std::string_view textB,
+                                                  bool addSpecialTokens, TokenizedPair &out) const {
     if (!useStrategy(true)) return TokenizerError::EncodeFailed;
     NtEncodePairResult raw{};
     const int32_t rc = nt_tokenizer_encode_pair(handle_, textA.data(), textA.size(), textB.data(),
@@ -357,6 +380,11 @@ TokenizerError TokenizerAdapter::encodePair(std::string_view textA, std::string_
 TokenizerError TokenizerAdapter::decode(const std::vector<int32_t> &ids, bool skipSpecialTokens,
                                         std::string &out) const {
     std::unique_lock lock(mutex_);
+    return decodeLocked(ids, skipSpecialTokens, out);
+}
+
+TokenizerError TokenizerAdapter::decodeLocked(const std::vector<int32_t> &ids, bool skipSpecialTokens,
+                                             std::string &out) const {
     NtDecodeResult raw{};
     const int32_t rc = nt_tokenizer_decode(
         handle_, reinterpret_cast<const uint32_t *>(ids.data()), ids.size(),

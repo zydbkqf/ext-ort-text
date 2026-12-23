@@ -9,6 +9,15 @@
 
 #include "text_error.h"
 
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdint>
+#endif
+
 namespace ortt {
 
 namespace {
@@ -20,7 +29,6 @@ bool isSupportedBase(std::string_view base) {
 // Caller-supplied dictionary/rule bytes are external input: cap the file size
 // so a malformed or oversized path cannot drive an unbounded read.
 constexpr std::size_t kMaxAssetBytes = 16 * 1024 * 1024;
-constexpr std::streamoff kMaxAssetStreamoff = static_cast<std::streamoff>(kMaxAssetBytes);
 
 // Reject embedded NUL bytes and literal `..` segments before the path reaches
 // the filesystem; traversal outside the asset location is not resolved.
@@ -34,19 +42,47 @@ void rejectTraversal(const std::string &path, const char *field) {
     }
 }
 
+#if !defined(_WIN32)
+// Open the asset with `O_NOFOLLOW` so the final component cannot be a symlink,
+// then fstat the descriptor to confirm a regular file. The link check and the
+// open share one descriptor, so there is no check-then-open race window.
+// `ENOENT` reports ASSET_NOT_FOUND; any other open/type failure reports the
+// matching config error instead of being silently skipped.
+int openAssetFd(const std::string &path, const char *what) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) {
+        const TextErrorCode code =
+            errno == ENOENT ? TextErrorCode::AssetNotFound : TextErrorCode::ConfigInvalid;
+        throw TextError(code, std::string(what) + ": cannot open '" + path + "'");
+    }
+    struct stat st;
+    if (::fstat(fd, &st) != 0) {
+        ::close(fd);
+        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot stat '" + path + "'");
+    }
+    if (!S_ISREG(st.st_mode)) {
+        ::close(fd);
+        throw TextError(TextErrorCode::ConfigInvalid,
+                        std::string(what) + " path must be a regular file");
+    }
+    return fd;
+}
+#else
 // The last path component must resolve to a regular asset file, not a symbolic
-// link that could point outside the configured location.  `symlink_status` does
-// not follow the link (plain `status` does, which would never report a link).
-// A missing path is left to the open call, which reports ASSET_NOT_FOUND.
+// link. `symlink_status` does not follow the link; a missing path is left to
+// the open call, which reports ASSET_NOT_FOUND.
 void rejectSymlink(const std::string &path, const char *field) {
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(std::filesystem::path(path), ec);
-    if (ec) return;
+    if (ec) {
+        throw TextError(TextErrorCode::AssetNotFound, std::string(field) + ": cannot stat '" + path + "'");
+    }
     if (std::filesystem::is_symlink(status)) {
         throw TextError(TextErrorCode::ConfigInvalid,
                         std::string(field) + " path must not be a symbolic link");
     }
 }
+#endif
 
 }  // namespace
 
@@ -96,6 +132,41 @@ ModelPath parseModelPath(zval *zv, const char *field) {
 }
 
 std::string readAssetBytes(const ModelPath &mp, const char *what) {
+#if !defined(_WIN32)
+    const int fd = openAssetFd(mp.path, what);
+    struct stat st;
+    if (::fstat(fd, &st) != 0) {
+        ::close(fd);
+        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot stat '" + mp.path + "'");
+    }
+    if (static_cast<std::uint64_t>(st.st_size) > kMaxAssetBytes) {
+        ::close(fd);
+        throw TextError(TextErrorCode::MemoryLimitExceeded,
+                        std::string(what) + " exceeds the " + std::to_string(kMaxAssetBytes) + " byte limit");
+    }
+
+    std::string bytes;
+    if (st.st_size > 0) {
+        bytes.reserve(static_cast<std::size_t>(st.st_size));
+    }
+    char buffer[64 * 1024];
+    while (true) {
+        const ssize_t n = ::read(fd, buffer, sizeof(buffer));
+        if (n < 0) {
+            ::close(fd);
+            throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
+        }
+        if (n == 0) break;
+        if (bytes.size() + static_cast<std::size_t>(n) > kMaxAssetBytes) {
+            ::close(fd);
+            throw TextError(TextErrorCode::MemoryLimitExceeded,
+                            std::string(what) + " exceeds the " + std::to_string(kMaxAssetBytes) + " byte limit");
+        }
+        bytes.append(buffer, static_cast<std::size_t>(n));
+    }
+    ::close(fd);
+    return bytes;
+#else
     rejectSymlink(mp.path, what);
     std::ifstream stream(mp.path, std::ios::binary);
     if (!stream.is_open()) {
@@ -106,12 +177,9 @@ std::string readAssetBytes(const ModelPath &mp, const char *what) {
     if (total < 0) {
         throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot size '" + mp.path + "'");
     }
-    // Compare in the streamoff domain before any size_t conversion, so a
-    // 32-bit platform cannot wrap an over-large size past the bound.
-    if (total > kMaxAssetStreamoff) {
+    if (total > kMaxAssetBytes) {
         throw TextError(TextErrorCode::MemoryLimitExceeded,
-                        std::string(what) + " exceeds the " + std::to_string(kMaxAssetBytes) +
-                            " byte limit");
+                        std::string(what) + " exceeds the " + std::to_string(kMaxAssetBytes) + " byte limit");
     }
     stream.seekg(0, std::ios::beg);
 
@@ -124,9 +192,26 @@ std::string readAssetBytes(const ModelPath &mp, const char *what) {
         }
     }
     return bytes;
+#endif
 }
 
 std::string sha256File(const ModelPath &mp, const char *what) {
+#if !defined(_WIN32)
+    const int fd = openAssetFd(mp.path, what);
+    Sha256 hash;
+    char buffer[64 * 1024];
+    while (true) {
+        const ssize_t n = ::read(fd, buffer, sizeof(buffer));
+        if (n < 0) {
+            ::close(fd);
+            throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
+        }
+        if (n == 0) break;
+        hash.update(std::string_view(buffer, static_cast<std::size_t>(n)));
+    }
+    ::close(fd);
+    return hash.hexDigest();
+#else
     rejectSymlink(mp.path, what);
     std::ifstream stream(mp.path, std::ios::binary);
     if (!stream.is_open()) {
@@ -143,6 +228,7 @@ std::string sha256File(const ModelPath &mp, const char *what) {
         throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
     }
     return hash.hexDigest();
+#endif
 }
 
 }  // namespace ortt

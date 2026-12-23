@@ -69,9 +69,12 @@ dependency update; do not hand-edit the table.
 |---|---|---|---|
 | tokenizers | 0.21.4 | Apache-2.0 | `thirdparty/rust-licenses/tokenizers-0.21.4-LICENSE` |
 
-A small number of lockfile crates target WASM/UEFI or run only as build-time
-procedural macros; they are not compiled into the host staticlib and are listed
-in the "Target-only crates" section of `INDEX.md` without a redistributed text.
+A small number of lockfile crates are not linked into the host staticlib. They are
+grouped in the non-linked sections of `INDEX.md` by how they enter the build:
+build-time crates (compiled on the host for build scripts / procedural macros, but
+not linked), dev-only crates (used only by test builds), and target-only crates
+(other targets such as WASM / UEFI). None of these carries a redistributed license
+text here.
 
 `unicode-ident` adds the Unicode License v3 on top of MIT / Apache-2.0: its
 tables derive from the Unicode Character Database and carry the Unicode License

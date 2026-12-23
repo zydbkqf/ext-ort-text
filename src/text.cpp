@@ -785,11 +785,11 @@ static void ZEND_FASTCALL zendSummarize(INTERNAL_FUNCTION_PARAMETERS) {
 
         backend->state().admitRun();
         admitted = true;
-        auto sentences = ortt::rankSentences(std::string(Z_STRVAL_P(text), Z_STRLEN_P(text)), opt);
+        auto rankResult = ortt::rankSentences(std::string(Z_STRVAL_P(text), Z_STRLEN_P(text)), opt);
         array_init(return_value);
         zval list;
         array_init(&list);
-        for (const ortt::RankedSentence &sentence : sentences) {
+        for (const ortt::RankedSentence &sentence : rankResult.sentences) {
             zval row;
             array_init(&row);
             add_assoc_stringl_ex(&row, "text", 4, sentence.text.c_str(), sentence.text.size());
@@ -799,6 +799,7 @@ static void ZEND_FASTCALL zendSummarize(INTERNAL_FUNCTION_PARAMETERS) {
             add_next_index_zval(&list, &row);
         }
         add_assoc_zval_ex(return_value, "sentences", 9, &list);
+        add_assoc_bool_ex(return_value, "truncated", 9, rankResult.truncated);
         backend->state().releaseRun();
     } catch (...) {
         if (backend != nullptr && admitted) backend->state().releaseRun();
@@ -2351,6 +2352,10 @@ static void ZEND_FASTCALL zendCjkSpellCheck(INTERNAL_FUNCTION_PARAMETERS) {
         if (result.status == ortt::SpellStatus::InvalidUtf8) {
             throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
         }
+        if (result.status == ortt::SpellStatus::OffsetOverflow) {
+            throw ortt::TextError(ortt::TextErrorCode::TokenizerOffsetUnavailable,
+                                  "text exceeds the offset range");
+        }
 
         array_init(return_value);
         if (result.status == ortt::SpellStatus::EmptyText) {
@@ -3197,9 +3202,9 @@ static std::size_t matcherContentBudget(const ortt::TokenizerAdapter &adapter,
         throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
                               "could not disable truncation for pair-budget probe");
     }
-    throwTokenizerError(adapter.encode("x", false, left));
-    throwTokenizerError(adapter.encode("y", false, right));
-    throwTokenizerError(adapter.encodePair("x", "y", true, probe));
+    throwTokenizerError(guard.encode("x", false, left));
+    throwTokenizerError(guard.encode("y", false, right));
+    throwTokenizerError(guard.encodePair("x", "y", true, probe));
     if (!guard.restore()) {
         throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
                               "could not restore truncation after pair-budget probe");

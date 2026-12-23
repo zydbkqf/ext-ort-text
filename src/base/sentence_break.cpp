@@ -96,7 +96,7 @@ bool isAbbreviationDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
 // tail instead of opening the next one.
 bool isClosingQuote(int32_t cp) {
     return cp == '"' || cp == '\'' || cp == 0x2019 || cp == 0x201D ||
-           cp == 0x300D || cp == 0x300F;
+           cp == 0x300D || cp == 0x300F || cp == 0x00BB || cp == 0x203A;
 }
 
 // Full Unicode White_Space property: ASCII separator controls, NEL (U+0085,

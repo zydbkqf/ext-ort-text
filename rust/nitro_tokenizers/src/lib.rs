@@ -270,9 +270,16 @@ pub extern "C" fn nt_tokenizer_encode(
             offsets.push(*s as u32);
             offsets.push(*e as u32);
         }
-        let word_ids: Vec<i32> = (0..n)
-            .map(|i| encoding.get_word_ids().get(i).copied().flatten().map_or(-1, |w| w as i32))
-            .collect();
+        let mut word_ids: Vec<i32> = Vec::with_capacity(n);
+        for i in 0..n {
+            match encoding.get_word_ids().get(i).copied().flatten() {
+                None => word_ids.push(-1),
+                Some(w) => match word_id_to_i32(w) {
+                    Some(v) => word_ids.push(v),
+                    None => return 4,
+                },
+            }
+        }
         let type_ids: Vec<u32> = encoding.get_type_ids().to_vec();
         let special_mask: Vec<u8> =
             encoding.get_special_tokens_mask().iter().map(|&m| m as u8).collect();
@@ -300,6 +307,12 @@ pub extern "C" fn nt_tokenizer_encode(
         Ok(rc) => rc,
         Err(_) => PANIC_ENCODE,
     }
+}
+
+/// Map a tokenizer word id to the ABI's signed i32 field. Values above the i32
+/// range are a contract violation, not a wrapped negative.
+fn word_id_to_i32(w: u32) -> Option<i32> {
+    i32::try_from(w).ok()
 }
 
 /// Normalises `word_ids` per side. The only accepted shapes are
@@ -343,7 +356,9 @@ fn normalise_word_ids(word_ids: &mut [i32], sequence_ids: &[i8]) -> Result<(), i
         (Some(a), Some(b)) => {
             if a == 0 && b == 0 {
                 Ok(())
-            } else if a == 0 && last_a.map_or(false, |max_a| b == max_a + 1) {
+            } else if a == 0 && last_a.map_or(false, |max_a| {
+                max_a.checked_add(1).map_or(false, |continuous| b == continuous)
+            }) {
                 for (i, w) in word_ids.iter_mut().enumerate() {
                     if sequence_ids[i] == 1 && *w >= 0 {
                         *w -= b;
@@ -454,9 +469,16 @@ pub extern "C" fn nt_tokenizer_encode_pair(
         })
         .collect();
 
-    let mut word_ids: Vec<i32> = (0..n)
-        .map(|i| encoding.get_word_ids().get(i).copied().flatten().map_or(-1, |w| w as i32))
-        .collect();
+    let mut word_ids: Vec<i32> = Vec::with_capacity(n);
+    for i in 0..n {
+        match encoding.get_word_ids().get(i).copied().flatten() {
+            None => word_ids.push(-1),
+            Some(w) => match word_id_to_i32(w) {
+                Some(v) => word_ids.push(v),
+                None => return 4,
+            },
+        }
+    }
     if normalise_word_ids(&mut word_ids, &sequence_ids).is_err() {
         return 4;
     }
@@ -731,6 +753,61 @@ mod tests {
         nt_tokenizer_free(handle);
     }
 
+    /// Every pair array must match `len` (offsets 2*len, token offsets len+1), so
+    /// the C side never indexes a blob by an uninitialized or mismatched width.
+    fn assert_pair_fields_match(out: &NtEncodePairResult) {
+        let n = out.len as usize;
+        if n == 0 {
+            assert!(pair_is_empty(out));
+            return;
+        }
+        unsafe {
+            assert_eq!(slice::from_raw_parts(out.ids, n).len(), n);
+            assert_eq!(slice::from_raw_parts(out.offsets, 2 * n).len(), 2 * n);
+            assert_eq!(slice::from_raw_parts(out.word_ids, n).len(), n);
+            assert_eq!(slice::from_raw_parts(out.type_ids, n).len(), n);
+            assert_eq!(slice::from_raw_parts(out.sequence_ids, n).len(), n);
+            assert_eq!(slice::from_raw_parts(out.special_mask, n).len(), n);
+            assert_eq!(slice::from_raw_parts(out.token_offsets, n + 1).len(), n + 1);
+            assert_eq!(*out.token_offsets.add(n), out.tokens_blob_len as u32);
+        }
+    }
+
+    #[test]
+    fn empty_and_zero_token_fields_are_consistent() {
+        let handle = create();
+
+        // Pair: both sides empty -> specials survive, every array matches len.
+        let mut both = encode_pair(handle, "", "");
+        assert!(both.len > 0, "template specials must survive empty sides");
+        assert_pair_fields_match(&both);
+        nt_encode_pair_result_free(&mut both);
+        assert!(pair_is_empty(&both), "free zeroes the pair struct");
+
+        // Single sequence: empty input yields a consistent special-only row.
+        let mut seq = NtEncodeResult::empty();
+        assert_eq!(
+            nt_tokenizer_encode(handle, b"".as_ptr() as *const c_char, 0, 1, &mut seq),
+            0,
+        );
+        let n = seq.len as usize;
+        unsafe {
+            assert_eq!(slice::from_raw_parts(seq.ids, n).len(), n);
+            assert_eq!(slice::from_raw_parts(seq.offsets, 2 * n).len(), 2 * n);
+            assert_eq!(slice::from_raw_parts(seq.word_ids, n).len(), n);
+            assert_eq!(slice::from_raw_parts(seq.type_ids, n).len(), n);
+            assert_eq!(slice::from_raw_parts(seq.special_mask, n).len(), n);
+            assert_eq!(slice::from_raw_parts(seq.token_offsets, n + 1).len(), n + 1);
+            if n > 0 {
+                assert_eq!(*seq.token_offsets.add(n), seq.tokens_blob_len as u32);
+            }
+        }
+        nt_encode_result_free(&mut seq);
+        assert!(encode_is_empty(&seq), "free zeroes the encode struct");
+
+        nt_tokenizer_free(handle);
+    }
+
     #[test]
     fn invalid_strategy_and_unknown_handle() {
         let handle = create();
@@ -890,6 +967,52 @@ mod tests {
         );
         assert_eq!(code, 5, "pair oversized input length is rejected");
         assert!(pair_is_empty(&pair), "pair overflow leaves the result empty");
+
+        // Pair null handle (code 1) clears the prefilled sentinel too.
+        let mut bad_handle = NtEncodePairResult::empty();
+        prefill_pair(&mut bad_handle);
+        let code = nt_tokenizer_encode_pair(
+            ptr::null(),
+            b"a".as_ptr() as *const c_char,
+            1,
+            b"b".as_ptr() as *const c_char,
+            1,
+            1,
+            &mut bad_handle,
+        );
+        assert_eq!(code, 1, "pair null tokenizer handle is rejected");
+        assert!(pair_is_empty(&bad_handle), "pair null handle leaves the result empty");
+
+        // Pair null side pointer with a non-zero length (code 1) allocates nothing.
+        let mut null_side = NtEncodePairResult::empty();
+        prefill_pair(&mut null_side);
+        let code = nt_tokenizer_encode_pair(
+            handle,
+            ptr::null(),
+            1,
+            b"b".as_ptr() as *const c_char,
+            1,
+            1,
+            &mut null_side,
+        );
+        assert_eq!(code, 1, "pair null side pointer with length is rejected");
+        assert!(pair_is_empty(&null_side), "pair null side leaves the result empty");
+
+        // Pair invalid UTF-8 on either side (code 3) leaves the result empty.
+        let bad: &[u8] = &[0xff, 0xfe];
+        let mut pair_bad = NtEncodePairResult::empty();
+        prefill_pair(&mut pair_bad);
+        let code = nt_tokenizer_encode_pair(
+            handle,
+            bad.as_ptr() as *const c_char,
+            bad.len(),
+            b"b".as_ptr() as *const c_char,
+            1,
+            1,
+            &mut pair_bad,
+        );
+        assert_eq!(code, 3, "pair invalid UTF-8 is rejected");
+        assert!(pair_is_empty(&pair_bad), "pair invalid UTF-8 leaves the result empty");
 
         // Invalid UTF-8 (code 3) likewise allocates nothing in the result.
         let bad: &[u8] = &[0xff, 0xfe];
