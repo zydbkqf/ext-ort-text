@@ -48,6 +48,13 @@ void rejectTraversal(const std::string &path, const char *field) {
 // open share one descriptor, so there is no check-then-open race window.
 // `ENOENT` reports ASSET_NOT_FOUND; any other open/type failure reports the
 // matching config error instead of being silently skipped.
+//
+// Residual gap: `O_NOFOLLOW` constrains only the final component; a symbolic
+// link in an intermediate directory is still followed by the kernel during
+// path lookup. Walking every ancestor to reject links is deliberately not
+// enforced: system anchor chains (e.g. /tmp -> /private/tmp) are symlinks that
+// must not be rejected, so a blanket ancestor-link check would false-positive.
+// Assets are expected to be loaded from a trusted base directory.
 int openAssetFd(const std::string &path, const char *what) {
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) {

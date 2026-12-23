@@ -961,6 +961,31 @@ int main() {
         auto us = splitSentences("U.S. economy grew.");
         check(us.status == SentenceBreakStatus::Ok && us.spans.size() == 1,
               "breaker keeps a country dotted abbreviation in one sentence");
+
+        // Discourse abbreviations: split only when what follows looks like a
+        // fresh capitalized sentence; a lowercase continuation or a trailing
+        // abbreviation keeps the sentence intact.
+        auto etcCap = splitSentences("etc. And more.");
+        check(etcCap.status == SentenceBreakStatus::Ok && etcCap.spans.size() == 2,
+              "discourse abbreviation splits before a capitalized next sentence");
+        auto etcLower = splitSentences("Apples, etc. and more.");
+        check(etcLower.status == SentenceBreakStatus::Ok && etcLower.spans.size() == 1,
+              "discourse abbreviation stays on a lowercase continuation");
+        auto etcTail = splitSentences("We bought apples, etc.");
+        check(etcTail.status == SentenceBreakStatus::Ok && etcTail.spans.size() == 1,
+              "a trailing discourse abbreviation does not split a fragment");
+        auto incLower = splitSentences("Acme Inc. announced it.");
+        check(incLower.status == SentenceBreakStatus::Ok && incLower.spans.size() == 1,
+              "Inc. stays on a lowercase continuation");
+        auto incCap = splitSentences("Acme Inc. Next came.");
+        check(incCap.status == SentenceBreakStatus::Ok && incCap.spans.size() == 2,
+              "Inc. splits before a capitalized next sentence");
+        auto phdLower = splitSentences("This Ph.D. program runs.");
+        check(phdLower.status == SentenceBreakStatus::Ok && phdLower.spans.size() == 1,
+              "Ph.D. stays on a lowercase continuation");
+        auto phdCap = splitSentences("She earned a Ph.D. She left.");
+        check(phdCap.status == SentenceBreakStatus::Ok && phdCap.spans.size() == 2,
+              "Ph.D. splits before a capitalized next sentence");
         auto quoted = splitSentences("He said, \"Stop!\" Then left.");
         check(quoted.status == SentenceBreakStatus::Ok && quoted.spans.size() == 2,
               "closing quote stays in the first sentence, next still splits");

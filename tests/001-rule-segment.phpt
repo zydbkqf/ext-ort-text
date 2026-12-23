@@ -13,6 +13,7 @@ $spans = $seg->segment([
     "Hello world. This is a test. Good bye!",
     "\u{00A0}Hello world.\u{3000}Second\u{2000}sentence!",
     "\u{0085}Hello world.\u{0085}Second",
+    "etc. And more.",
 ]);
 foreach ($spans as $s => $sentence) {
     if ($s > 0) echo "---\n";
@@ -32,3 +33,6 @@ builtin: ["en"]
 ---
 1-13
 14-20
+---
+0-4
+5-14

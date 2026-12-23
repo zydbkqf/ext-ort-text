@@ -153,7 +153,12 @@ object follows that object's methods and error codes.
   full Unicode `White_Space` property via utf8proc: ASCII separator controls,
   NEL (U+0085), and every `Zs`/`ZL`/`ZP` separator category.
   `availableBuiltinLanguages()` lists the built-in supported languages without
-  requiring a loaded model.
+  requiring a loaded model. Abbreviation periods fall into two rules: title /
+  connector abbreviations (`Mr.`, `e.g.`, `U.S.`, `St.`) never close a
+  sentence; discourse abbreviations (`etc.`, `Inc.`, `Ph.D.`, `Ave.`) close
+  only when the next word starts with a capital letter (Unicode `Lu`/`Lt`).
+  U.S./U.K. and St. are kept on the title side for v1, so a trailing standalone
+  mention can be merged rather than split.
 - **`KeywordExtractor`** ranks rule-split words. A built-in English stopword
   list filters English function words by default; it does not cover Chinese,
   Japanese or other languages, whose stopwords must be supplied via

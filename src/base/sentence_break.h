@@ -1,9 +1,11 @@
 /*
  * Sentence segmentation for the rule engines.  Splits on sentence-ending
- * punctuation (ASCII and full-width); a built-in English abbreviation list
- * keeps `Dr.` / `Mr.` periods from opening a new sentence.  Spans are UTF-16
- * code units of the original string; inter-sentence whitespace is not part of
- * any span.
+ * punctuation (ASCII and full-width).  The built-in English abbreviation
+ * table splits into two kinds: title/connector abbreviations (`Mr.`, `e.g.`,
+ * `U.S.`) never close a sentence; discourse abbreviations (`etc.`, `Inc.`,
+ * `Ph.D.`) close only when the following word starts with a capital letter.
+ * Spans are UTF-16 code units of the original string; inter-sentence whitespace
+ * is not part of any span.
  */
 
 #ifndef ORTT_SENTENCE_BREAK_H

@@ -24,15 +24,27 @@ bool isLetter(int32_t cp) {
            cat == UTF8PROC_CATEGORY_LO;
 }
 
-// Common English abbreviations whose trailing period is not a sentence break.
-const std::unordered_set<std::string> kAbbreviations = {
-    "dr",  "mr",   "mrs",  "ms",   "prof",  "sr",   "jr",   "st",
-    "vs",  "etc",  "e.g", "i.e", "cf",    "fig",  "vol",  "pp",
-    "u.s", "u.k",
-    "no",  "amt",  "dept", "univ", "rev",   "hon",  "gov",  "lt",
-    "gen", "col",  "capt", "sgt", "med",   "est",  "ave",  "blvd",
-    "rd",  "co",   "inc",  "ltd", "corp",  "phd",  "ma",   "ba",
-    "md",  "esp",  "approx", "al",
+enum class AbbrevKind { None, Title, Discourse };
+
+// A. Title / connector abbreviations: the trailing period never ends the
+// sentence. The token necessarily carries its complement (person, proper name,
+// number, exemplar), so whatever follows belongs to this sentence. U.S./U.K.
+// and St. are kept here for v1: their proper-name modifier usage is frequent
+// and a false break costs more than merging a trailing standalone mention.
+const std::unordered_set<std::string> kTitleAbbreviations = {
+    "mr",    "mrs",  "ms",    "dr",     "prof", "sr",    "jr",   "st",
+    "rev",   "hon",  "gov",   "lt",     "gen",  "col",   "capt", "sgt",
+    "messrs",
+    "eg",    "ie",   "vs",    "cf",     "no",   "fig",   "vol",  "pp",
+    "us",    "uk",
+};
+
+// B. Discourse abbreviations: the token can finish a sentence. Whether its
+// period is a boundary depends on what follows it.
+const std::unordered_set<std::string> kDiscourseAbbreviations = {
+    "etc",   "al",   "approx", "dept", "univ", "est",  "esp",  "med",
+    "amt",   "inc",  "ltd",    "corp", "co",   "phd",  "ma",   "ba",
+    "md",    "ave",  "blvd",   "rd",
 };
 
 bool isDigit(int32_t cp) {
@@ -54,10 +66,10 @@ bool isInternalDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
     return isLetter(points[dot - 1].value) && isLetter(points[dot + 1].value);
 }
 
-// True when the period at `dot` closes a known abbreviation, not a sentence.
-// Handles both plain words (`Mr.`, `etc.`) and dotted forms (`e.g.`, `i.e.`,
-// `U.S.`), whose trailing period follows an internal dot.
-bool isAbbreviationDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
+// Extract the token ending at `dot - 1` (crossing internal dots in `e.g`,
+// `U.S`) as a lowercased ASCII/dotted word. Returns false if the token is not
+// a plain ASCII letter/dotted abbreviation.
+bool abbrevWord(const std::vector<Utf8CodePoint> &points, size_t dot, std::string &word) {
     if (dot == 0) return false;
     size_t last = dot - 1;
     if (!isLetter(points[last].value)) return false;
@@ -78,18 +90,27 @@ bool isAbbreviationDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
         break;
     }
 
-    std::string word;
+    word.clear();
     for (size_t k = first; k <= last; ++k) {
         const int32_t cp = points[k].value;
-        if (cp == '.') {
-            word.push_back('.');
-        } else if (cp < 0x80 && ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z'))) {
+        if (cp == '.') continue;  // internal dot stripped from the key
+        if (cp < 0x80 && ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z'))) {
             word.push_back(static_cast<char>(cp >= 'A' && cp <= 'Z' ? cp - 'A' + 'a' : cp));
         } else {
             return false;
         }
     }
-    return kAbbreviations.count(word) != 0;
+    return true;
+}
+
+// Classifies the period at `dot` against the two abbreviation tables; None
+// when it is not a recognized abbreviation.
+AbbrevKind classifyAbbreviationDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
+    std::string word;
+    if (!abbrevWord(points, dot, word)) return AbbrevKind::None;
+    if (kTitleAbbreviations.count(word)) return AbbrevKind::Title;
+    if (kDiscourseAbbreviations.count(word)) return AbbrevKind::Discourse;
+    return AbbrevKind::None;
 }
 
 // Closing quotes that trail a terminator; they belong to the current sentence
@@ -97,6 +118,11 @@ bool isAbbreviationDot(const std::vector<Utf8CodePoint> &points, size_t dot) {
 bool isClosingQuote(int32_t cp) {
     return cp == '"' || cp == '\'' || cp == 0x2019 || cp == 0x201D ||
            cp == 0x300D || cp == 0x300F || cp == 0x00BB || cp == 0x203A;
+}
+
+bool isClosingParen(int32_t cp) {
+    return cp == ')' || cp == ']' || cp == '}' || cp == 0xFF09 ||
+           cp == 0xFF3D || cp == 0xFF5D;
 }
 
 // Full Unicode White_Space property: ASCII separator controls, NEL (U+0085,
@@ -110,6 +136,25 @@ bool isWhitespace(int32_t cp) {
     const utf8proc_category_t cat = utf8proc_category(static_cast<utf8proc_int32_t>(cp));
     return cat == UTF8PROC_CATEGORY_ZS || cat == UTF8PROC_CATEGORY_ZL ||
            cat == UTF8PROC_CATEGORY_ZP;
+}
+
+// After an abbreviation period, skip whitespace and any trailing closing quote
+// or bracket; true when the next real code point starts a capitalized word
+// (Lu/Lt), which reads as a fresh sentence rather than a continuation. A
+// trailing period with nothing after it returns false, so a sentence-ending
+// discourse abbreviation does not split into a bare fragment.
+bool looksLikeSentenceStart(const std::vector<Utf8CodePoint> &points, size_t dot) {
+    size_t j = dot + 1;
+    while (j < points.size()) {
+        const int32_t cp = points[j].value;
+        if (isWhitespace(cp) || isClosingQuote(cp) || isClosingParen(cp)) {
+            ++j;
+            continue;
+        }
+        const utf8proc_category_t cat = utf8proc_category(static_cast<utf8proc_int32_t>(cp));
+        return cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LT;
+    }
+    return false;
 }
 
 }  // namespace
@@ -148,14 +193,24 @@ SentenceBreakResult splitSentences(std::string_view utf8) {
         bool closed = false;
         while (i < points.size()) {
             if (isSentenceTerminator(points[i].value)) {
-                // An abbreviation period (`Dr.`, `Mr.`) does not close the
-                // sentence; keep scanning the token that follows it.
-                if (points[i].value == '.' &&
-                    (isInternalDot(points, i) || isAbbreviationDot(points, i) ||
-                     isDecimalDot(points, i))) {
-                    endIdx = i;
-                    ++i;
-                    continue;
+                if (points[i].value == '.') {
+                    // Internal/decimal dots never close the sentence.
+                    if (isInternalDot(points, i) || isDecimalDot(points, i)) {
+                        endIdx = i;
+                        ++i;
+                        continue;
+                    }
+                    const AbbrevKind kind = classifyAbbreviationDot(points, i);
+                    // Title/connector abbreviations never close the sentence.
+                    // A discourse abbreviation closes only when what follows
+                    // looks like a fresh capitalized sentence.
+                    if (kind == AbbrevKind::Title ||
+                        (kind == AbbrevKind::Discourse &&
+                         !looksLikeSentenceStart(points, i))) {
+                        endIdx = i;
+                        ++i;
+                        continue;
+                    }
                 }
                 closed = true;
                 endIdx = i;
