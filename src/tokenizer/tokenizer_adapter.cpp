@@ -125,23 +125,40 @@ TokenizerError TokenizerAdapter::encode(std::string_view text, bool addSpecialTo
     return TokenizerError::None;
 }
 
+TokenizerAdapter::ProbeTruncationGuard::ProbeTruncationGuard(const TokenizerAdapter &owner)
+    : owner_(owner) {
+    if (!owner.hasTruncation_) return;
+    savedMaxLength_ = owner.maxLength_;
+    savedStrategy_ = owner.activeStrategy_;
+    const int32_t rc = nt_tokenizer_set_truncation(owner.handle_, 0);
+    if (rc != 0) {
+        ok_ = false;
+        return;
+    }
+    owner.hasTruncation_ = false;
+    engaged_ = true;
+}
+
+TokenizerAdapter::ProbeTruncationGuard::~ProbeTruncationGuard() {
+    if (!engaged_) return;
+    const int32_t rc = nt_tokenizer_set_truncation_v2(
+        owner_.handle_, savedMaxLength_, static_cast<int32_t>(savedStrategy_));
+    if (rc == 0) {
+        owner_.hasTruncation_ = true;
+        owner_.activeStrategy_ = savedStrategy_;
+    } else {
+        // Restore failed: leave truncation disabled rather than claiming the
+        // prior state is back in place.
+        owner_.hasTruncation_ = false;
+        owner_.activeStrategy_ = PairTruncationStrategy::LongestFirst;
+    }
+}
+
 TokenizerError TokenizerAdapter::encodeProbe(std::string_view text, bool addSpecialTokens,
                                             TokenizedSequence &out) const {
-    const bool savedHasTruncation = hasTruncation_;
-    const size_t savedMaxLength = maxLength_;
-    const PairTruncationStrategy savedStrategy = activeStrategy_;
-    if (savedHasTruncation) {
-        nt_tokenizer_set_truncation(handle_, 0);
-        hasTruncation_ = false;
-    }
-    const TokenizerError error = encode(text, addSpecialTokens, out);
-    if (savedHasTruncation) {
-        nt_tokenizer_set_truncation_v2(handle_, savedMaxLength,
-                                       static_cast<int32_t>(savedStrategy));
-        hasTruncation_ = true;
-        activeStrategy_ = savedStrategy;
-    }
-    return error;
+    ProbeTruncationGuard guard(*this);
+    if (!guard.ok()) return TokenizerError::EncodeFailed;
+    return encode(text, addSpecialTokens, out);
 }
 
 bool TokenizerAdapter::validatePairLayout(const TokenizedPair &pair) {

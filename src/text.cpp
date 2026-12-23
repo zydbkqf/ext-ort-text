@@ -1903,32 +1903,12 @@ static void ZEND_FASTCALL zendLidDetectSentences(INTERNAL_FUNCTION_PARAMETERS) {
     ortt::ModelBackend *backend = nullptr;
     bool admitted = false;
     try {
-        backend = ruleBackend(getThis(), false);
-        shellCheckNotLoaded(backend);
-        auto state = lidState(backend);
-        if (state == nullptr || state->adapter == nullptr) {
-            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "detectSentences() needs a loaded model");
-        }
         if (Z_TYPE_P(text) != IS_STRING) {
             throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
         }
         std::string textStr(Z_STRVAL_P(text), Z_STRLEN_P(text));
         if (ortt::validateUtf8(textStr) != ortt::OffsetMapStatus::Ok) {
             throw ortt::TextError(ortt::TextErrorCode::InvalidUnicodeInput, "text is not well-formed UTF-8");
-        }
-
-        size_t minLength = state->minLength;
-        bool hasOverride = false;
-        if (options != nullptr) {
-            if (zval *v = zend_hash_str_find(Z_ARRVAL_P(options), "minLength", sizeof("minLength") - 1);
-                v != nullptr && !Z_ISUNDEF_P(v)) {
-                hasOverride = true;
-                if (Z_TYPE_P(v) != IS_LONG || Z_LVAL_P(v) < 0) {
-                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
-                                          "minLength must be a non-negative integer");
-                }
-                minLength = static_cast<size_t>(Z_LVAL_P(v));
-            }
         }
 
         std::vector<ortt::SentenceSpanIn> spans;
@@ -1964,6 +1944,28 @@ static void ZEND_FASTCALL zendLidDetectSentences(INTERNAL_FUNCTION_PARAMETERS) {
             ++segIndex;
         }
         ZEND_HASH_FOREACH_END();
+
+        backend = ruleBackend(getThis(), false);
+        shellCheckNotLoaded(backend);
+
+        auto state = lidState(backend);
+        if (state == nullptr || state->adapter == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "detectSentences() needs a loaded model");
+        }
+
+        size_t minLength = state->minLength;
+        bool hasOverride = false;
+        if (options != nullptr) {
+            if (zval *v = zend_hash_str_find(Z_ARRVAL_P(options), "minLength", sizeof("minLength") - 1);
+                v != nullptr && !Z_ISUNDEF_P(v)) {
+                hasOverride = true;
+                if (Z_TYPE_P(v) != IS_LONG || Z_LVAL_P(v) < 0) {
+                    throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                          "minLength must be a non-negative integer");
+                }
+                minLength = static_cast<size_t>(Z_LVAL_P(v));
+            }
+        }
 
         const ortt::SpanCheck check = ortt::checkSentenceSpans(spans, textStr);
         if (check.error != ortt::SpanCheckError::Ok) {
@@ -3141,6 +3143,11 @@ static std::size_t matcherContentBudget(const ortt::TokenizerAdapter &adapter,
     if (contract.maxSequenceLength == 0) return std::numeric_limits<std::size_t>::max() / 4;
     ortt::TokenizedSequence left, right;
     ortt::TokenizedPair probe;
+    ortt::TokenizerAdapter::ProbeTruncationGuard guard(adapter);
+    if (!guard.ok()) {
+        throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                              "could not disable truncation for pair-budget probe");
+    }
     throwTokenizerError(adapter.encode("x", false, left));
     throwTokenizerError(adapter.encode("y", false, right));
     throwTokenizerError(adapter.encodePair("x", "y", true, probe));

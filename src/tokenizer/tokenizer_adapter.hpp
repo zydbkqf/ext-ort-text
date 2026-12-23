@@ -73,6 +73,29 @@ public:
     static std::unique_ptr<TokenizerAdapter> fromJson(std::string_view json,
                                                       TokenizerError *error = nullptr);
 
+    /* RAII scope that disables any configured truncation for probe encoding and
+     * restores the prior state on leave, including when an exception unwinds.
+     * Truncation lives on the shared handle, so callers must not hold two
+     * adapters over the same tokenizer concurrently. */
+    class ProbeTruncationGuard {
+    public:
+        explicit ProbeTruncationGuard(const TokenizerAdapter &owner);
+        ~ProbeTruncationGuard();
+        ProbeTruncationGuard(const ProbeTruncationGuard &) = delete;
+        ProbeTruncationGuard &operator=(const ProbeTruncationGuard &) = delete;
+
+        /* False only if disabling truncation failed; the probe must not run in
+         * that case, because the handle state could not be trusted. */
+        bool ok() const { return ok_; }
+
+    private:
+        const TokenizerAdapter &owner_;
+        bool ok_ = true;
+        bool engaged_ = false;
+        size_t savedMaxLength_ = 0;
+        PairTruncationStrategy savedStrategy_ = PairTruncationStrategy::LongestFirst;
+    };
+
     TokenizerAdapter(const TokenizerAdapter &) = delete;
     TokenizerAdapter &operator=(const TokenizerAdapter &) = delete;
     ~TokenizerAdapter();
@@ -104,6 +127,8 @@ public:
     size_t vocabSize() const;
 
 private:
+    friend class ProbeTruncationGuard;
+
     explicit TokenizerAdapter(void *handle) : handle_(handle) {}
 
     /** Rejects a pair whose template shape or offsets do not hold. */
