@@ -387,6 +387,72 @@ int main() {
         }
     }
 
+    /* ---- 15-way compound head: pass-through label, mark + capitalize ------ */
+    {
+        const std::string text = "ab";
+        const std::vector<int32_t> wordIds = {0, 0, -1};
+        const std::vector<Utf16Span> offsets = {{0, 1}, {1, 2}, {0, 0}};
+        const std::vector<std::string> compoundLabels = {
+            "OU", "OO", ".O", "!O", ",O", ".U", "!U", ",U",
+            ":O", ";O", ":U", "'O", "-O", "?O", "?U"};
+        const std::vector<int32_t> noMap;  // empty = compound head, no remap
+
+        auto compoundLogits = [](int winner) {
+            std::vector<float> v(45, 0.0f);
+            v[0 * 15 + winner] = 2.0f;
+            v[1 * 15 + winner] = 1.0f;
+            return v;
+        };
+
+        // .U (id 5): period plus capitalize the first letter.
+        auto wPeriodUpper = aggregatePunctRow(compoundLogits(5).data(), 3, 15, wordIds,
+                                              offsets, text, Activation::None,
+                                              NerAggregation::Simple, compoundLabels, noMap);
+        check(wPeriodUpper.size() == 1 && wPeriodUpper[0].labelId == 5 &&
+                  wPeriodUpper[0].label == ".U" && wPeriodUpper[0].mark == "." &&
+                  wPeriodUpper[0].capitalize,
+              "15-way parses .U into period + capitalize");
+
+        // !O (id 3): exclamation mark, keep the case.
+        auto wExcl = aggregatePunctRow(compoundLogits(3).data(), 3, 15, wordIds,
+                                       offsets, text, Activation::None,
+                                       NerAggregation::Simple, compoundLabels, noMap);
+        check(wExcl.size() == 1 && wExcl[0].labelId == 3 && wExcl[0].label == "!O" &&
+                  wExcl[0].mark == "!" && !wExcl[0].capitalize,
+              "15-way parses !O into exclamation without capitalize");
+
+        // OO (id 1): no mark and no capitalize action.
+        auto wNone = aggregatePunctRow(compoundLogits(1).data(), 3, 15, wordIds,
+                                       offsets, text, Activation::None,
+                                       NerAggregation::Simple, compoundLabels, noMap);
+        check(wNone.size() == 1 && wNone[0].labelId == 1 && wNone[0].label == "OO" &&
+                  wNone[0].mark.empty() && !wNone[0].capitalize,
+              "15-way parses OO as a no-op");
+
+        // OU (id 0): capitalize alone, no mark; the raw id 0 must not be treated
+        // as the five-label "none" skip.
+        auto wUpperOnly = aggregatePunctRow(compoundLogits(0).data(), 3, 15, wordIds,
+                                           offsets, text, Activation::None,
+                                           NerAggregation::Simple, compoundLabels, noMap);
+        check(wUpperOnly.size() == 1 && wUpperOnly[0].labelId == 0 &&
+                  wUpperOnly[0].label == "OU" && wUpperOnly[0].mark.empty() &&
+                  wUpperOnly[0].capitalize,
+              "15-way keeps id 0 OU as a capitalize-only action");
+
+        // An unknown compound tag is a contract mismatch, not a silent no-op.
+        bool compoundRejected = false;
+        try {
+            const std::vector<std::string> badLabels = {"XX"};
+            std::vector<float> badLogits(15, 0.0f);
+            badLogits[0] = 2.0f;
+            aggregatePunctRow(badLogits.data(), 1, 1, wordIds, offsets, text,
+                              Activation::None, NerAggregation::Simple, badLabels, noMap);
+        } catch (const ortt::TextError &e) {
+            compoundRejected = e.code() == ortt::TextErrorCode::ModelContractMismatch;
+        }
+        check(compoundRejected, "15-way rejects an unrecognized compound tag");
+    }
+
     /* ---- BIO / BIOES entity merge ---------------------------------------- */
     {
         const std::string input = "abcdefg";  // 7 UTF-16 units

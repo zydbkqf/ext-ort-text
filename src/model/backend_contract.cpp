@@ -296,26 +296,35 @@ void validateTaskContract(BackendContract &c) {
                 throw TextError(TextErrorCode::ConfigInvalid, "scoreMode belongs to task 'rerank' only");
             }
             rejectEmbeddingOutputs(c, task);
-            if (!c.typeIds.empty()) {
-                throw TextError(TextErrorCode::ConfigInvalid,
-                                "task 'punctuation' takes no type ids");
-            }
             static const std::vector<std::string> kPunctLabels =
                 {"none", "comma", "period", "question", "exclamation"};
-            if (c.id2label != kPunctLabels) {
+            static const std::vector<std::string> kCompoundLabels = {
+                "OU", "OO", ".O", "!O", ",O", ".U", "!U", ",U",
+                ":O", ";O", ":U", "'O", "-O", "?O", "?U"};
+            if (c.id2label == kPunctLabels) {
+                if (!c.typeIds.empty()) {
+                    throw TextError(TextErrorCode::ConfigInvalid,
+                                    "task 'punctuation' five-label head takes no type ids");
+                }
+                if (c.punctLabelMap.size() != 5) {
+                    throw TextError(TextErrorCode::ConfigInvalid,
+                                    "task 'punctuation' needs a 5-class labelMap");
+                }
+                for (const int32_t mapped : c.punctLabelMap) {
+                    if (mapped < 0 || mapped >= 5) {
+                        throw TextError(TextErrorCode::ConfigInvalid,
+                                        "labelMap entries must be in the 0..4 label range");
+                    }
+                }
+            } else if (c.id2label == kCompoundLabels) {
+                if (!c.punctLabelMap.empty()) {
+                    throw TextError(TextErrorCode::ConfigInvalid,
+                                    "task 'punctuation' 15-way compound head takes no labelMap");
+                }
+            } else {
                 throw TextError(TextErrorCode::ConfigInvalid,
                                 "task 'punctuation' labels must be the frozen "
-                                "none/comma/period/question/exclamation in order");
-            }
-            if (c.punctLabelMap.size() != 5) {
-                throw TextError(TextErrorCode::ConfigInvalid,
-                                "task 'punctuation' needs a 5-class labelMap");
-            }
-            for (const int32_t mapped : c.punctLabelMap) {
-                if (mapped < 0 || mapped >= 5) {
-                    throw TextError(TextErrorCode::ConfigInvalid,
-                                    "labelMap entries must be in the 0..4 label range");
-                }
+                                "none/comma/period/question/exclamation or the 15 compound tags");
             }
             break;
         }
@@ -629,9 +638,10 @@ void validateContractOutputs(BackendContract &c, zval *sessionZ) {
             requireFloat(o, "punctuation logits");
             requireRank(o, 3, "punctuation logits");
             const int64_t classes = o.shape[2];
-            if (classes > 0 && static_cast<size_t>(classes) != 5) {
+            if (classes > 0 && !c.id2label.empty() &&
+                c.id2label.size() != static_cast<size_t>(classes)) {
                 throw TextError(TextErrorCode::ModelContractMismatch,
-                                "punctuation logits must carry the 5 raw classes");
+                                "punctuation id2label length does not match the model's class count");
             }
             break;
         }

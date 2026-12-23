@@ -90,9 +90,9 @@ struct BackendContract {
 
     std::vector<std::string> id2label;
 
-    // Punctuator: raw model class id -> frozen 5-label contract id. The model
-    // emits 5 punctuation classes; the winner is remapped through this table
-    // before the label name is read.
+    // Punctuator: raw model class id -> frozen 5-label contract id. Non-empty on
+    // the five-label path; empty selects the 15-way compound head, which passes
+    // the raw winner through without a remap.
     std::vector<int32_t> punctLabelMap;
 
     // Dependency parser label tables: relation labels and UPOS labels, indexed

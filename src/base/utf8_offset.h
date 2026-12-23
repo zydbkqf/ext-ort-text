@@ -85,6 +85,9 @@ public:
 
     std::string_view slice(int32_t start, int32_t end) const;
 
+    /* Byte offset of UTF-16 unit `unit` in the source UTF-8 text. */
+    size_t byteOffset(int32_t unit) const;
+
 private:
     std::string_view utf8_;
     std::vector<size_t> bytes_;

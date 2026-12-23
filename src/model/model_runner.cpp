@@ -439,9 +439,9 @@ std::vector<std::vector<WordPrediction>> runPunctuator(zval *sessionZ, const Bac
         const size_t rows = static_cast<size_t>(logits.shape[0]);
         const size_t sequence = static_cast<size_t>(logits.shape[1]);
         const size_t classes = static_cast<size_t>(logits.shape[2]);
-        if (classes != 5) {
+        if (classes != contract.id2label.size()) {
             throw TextError(TextErrorCode::ModelContractMismatch,
-                            "punctuation logits must have exactly 5 raw classes");
+                            "punctuation logits class axis does not match the configured label set");
         }
         const float *data = readFloat(logits, "punctuation logits");
         if (rows != part.batchSize || sequence != part.seqLength) {

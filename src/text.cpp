@@ -49,6 +49,7 @@ extern "C" {
 #include "base/asset_path.h"
 #include "base/sha256.h"
 #include "base/utf8_offset.h"
+#include "utf8proc.h"
 #include "base/grapheme.h"
 #include "base/sentence_spans.h"
 #include "base/word_splitter.h"
@@ -3616,20 +3617,49 @@ namespace {
 const char *kPunctMark[] = {"", ",", ".", "?", "!"};
 
 struct PunctEdit {
-    int32_t position = 0;
+    int32_t position = 0;   // mark insertion point (word end), UTF-16 units
+    int32_t start = 0;      // word start, UTF-16 units, capitalize anchor
     std::string mark;
     std::string label;
+    bool capitalize = false;
 };
+
+// Upper-case the first code point of the word anchored at UTF-16 unit `start`.
+void capitalizeFirstAt(std::string &text, int32_t utf16Start) {
+    if (utf16Start < 0) return;
+    ortt::Utf16ByteIndex idx(text);
+    if (utf16Start >= idx.unitCount()) return;
+    size_t bytePos = idx.byteOffset(utf16Start);
+    ortt::Utf8CodePoint cp;
+    if (!ortt::nextUtf8CodePoint(text, bytePos, cp, 0)) return;
+    utf8proc_uint8_t encoded[4];
+    const utf8proc_ssize_t written = utf8proc_encode_char(
+        utf8proc_toupper(static_cast<utf8proc_int32_t>(cp.value)), encoded);
+    if (written <= 0) return;
+    text.replace(cp.byteStart, cp.byteEnd - cp.byteStart,
+                 reinterpret_cast<const char *>(encoded), static_cast<size_t>(written));
+}
 }  // namespace
 
 void fillPunctuation(zval *returnValue,
                      const std::vector<std::vector<ortt::WordPrediction>> &rows,
-                     const std::string &source) {
+                     const std::string &source, bool compound) {
     std::vector<PunctEdit> edits;
     if (!rows.empty()) {
         for (const auto &word : rows[0]) {
-            if (word.labelId <= 0) continue;  // none carries no punctuation
-            edits.push_back({word.end, kPunctMark[word.labelId], word.label});
+            PunctEdit edit;
+            edit.start = word.start;
+            edit.position = word.end;
+            edit.label = word.label;
+            if (compound) {
+                edit.mark = word.mark;
+                edit.capitalize = word.capitalize;
+                if (edit.mark.empty() && !edit.capitalize) continue;
+            } else {
+                if (word.labelId <= 0) continue;  // none carries no punctuation
+                edit.mark = kPunctMark[word.labelId];
+            }
+            edits.push_back(std::move(edit));
         }
     }
     std::stable_sort(edits.begin(), edits.end(),
@@ -3654,6 +3684,12 @@ void fillPunctuation(zval *returnValue,
     const std::string_view tail = units.slice(cursor, static_cast<int32_t>(utf16End));
     text.append(tail.data(), tail.size());
 
+    // Marks are inserted after their word, so the word-start anchor offset is
+    // unchanged by the insertions; apply the capitalization on the assembled text.
+    for (const auto &edit : edits) {
+        if (edit.capitalize) capitalizeFirstAt(text, edit.start);
+    }
+
     array_init(returnValue);
     add_assoc_stringl_ex(returnValue, "text", 4, text.c_str(), text.size());
     zval editArr;
@@ -3664,6 +3700,9 @@ void fillPunctuation(zval *returnValue,
         add_assoc_long_ex(&item, "position", 8, edit.position);
         add_assoc_stringl_ex(&item, "text", 4, edit.mark.c_str(), edit.mark.size());
         add_assoc_stringl_ex(&item, "label", 5, edit.label.c_str(), edit.label.size());
+        if (compound) {
+            add_assoc_bool_ex(&item, "capitalize", 10, edit.capitalize ? 1 : 0);
+        }
         add_next_index_zval(&editArr, &item);
     }
     add_assoc_zval_ex(returnValue, "edits", 5, &editArr);
@@ -3697,7 +3736,7 @@ static void ZEND_FASTCALL zendPunctuatorRestore(INTERNAL_FUNCTION_PARAMETERS) {
         ortt::IdBatch batch =
             buildTextBatch(*state->adapter, contract, list, contract.prefixDefault, true);
         auto rows = ortt::runPunctuator(backend->sessionRef(), contract, batch);
-        fillPunctuation(return_value, rows, source);
+        fillPunctuation(return_value, rows, source, contract.punctLabelMap.empty());
         backend->state().releaseRun();
     } catch (...) {
         if (backend != nullptr && admitted) backend->state().releaseRun();

@@ -201,6 +201,12 @@ std::string_view Utf16ByteIndex::slice(int32_t start, int32_t end) const {
     return utf8_.substr(bytes_[begin], bytes_[finish] - bytes_[begin]);
 }
 
+size_t Utf16ByteIndex::byteOffset(int32_t unit) const {
+    if (unit < 0) unit = 0;
+    const size_t totalUnits = bytes_.size() - 1;
+    return bytes_[std::min<size_t>(static_cast<size_t>(unit), totalUnits)];
+}
+
 std::string utf8SliceUtf16(std::string_view utf8, int32_t start, int32_t end) {
     return std::string(Utf16ByteIndex(utf8).slice(start, end));
 }

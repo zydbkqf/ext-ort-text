@@ -121,6 +121,20 @@ echo "punct labels order: ", rejects(new Punctuator(), [
     "labels" => ["comma", "none", "period", "question", "exclamation"], "labelMap" => [3, 4, 1, 0, 2],
 ]), "\n";
 
+// The 15-way compound head takes no labelMap; a map on the compound set is rejected.
+$compoundLabels = ["OU", "OO", ".O", "!O", ",O", ".U", "!U", ",U",
+                   ":O", ";O", ":U", "'O", "-O", "?O", "?U"];
+echo "punct compound with map: ", rejects(new Punctuator(), [
+    "model" => "/tmp/x.onnx", "inputs" => $inputs,
+    "labels" => $compoundLabels, "labelMap" => [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+]), "\n";
+
+// A label set that matches neither the five frozen tags nor the 15 compound tags is rejected.
+echo "punct labels unknown: ", rejects(new Punctuator(), [
+    "model" => "/tmp/x.onnx", "inputs" => $inputs,
+    "labels" => ["A", "B"],
+]), "\n";
+
 // rewriter needs a declared vocabulary.
 echo "rewriter no vocab: ", rejects(new Rewriter(), [
     "model" => "/tmp/x.onnx",
@@ -162,6 +176,8 @@ punct map out of range: CONFIG_INVALID
 punct with typeIds: CONFIG_INVALID
 punct labels mismatch: CONFIG_INVALID
 punct labels order: CONFIG_INVALID
+punct compound with map: CONFIG_INVALID
+punct labels unknown: CONFIG_INVALID
 rewriter no vocab: CONFIG_INVALID
 rewriter no specials: CONFIG_INVALID
 rewriter start==eos: CONFIG_INVALID

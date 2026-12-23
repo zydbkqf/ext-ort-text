@@ -361,20 +361,24 @@ No ABI handle or borrowed pointer survives the call.
   restored. This checkpoint does not predict `EXLAMATIONMARK` on natural input,
   so the real-model PHPT does not cover that class's prediction ability; the
   raw-to-contract mapping and the `labelId → '!'` assembly are covered by the
-  engine harness with synthetic logits. A sweep of public English checkpoints
-  found no five-class model that activates the exclamation class on natural
-  input; the public models that do emit `!` use a heterogeneous 15-way
-  punctuation + capitalization head (labels like `!O`/`!U`), which this frozen
-  five-tag contract does not decode. Supporting that head is an independent
-  engine/contract extension (15-way label decoding plus a capitalization
-  restore), not a drop-in asset swap; training or fine-tuning a five-class
-  checkpoint is the alternative asset path.
+  engine harness with synthetic logits.
+
+  A second Punctuator label set is the 15-way joint punctuation + capitalization
+  head (`felflare/bert-restore-punctuation`). Its `labels` are the 15 compound
+  tags in order `OU, OO, .O, !O, ,O, .U, !U, ,U, :O, ;O, :U, 'O, -O, ?O, ?U`,
+  and no `labelMap` is supplied: the raw winner passes through directly. The
+  first character is the mark (`O` = none), the trailing `O` keeps the case and
+  `U` capitalizes the word's first letter. A compound tag may carry a mark and a
+  capitalize action together.
+
   Pure-punctuation and whitespace tokens are existing text structure, not words
   to recover a mark after: they are skipped, so a punctuation already present in
   the input is never doubled by a new insertion. `restore(text)` returns
-  `{text, edits: [{position, text, label}]}`; each edit's `position` is the word
-  end as a UTF-16 code-unit offset, `text` is the inserted mark (`,`, `.`,
-  `?`, `!`), and `label` is the contract tag. Existing spaces, line breaks and
+  `{text, edits: [{position, text, label, capitalize?}]}`; each edit's `position`
+  is the word end as a UTF-16 code-unit offset, `text` is the inserted mark (`,`,
+  `.`, `?`, `!`, `:`, `;`, `'`, `-`), and `label` is the tag. The 15-way head
+  additionally emits `capitalize` (boolean), which upper-cases that word's first
+  letter; the five-label path omits the field. Existing spaces, line breaks and
   punctuation are preserved verbatim — only new marks are inserted. This is a
   word-level WordPiece aggregation; it is not a universal punctuation-recovery
   contract.
@@ -501,12 +505,15 @@ The NLI three columns map by label name (`entailment` / `neutral` /
   `X != Y` closes the prior entity and opens a new one; an unclosed B/I run
   finishes at the sequence end; entities never span padding or unmapped
   special positions.
-- **Punctuator labels:** the five contract tags are frozen and must match by
-  name and order: `none`, `comma`, `period`, `question`, `exclamation`; renaming
-  or reordering them is rejected at load. The raw 5-class winner is remapped
-  through `labelMap` before the label name is read, so a raw class can collapse
-  to `none`. A `none` prediction produces no edit; other tags insert one mark
-  (`,` `.` `?` `!`) at the word's end offset.
+- **Punctuator labels:** two accepted label sets. The five-label contract tags are
+  frozen and must match by name and order: `none`, `comma`, `period`, `question`,
+  `exclamation`; renaming or reordering them is rejected at load. The raw 5-class
+  winner is remapped through `labelMap` before the label name is read, so a raw
+  class can collapse to `none`. A `none` prediction produces no edit; other tags
+  insert one mark (`,` `.` `?` `!`) at the word's end offset. The 15-way compound
+  set uses the 15 tags `OU, OO, .O, !O, ,O, .U, !U, ,U, :O, ;O, :U, 'O, -O, ?O,
+  ?U` with no `labelMap`; the compound tag is parsed into a mark and an optional
+  `capitalize` action, and an unknown compound tag is rejected at load.
 
 ## Load contract
 

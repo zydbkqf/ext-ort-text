@@ -24,6 +24,41 @@ bool isWordPosition(int32_t wordId, const Utf16Span &span) {
     return wordId >= 0 && span.start >= 0 && span.end > span.start;
 }
 
+struct CompoundPunct {
+    std::string mark;
+    bool capitalize = false;
+    bool valid = false;
+};
+
+// 15-way compound labels (felflare/bert-restore-punctuation), id 0..14. First
+// char is the mark (`O` = none), trailing `O` keeps the case, `U` capitalizes.
+struct CompoundEntry {
+    const char *label;
+    const char *mark;
+    bool capitalize;
+};
+
+const CompoundEntry kCompoundPunctLabels[] = {
+    {"OU", "", true},   {"OO", "", false},  {".O", ".", false},
+    {"!O", "!", false}, {",O", ",", false}, {".U", ".", true},
+    {"!U", "!", true},  {",U", ",", true},  {":O", ":", false},
+    {";O", ";", false}, {":U", ":", true},  {"'O", "'", false},
+    {"-O", "-", false}, {"?O", "?", false}, {"?U", "?", true},
+};
+
+CompoundPunct parseCompoundPunctLabel(const std::string &label) {
+    for (const CompoundEntry &entry : kCompoundPunctLabels) {
+        if (label == entry.label) {
+            CompoundPunct parsed;
+            parsed.mark = entry.mark;
+            parsed.capitalize = entry.capitalize;
+            parsed.valid = true;
+            return parsed;
+        }
+    }
+    return CompoundPunct{};
+}
+
 }  // namespace
 
 std::vector<WordPrediction> aggregateRow(
@@ -116,7 +151,7 @@ std::vector<WordPrediction> aggregatePunctRow(
     if (classes == 0) {
         throw TextError(TextErrorCode::InferenceFailed, "punctuation logits have an empty class axis");
     }
-    if (labelMap.size() != classes) {
+    if (!labelMap.empty() && labelMap.size() != classes) {
         throw TextError(TextErrorCode::ModelContractMismatch,
                         "punctuation labelMap size does not match the class axis");
     }
@@ -146,15 +181,31 @@ std::vector<WordPrediction> aggregatePunctRow(
         for (size_t c = 1; c < classes; ++c) {
             if (scores[c] > scores[best]) best = c;
         }
-        const int32_t contractId = labelMap[best];
         WordPrediction word;
-        word.labelId = contractId;
         word.score = scores[best];
-        if (contractId < static_cast<int32_t>(id2label.size())) word.label = id2label[contractId];
         word.start = offsets[run.first].start;
         word.end = offsets[run.last].end;
         word.text = std::string(units.slice(word.start, word.end));
         word.breakBefore = pendingBreak;
+        if (labelMap.empty()) {
+            // 15-way compound head: raw winner passes through, compound label is
+            // parsed into a mark and an optional capitalize action.
+            word.labelId = static_cast<int32_t>(best);
+            if (best < id2label.size()) word.label = id2label[best];
+            const CompoundPunct compound = parseCompoundPunctLabel(word.label);
+            if (!compound.valid) {
+                throw TextError(TextErrorCode::ModelContractMismatch,
+                                "punctuation compound label is not a recognized 15-way tag");
+            }
+            word.mark = compound.mark;
+            word.capitalize = compound.capitalize;
+        } else {
+            const int32_t contractId = labelMap[best];
+            word.labelId = contractId;
+            if (contractId < static_cast<int32_t>(id2label.size())) {
+                word.label = id2label[contractId];
+            }
+        }
         words.push_back(std::move(word));
         run = WordRun();
         pendingBreak = false;

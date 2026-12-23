@@ -22,6 +22,12 @@ struct WordPrediction {
     int32_t labelId = 0;
     std::string label;
     float score = 0.0f;
+    // Punctuator mark recovered after this word (empty when no mark). Only the
+    // 15-way compound head populates it directly; the five-label path resolves
+    // its mark from the contract id at assembly time.
+    std::string mark;
+    // 15-way compound head: capitalize the first letter of this word.
+    bool capitalize = false;
     // True when an unmapped token (special token / padding) separated this word
     // from the previous one; entity decoding must not join the two across it.
     bool breakBefore = false;
@@ -49,8 +55,11 @@ std::vector<WordPrediction> aggregateRow(
     const std::vector<std::string> &id2label);
 
 /*
- * Punctuator aggregation: the winner over the raw 5 classes is remapped through
- * `labelMap` to the frozen 5-label contract id before the label name is read.
+ * Punctuator aggregation. When `labelMap` is non-empty the winner over the raw
+ * classes is remapped through it to the frozen five-label contract id. When it
+ * is empty the 15-way compound head is used: the raw winner passes through, the
+ * compound label is parsed into a mark and an optional capitalize action, and no
+ * `labelMap` remap applies.
  */
 std::vector<WordPrediction> aggregatePunctRow(
     const float *logits, size_t sequence, size_t classes,

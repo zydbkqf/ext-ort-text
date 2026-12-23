@@ -176,6 +176,24 @@
       }
     }
   },
+  "punct_felflare15": {
+    "source": "felflare/bert-restore-punctuation (ONNX: olegphenomenon/bert-restore-punctuation-onnx)",
+    "notes": "English bert-base-uncased joint punctuation + capitalization token-classification model, 15 compound labels. Label order 0..14: OU, OO, .O, !O, ,O, .U, !U, ,U, :O, ;O, :U, 'O, -O, ?O, ?U. First char is the punctuation mark (`O` = no mark), trailing char is the case action (`O` = keep, `U` = capitalize the first letter). This 15-way head is a second Punctuator label set alongside the frozen five-label contract: the compound labels pass through without a `labelMap` remap, and each prediction carries an optional `capitalize` action. WordPiece word-level aggregation and UTF-16 edit offsets match the five-label path.",
+    "assets": {
+      "model": {
+        "path": "real-backlog/punct_felflare15/model_quantized.onnx",
+        "sha256": "b80dc24b0744af96eafd426a1f396388923b9c9a7bff5e261a429c35f34be6c9"
+      },
+      "config": {
+        "path": "real-backlog/punct_felflare15/config.json",
+        "sha256": "206b51b1fd208906c60f5bcd55a305640dd15405277a8d30174b3dae7c552416"
+      },
+      "tokenizer": {
+        "path": "real-backlog/punct_felflare15/tokenizer.json",
+        "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+      }
+    }
+  },
   "rewriter_gec_t5": {
     "source": "Unbabel/gec-t5_small",
     "notes": "English GEC sentence-rewrite seq2seq (T5-small, encoder-decoder). Two int8 dynamically quantized graphs: encoder takes `input_ids`/`attention_mask` int64 and returns encoder hidden states; decoder takes `decoder_input_ids` int64 + `encoder_hidden_states` float32 and returns logits `[1,D,32128]`. No past KV cache: the decoder re-runs the whole prefix each greedy step. Special tokens from config: decoderStart=0, eos=1, pad=0, vocabSize=32128, d_model=512. Exported fp32 then dynamically quantized to int8 (MatMul+Gather); a 10-sentence probe matched the fp32 pair on every decoded id. This fixture backs the Rewriter engine (#350): encoder/decoder sessions, greedy decode, eos/maxNewTokens stop, memory-budget guard and trailing-ellipsis guard.",
