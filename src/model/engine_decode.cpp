@@ -414,14 +414,12 @@ std::vector<DecodedEntity> decodeEntities(
 
 std::string assemblePunctuationText(std::string_view source,
                                     const std::vector<PunctAssemblyEdit> &edits) {
-    // Capitalize on the pristine source copy first: anchors are source offsets
-    // and the upper mapping is length-preserving, so every start stays valid
-    // before any mark is inserted. A mark after an earlier word would otherwise
-    // push a later word's start off its first letter.
-    std::string text(source);
     // Capitalize on the pristine source copy first: anchors are source offsets.
-    // Process starts in descending order so a length-changing upper mapping at a
-    // later position cannot shift an earlier anchor.
+    // A case change may alter the UTF-8 byte length, so starts are processed in
+    // descending order to protect earlier anchors that have not been handled
+    // yet. Marks are inserted only after capitalization, so an earlier mark
+    // never pushes a later word's capitalize anchor off its first letter.
+    std::string text(source);
     std::vector<const PunctAssemblyEdit *> capitalized;
     capitalized.reserve(edits.size());
     for (const auto &edit : edits) {

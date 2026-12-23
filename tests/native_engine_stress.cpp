@@ -38,11 +38,21 @@
 #include "rewrite/rewrite_guard.h"
 #include "rewrite/rewrite_profile.h"
 #include "model/model_runner.h"
+#include "tokenizer/tokenizer_adapter.hpp"
 #include "utf8proc.h"
 
-// The Zend bridge adapter is not linked into this Zend-free harness.  The
-// runner's zval entry points are never called here, so a null placeholder only
-// satisfies the link; tests inject a fake SessionExecutor instead.
+// Controllable tokenizer ABI stub state (defined in tokenizer_abi_stub.cpp).
+extern int g_abi_stub_v2_fail_first;
+extern int g_abi_stub_v2_calls;
+extern int g_abi_stub_v2_restore_calls;
+extern size_t g_abi_stub_v2_max_length;
+extern int32_t g_abi_stub_v2_strategy;
+extern int g_abi_stub_set_calls;
+extern int g_abi_stub_v2_installed;
+
+// The runner's zval entry points are never called here, so a null placeholder
+// only satisfies the link; tests inject a fake SessionExecutor instead. The
+// tokenizer adapter is linked against the ABI stub in tokenizer_abi_stub.cpp.
 std::unique_ptr<ortt::SessionExecutor> ortt::makeBridgeExecutor(zval *) {
     return nullptr;
 }
@@ -471,6 +481,108 @@ int main() {
         both.push_back({3, 5, "", true});
         const std::string bothOut = ortt::assemblePunctuationText("ab cd", both);
         check(bothOut == "Ab. Cd", "punct assembly capitalizes both words across a mark");
+
+        // A non-BMP character (surrogate pair) sits inside the first word; the
+        // UTF-16 anchors must still land correctly across the pair.
+        std::vector<ortt::PunctAssemblyEdit> astr;
+        astr.push_back({0, 3, ".", false});
+        astr.push_back({4, 7, "", true});
+        const std::string astrOut = ortt::assemblePunctuationText("a😀 bcd", astr);
+        check(astrOut == "a😀. Bcd",
+              "punct assembly keeps offsets across a non-BMP surrogate pair");
+
+        // The leading non-BMP code point has no uppercase mapping; it must be
+        // preserved byte-for-byte instead of being damaged by the case pass.
+        std::vector<ortt::PunctAssemblyEdit> bmp;
+        bmp.push_back({0, 4, ".", true});
+        bmp.push_back({5, 7, "", true});
+        const std::string bmpOut = ortt::assemblePunctuationText("😀bc de", bmp);
+        check(bmpOut == "😀bc. De",
+              "non-BMP leading code point survives capitalize without byte damage");
+    }
+
+    /* ---- ProbeTruncationGuard restore/retry against the ABI stub ---- */
+    {
+        auto resetStub = []() {
+            g_abi_stub_v2_fail_first = 0;
+            g_abi_stub_v2_calls = 0;
+            g_abi_stub_v2_restore_calls = 0;
+            g_abi_stub_v2_max_length = 0;
+            g_abi_stub_v2_strategy = -1;
+            g_abi_stub_set_calls = 0;
+            g_abi_stub_v2_installed = 0;
+        };
+        auto makeAdapter = [](bool withTruncation) {
+            ortt::TokenizerError err = ortt::TokenizerError::None;
+            auto adapter = ortt::TokenizerAdapter::fromJson("{}", &err);
+            check(err == ortt::TokenizerError::None, "stub adapter builds");
+            if (withTruncation) {
+                adapter->setTruncation(16, ortt::PairTruncationStrategy::OnlySecond);
+            }
+            return adapter;
+        };
+
+        // 1. First restore succeeds: the prior truncation is re-installed.
+        resetStub();
+        {
+            auto a = makeAdapter(true);
+            ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
+            check(guard.ok(), "guard engages on a configured truncation");
+            check(guard.restore(), "guard restore succeeds on first attempt");
+            check(a->hasTruncation(), "truncation re-enabled after successful restore");
+            check(g_abi_stub_v2_strategy == 1, "restore installs the saved strategy");
+        }
+
+        // 2. First restore fails: the caller sees failure and local truncation
+        //    is left off rather than reported as restored.
+        resetStub();
+        g_abi_stub_v2_fail_first = 2;
+        {
+            auto a = makeAdapter(true);
+            ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
+            check(!guard.restore(), "guard restore reports the first failure");
+            check(!a->hasTruncation(), "local truncation stays off after failed restore");
+        }
+
+        // 3. First restore fails, destructor retry succeeds: prior config is back.
+        resetStub();
+        g_abi_stub_v2_fail_first = 1;
+        {
+            auto a = makeAdapter(true);
+            {
+                ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
+                check(!guard.restore(), "explicit restore loses on the first attempt");
+            }
+            check(a->hasTruncation(), "destructor retry restores truncation");
+            check(a->activeStrategy() == ortt::PairTruncationStrategy::OnlySecond,
+                  "destructor retry restores the saved strategy");
+            check(g_abi_stub_v2_restore_calls == 2, "destructor retries the restore once");
+            check(g_abi_stub_v2_max_length == 16, "retry restores the saved max length");
+        }
+
+        // 4. Persistent failure: both attempts fail and truncation stays off.
+        resetStub();
+        g_abi_stub_v2_fail_first = 2;
+        {
+            auto a = makeAdapter(true);
+            {
+                ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
+                check(!guard.restore(), "first restore fails on persistent loss");
+            }
+            check(!a->hasTruncation(), "truncation stays off after two restore failures");
+            check(g_abi_stub_v2_restore_calls == 2, "restore attempted twice on persistent failure");
+        }
+
+        // 5. No configured truncation: the guard is a no-op and makes no ABI call.
+        resetStub();
+        {
+            auto a = makeAdapter(false);
+            ortt::TokenizerAdapter::ProbeTruncationGuard guard(*a);
+            check(guard.ok(), "guard is a no-op without configured truncation");
+            check(guard.restore(), "no-op guard restore reports success");
+            check(g_abi_stub_set_calls == 0 && g_abi_stub_v2_calls == 0,
+                  "no truncation ABI call without configured truncation");
+        }
     }
 
     /* ---- BIO / BIOES entity merge ---------------------------------------- */

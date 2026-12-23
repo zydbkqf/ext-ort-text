@@ -143,14 +143,15 @@ bool TokenizerAdapter::ProbeTruncationGuard::restore() {
     if (!engaged_ || restored_) return true;
     const int32_t rc = nt_tokenizer_set_truncation_v2(
         owner_.handle_, savedMaxLength_, static_cast<int32_t>(savedStrategy_));
-    restored_ = true;
     if (rc == 0) {
         owner_.hasTruncation_ = true;
         owner_.activeStrategy_ = savedStrategy_;
+        restored_ = true;
         return true;
     }
     // Restore failed: leave truncation disabled rather than claiming the prior
-    // state is back in place.
+    // state is back in place. The destructor retries this once more; on a second
+    // failure truncation stays disabled.
     owner_.hasTruncation_ = false;
     owner_.activeStrategy_ = PairTruncationStrategy::LongestFirst;
     return false;

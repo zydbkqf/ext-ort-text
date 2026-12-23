@@ -133,6 +133,9 @@ public:
 
     size_t vocabSize() const;
 
+    bool hasTruncation() const { return hasTruncation_; }
+    PairTruncationStrategy activeStrategy() const { return activeStrategy_; }
+
 private:
     friend class ProbeTruncationGuard;
 

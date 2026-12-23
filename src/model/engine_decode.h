@@ -82,9 +82,10 @@ struct PunctAssemblyEdit {
 /*
  * Assemble the restored text from the source and its punctuator edits.
  * Capitalization is applied on the pristine source copy first (anchors are
- * source offsets and the upper mapping is length-preserving), then marks are
- * inserted after their words; a mark after an earlier word never shifts a later
- * word's capitalize anchor.
+ * source offsets; starts are handled in descending order so a length-changing
+ * case mapping cannot shift an earlier anchor), then marks are inserted after
+ * their words; a mark after an earlier word never shifts a later word's
+ * capitalize anchor.
  */
 std::string assemblePunctuationText(std::string_view source,
                                     const std::vector<PunctAssemblyEdit> &edits);

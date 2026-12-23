@@ -262,6 +262,7 @@
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>
    <file name="tests/native_engine_stress.cpp" role="test"/>
+   <file name="tests/tokenizer_abi_stub.cpp" role="test"/>
    <file name="tests/fixtures/real_fixture_helper.php" role="test"/>
    <file name="tests/fixtures/gen_text_contract.py" role="test"/>
    <file name="tests/fixtures/gen_paradigm.py" role="test"/>

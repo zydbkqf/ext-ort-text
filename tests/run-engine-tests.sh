@@ -49,6 +49,8 @@ src/rewrite/rewrite_decode.cpp \
 src/rewrite/rewrite_guard.cpp \
 src/rewrite/rewrite_profile.cpp \
 src/tokenizer/tokenizer_error.cpp \
+src/tokenizer/tokenizer_adapter.cpp \
+tests/tokenizer_abi_stub.cpp \
 src/capability_report.cpp \
 src/text_error.cpp"
 
