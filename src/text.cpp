@@ -2440,7 +2440,7 @@ static void ZEND_FASTCALL zendInflectorUnload(INTERNAL_FUNCTION_PARAMETERS) {
 }
 
 /* ---- Model *Ids() entry points ----------------------------------------
- * The batch is parsed and validated here (strict §6 contract), then handed to
+ * The batch is parsed and validated here (strict contract), then handed to
  * the per-task runner.  Admission and release stay in this shared path so
  * every task follows the same single-flight lifecycle. */
 

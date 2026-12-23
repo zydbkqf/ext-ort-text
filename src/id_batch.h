@@ -1,5 +1,5 @@
 /*
- * Strict *Ids() batch validation (P0 contract, §6).  The C++ layer owns the
+ * Strict *Ids() batch validation (P0 contract).  The C++ layer owns the
  * rectangular layout and range/order checks; the Zend layer parses zval types
  * strictly (packed array, PHP integer only) before values reach here.
  *

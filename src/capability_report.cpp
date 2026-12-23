@@ -14,7 +14,7 @@ namespace ortt::capability {
 
 namespace {
 
-// Severity order (reference §9.5): failed-permanent > failed-retryable >
+// Severity order: failed-permanent > failed-retryable >
 // unverified > verified. Encoded as a number so "most severe wins" is one
 // comparison instead of a chain of ifs that can disagree with itself.
 int severity(Verification value) {

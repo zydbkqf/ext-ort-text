@@ -146,7 +146,7 @@ void rejectEmbeddingOutputs(const BackendContract &c, const char *task) {
     }
 }
 
-/* §3.4 / §8.6: every task-input/output combination that the contract forbids
+/* Every task-input/output combination that the contract forbids
  * is rejected here, not guessed at run time. */
 void validateTaskContract(BackendContract &c) {
     if (c.maxBatchSize < 1) {

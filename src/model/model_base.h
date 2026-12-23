@@ -1,7 +1,7 @@
 /*
  * Shared backend shell for P0 model objects.  Owns the single-flight state
  * machine, the five-dimension capability registry, and a strong reference to
- * the core Session zval (§3.2: while the Text object holds it, the Session
+ * the core Session zval (while the Text object holds it, the Session
  * stays alive; the caller releasing its own variable does not destruct it).
  *
  * The concrete run/head decoding lives in per-task backends; this base only

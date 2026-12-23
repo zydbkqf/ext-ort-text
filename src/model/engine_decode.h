@@ -60,7 +60,7 @@ std::vector<WordPrediction> aggregatePunctRow(
     const std::vector<std::string> &id2label,
     const std::vector<int32_t> &labelMap);
 
-/* Turn word-level labels into entities (§8.11).  `scheme` selects the tag
+/* Turn word-level labels into entities.  `scheme` selects the tag
  * alphabet: BIOES honors E/S boundaries, BIO folds E into a continuation and
  * S into a new open. Illegal transitions such as `O → I-X` open a new entity
  * instead of being dropped; an unmatched `E-X` emits on its own. */

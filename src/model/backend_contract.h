@@ -145,7 +145,7 @@ struct BackendContract {
 
 /* Parse the PHP config array into a contract.  Throws TextError(CONFIG_INVALID)
  * on a self-contradictory config, and applies the task-level cross-checks
- * (§3.4 / §8.6) against the supplied task. */
+ * against the supplied task. */
 BackendContract parseBackendContract(zval *config, TaskKind task);
 
 /* Resolve the declared inputs against the session metadata at load once:

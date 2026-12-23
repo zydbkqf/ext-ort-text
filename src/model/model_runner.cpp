@@ -98,7 +98,7 @@ IdBatch sliceBatch(const IdBatch &src, size_t begin, size_t count) {
     return out;
 }
 
-/* §3.12: chunking is the runner's own business; BATCH_TOO_LARGE never escapes
+/* Chunking is the runner's own business; BATCH_TOO_LARGE never escapes
  * this layer. A maxBatchSize of 0 falls back to one row per chunk. */
 size_t chunkSize(const BackendContract &contract) {
     return contract.maxBatchSize == 0 ? 1 : contract.maxBatchSize;

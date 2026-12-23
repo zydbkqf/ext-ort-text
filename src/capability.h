@@ -1,5 +1,5 @@
 /*
- * Internal capability registry (P0, §4.2).  One query entry point, but the
+ * Internal capability registry.  One query entry point, but the
  * state is recorded per dimension instead of collapsed into a single
  * available/unavailable boolean, so error codes and diagnostics are not lost.
  * The public capabilities()/availableComponents() surface is deferred to P2

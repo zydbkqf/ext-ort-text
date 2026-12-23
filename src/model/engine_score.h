@@ -20,7 +20,7 @@ struct RankedScore {
 };
 
 /*
- * §3.4 score transform. `C == 1` covers `logit` / `sigmoid`, `C == 2` covers
+ * Score transform. `C == 1` covers `logit` / `sigmoid`, `C == 2` covers
  * `softmax1`; a NaN result means the width and scoreMode disagree, which the
  * runner turns into MODEL_CONTRACT_MISMATCH.  For `softmax1`, `positiveClass`
  * is the positive-class index (the runner resolves the default of 1).

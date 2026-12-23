@@ -1,5 +1,5 @@
 /*
- * Single-flight object state machine (P0 contract, §7.1 of the plan):
+ * Single-flight object state machine (P0 contract):
  * Unloaded -> Loading -> Loaded -> Unloading -> Unloaded.
  *
  * One load/run/unload at a time per object; concurrent callers get a state
