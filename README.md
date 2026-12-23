@@ -68,7 +68,7 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 
 | Class | Kind | P0 entry points |
 | --- | --- | --- |
-| `Encoder` | model | `load`, `isLoaded`, `unload`, `encodeIds`, `encode` |
+| `Encoder` | model | `load`, `isLoaded`, `unload`, `encodeIds`, `encode`, `similarity` |
 | `Classifier` | model | `load`, `isLoaded`, `unload`, `classifyIds`, `classify` |
 | `Ner` | model | `load`, `isLoaded`, `unload`, `extractEntitiesIds`, `extractEntities` |
 | `Pos` | model | `load`, `isLoaded`, `unload`, `tagIds`, `tag` |
@@ -78,8 +78,8 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `DependencyParser` | model | `load`, `isLoaded`, `unload`, `parse` |
 | `Punctuator` | model | `load`, `isLoaded`, `unload`, `restore` |
 | `Rewriter` | model | `load`, `isLoaded`, `unload`, `rewrite` |
-| `SentenceSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
-| `KeywordExtractor` | rule | `load`, `isLoaded`, `unload`, `extract` |
+| `SentenceSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment`, `availableBuiltinLanguages` |
+| `KeywordExtractor` | rule | `load`, `isLoaded`, `unload`, `extract`, `extractMany` |
 | `Summarizer` | rule | `load`, `isLoaded`, `unload`, `summarize` |
 | `Completer` | rule | `load`, `isLoaded`, `unload`, `complete` |
 | `ReadabilityAnalyzer` | rule | `load`, `isLoaded`, `unload`, `analyze` |
@@ -87,7 +87,7 @@ All public classes live in `OnnxRuntime\Text`; the exception is
 | `Inflector` | rule | `load`, `isLoaded`, `unload`, `indexInfo`, `analyze`, `generate`, `paradigm` |
 | `Tokenizer` | rule | `load`, `isLoaded`, `unload`, `encode`, `decode`, `vocabSize` |
 | `SpellChecker` | rule | `load`, `isLoaded`, `unload`, `check` |
-| `LanguageDetector` | rule | `load`, `isLoaded`, `unload`, `detect` |
+| `LanguageDetector` | rule | `load`, `isLoaded`, `unload`, `detect`, `detectSentences` |
 | `CjkSegmenter` | rule | `load`, `isLoaded`, `unload`, `segment` |
 | `CjkSpellChecker` | rule | `load`, `isLoaded`, `unload`, `check` |
 | `OnnxText` | static | `availableComponents`, `capabilities` |
@@ -151,6 +151,8 @@ object follows that object's methods and error codes.
   text; inter-sentence whitespace is excluded from every span. Whitespace is the
   full Unicode `White_Space` property via utf8proc: ASCII separator controls,
   NEL (U+0085), and every `Zs`/`ZL`/`ZP` separator category.
+  `availableBuiltinLanguages()` lists the built-in supported languages without
+  requiring a loaded model.
 - **`KeywordExtractor`** ranks rule-split words. A built-in English stopword
   list filters English function words by default; it does not cover Chinese,
   Japanese or other languages, whose stopwords must be supplied via
@@ -167,7 +169,10 @@ object follows that object's methods and error codes.
   Ext A–J) stay single-character tokens and never join an adjacent
   Latin/digit run. The bundled utf8proc 2.12.0 data is Unicode 18.0.0;
   unassigned code points (category Cn, including block holes) are rejected
-  rather than treated as words.
+  rather than treated as words. `extractMany(documents, options?)` scores a
+  whole document set in one call: IDF is computed over that set and each
+  document returns its own ranked group; `topK => 0` yields an empty group per
+  document.
 - **`Summarizer`** runs TextRank over sentence-to-sentence term overlap. The
   algorithm is frozen to the reference implementation: uniform teleport,
   damping `0.85`, `30` fixed iterations (no convergence threshold), initial
@@ -248,9 +253,17 @@ object follows that object's methods and error codes.
   build without it rejects with `FEATURE_UNAVAILABLE`; `ORT_TEXT_WITH_HUNSPELL`
   exposes whether the backend was compiled in.
 - **`LanguageDetector`** wraps a fastText supervised language model. `load`
-  takes an absolute `.ftz` (or `.bin`) `model` path; `detect(text, options?)`
-  returns `{results: [{code, score}]}` (`options.topK` defaults to 1). The
-  fastText backend is compiled into the module; only the model file is external.
+  takes an absolute `.ftz` (or `.bin`) `model` path and an optional `minLength`
+  gate (defaults to 10); `detect(text, options?)` returns
+  `{results: [{code, score}]}` (`options.topK` defaults to 1).
+  `detectSentences(text, segments, options?)` labels caller-supplied
+  half-open UTF-16 spans (`[{start, end}]`); `options.minLength` overrides the
+  loaded gate. It returns `{sentences: [{text, start, end, status, language,
+  confidence}], provenance: {modelArtifactDigest, minLength, graphemeRevision,
+  algorithm}}`. Each `status` is `predicted`, `below-min-length` or
+  `no-prediction`; `language` and `confidence` are `null` unless the sentence
+  is predicted. The fastText backend is compiled into the module; only the
+  model file is external.
 - **`CjkSegmenter`** wraps a cppjieba Chinese segmenter. `load` takes an absolute
   main dictionary `dict` and HMM model `hmm`, with an optional `userDict`;
   `segment(text, options?)` returns tokens with `text`, a UTF-16 `span`
@@ -524,6 +537,10 @@ through the injected tokenizer and reuses the same run path:
 - `Rewriter::rewrite(text)` encodes the sentence, runs the encoder-decoder loop,
   and returns the rewritten sentence with the `truncated` / `decodeFailed` /
   `guard` flags described above.
+- `Encoder::similarity(a, b, options?)` encodes two rows in a single batch run
+  and returns their cosine; it requires a model whose `maxBatchSize` is at
+  least 2. `options.kindA` / `options.kindB` select the row prefix for each
+  text.
 
 Single-sequence entries accept `options.kind` (`"query"` or `"passage"`); it
 selects the matching role prefix, falling back to `common` when that prefix is
