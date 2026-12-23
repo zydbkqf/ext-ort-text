@@ -15,6 +15,13 @@ bool isSentenceTerminator(int32_t cp) {
            cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F;
 }
 
+// Closing quotes that trail a terminator; they belong to the current sentence
+// tail instead of opening the next one.
+bool isClosingQuote(int32_t cp) {
+    return cp == '"' || cp == '\'' || cp == 0x2019 || cp == 0x201D ||
+           cp == 0x300D || cp == 0x300F;
+}
+
 // Full Unicode White_Space property: ASCII separator controls, NEL (U+0085,
 // a Cc control that is not a Zs/ZL/ZP category), and every Zs/ZL/ZP separator
 // category from utf8proc.
@@ -64,9 +71,17 @@ SentenceBreakResult splitSentences(std::string_view utf8) {
         bool closed = false;
         while (i < points.size()) {
             if (isSentenceTerminator(points[i].value)) {
-                endIdx = i;
                 closed = true;
+                endIdx = i;
                 ++i;
+                // Absorb the whole trailing run of further terminators and
+                // closing quotes into this sentence; they must not open a new
+                // bare-punctuation sentence.
+                while (i < points.size() &&
+                       (isSentenceTerminator(points[i].value) || isClosingQuote(points[i].value))) {
+                    endIdx = i;
+                    ++i;
+                }
                 break;
             }
             endIdx = i;

@@ -61,6 +61,9 @@ void validateWordIds(const std::vector<std::vector<int64_t>> &rows, IdBatch &bat
  * length of texts[row]; a wordIds=-1 position carries no non-empty span. */
 void validateOffsets(const std::vector<std::vector<Utf16Span>> &offsets, IdBatch &batch, bool supplied);
 
+/* texts: when supplied, one string per ids row; row count must match the batch. */
+void validateTexts(IdBatch &batch);
+
 }  // namespace ortt
 
 #endif  // ORTT_ID_BATCH_H

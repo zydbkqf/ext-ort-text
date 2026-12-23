@@ -912,6 +912,20 @@ int main() {
         check(splitSentences(outOfRange).status == SentenceBreakStatus::InvalidUtf8,
               "breaker rejects an out-of-range code point");
 
+        // A run of terminators (ellipsis, !?) stays inside one sentence instead
+        // of producing bare-punctuation fragments.
+        auto dots = splitSentences("Wait... really.");
+        check(dots.status == SentenceBreakStatus::Ok && dots.spans.size() == 2,
+              "breaker merges an ellipsis run into one sentence");
+        check(dots.spans.size() == 2 && dots.spans[0].end == 7 && dots.spans[1].start == 8,
+              "breaker ellipsis span boundaries");
+        auto excl = splitSentences("Hello!?");
+        check(excl.status == SentenceBreakStatus::Ok && excl.spans.size() == 1,
+              "breaker keeps a combined !? in one sentence");
+        auto two = splitSentences("Hi. Bye.");
+        check(two.status == SentenceBreakStatus::Ok && two.spans.size() == 2,
+              "breaker still splits two plain sentences");
+
         // Common Unicode spaces are inter-sentence whitespace, dropped from spans.
         auto ws = segmentText("Hello.　World.");
         check(ws.size() == 2, "ideographic space splits as inter-sentence whitespace");

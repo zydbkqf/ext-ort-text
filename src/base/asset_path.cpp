@@ -21,6 +21,18 @@ bool isSupportedBase(std::string_view base) {
 constexpr std::size_t kMaxAssetBytes = 16 * 1024 * 1024;
 constexpr std::streamoff kMaxAssetStreamoff = static_cast<std::streamoff>(kMaxAssetBytes);
 
+// Reject embedded NUL bytes and literal `..` segments before the path reaches
+// the filesystem; traversal outside the asset location is not resolved.
+void rejectTraversal(const std::string &path, const char *field) {
+    if (containsNul(path)) {
+        throw TextError(TextErrorCode::ConfigInvalid, std::string(field) + " path must not contain NUL");
+    }
+    if (containsParentSegment(path)) {
+        throw TextError(TextErrorCode::ConfigInvalid,
+                        std::string(field) + " path must not contain '..' segments");
+    }
+}
+
 }  // namespace
 
 ModelPath parseModelPath(zval *zv, const char *field) {
@@ -33,6 +45,7 @@ ModelPath parseModelPath(zval *zv, const char *field) {
         if (!isAbsolutePath(mp.path)) {
             throw TextError(TextErrorCode::ConfigInvalid, std::string(field) + " must be an absolute filesystem path");
         }
+        rejectTraversal(mp.path, field);
         return mp;
     }
 
@@ -54,6 +67,7 @@ ModelPath parseModelPath(zval *zv, const char *field) {
     if (!isAbsolutePath(mp.path)) {
         throw TextError(TextErrorCode::ConfigInvalid, std::string(field) + ".path must be an absolute filesystem path");
     }
+    rejectTraversal(mp.path, field);
 
     zval *baseZ = zend_hash_str_find(ht, "base", sizeof("base") - 1);
     if (baseZ != nullptr && Z_TYPE_P(baseZ) == IS_STRING) {

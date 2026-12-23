@@ -49,6 +49,26 @@ inline bool isAbsolutePath(std::string_view p) {
 #endif
 }
 
+// True if any path segment is a literal `..` parent reference. Such segments
+// are rejected at parse time; traversal outside the configured asset root is
+// never resolved against the filesystem.
+inline bool containsParentSegment(std::string_view p) {
+    size_t i = 0;
+    while (i < p.size()) {
+        size_t end = i;
+        while (end < p.size() && p[end] != '/' && p[end] != '\\') ++end;
+        std::string_view seg(p.data() + i, end - i);
+        if (seg == "..") return true;
+        i = end + 1;
+    }
+    return false;
+}
+
+// True if the path embeds a NUL byte, which must never reach the filesystem API.
+inline bool containsNul(std::string_view p) {
+    return p.find('\0') != std::string_view::npos;
+}
+
 }  // namespace ortt
 
 #endif

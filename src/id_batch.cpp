@@ -145,6 +145,13 @@ void validateWordIds(const std::vector<std::vector<int64_t>> &rows, IdBatch &bat
     }
 }
 
+void validateTexts(IdBatch &batch) {
+    if (!batch.hasTexts) return;
+    if (batch.texts.size() != batch.batchSize) {
+        throw TextError(TextErrorCode::InvalidInput, "texts row count must match ids");
+    }
+}
+
 void validateOffsets(const std::vector<std::vector<Utf16Span>> &offsets, IdBatch &batch, bool supplied) {
     batch.hasOffsets = supplied;
     if (!supplied) return;

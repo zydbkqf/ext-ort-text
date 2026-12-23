@@ -5,16 +5,53 @@
 
 #include "tokenizer/nitro_tokenizers_abi.h"
 
+#include "text_error.h"
+
 namespace ortt {
 namespace {
 
-// Copies the token blob into per-token strings for both encode paths.
-std::vector<std::string> splitTokens(const uint8_t *blob, const uint32_t *offsets, size_t len) {
+// RAII release for a Rust encode result so any C++ exception or early return
+// still frees the ABI buffers exactly once.
+struct EncodeResultGuard {
+    NtEncodeResult *raw;
+    explicit EncodeResultGuard(NtEncodeResult *r) : raw(r) {}
+    ~EncodeResultGuard() { if (raw != nullptr) nt_encode_result_free(raw); }
+    EncodeResultGuard(const EncodeResultGuard &) = delete;
+    EncodeResultGuard &operator=(const EncodeResultGuard &) = delete;
+};
+
+struct EncodePairResultGuard {
+    NtEncodePairResult *raw;
+    explicit EncodePairResultGuard(NtEncodePairResult *r) : raw(r) {}
+    ~EncodePairResultGuard() { if (raw != nullptr) nt_encode_pair_result_free(raw); }
+    EncodePairResultGuard(const EncodePairResultGuard &) = delete;
+    EncodePairResultGuard &operator=(const EncodePairResultGuard &) = delete;
+};
+
+struct DecodeResultGuard {
+    NtDecodeResult *raw;
+    explicit DecodeResultGuard(NtDecodeResult *r) : raw(r) {}
+    ~DecodeResultGuard() { if (raw != nullptr) nt_decode_result_free(raw); }
+    DecodeResultGuard(const DecodeResultGuard &) = delete;
+    DecodeResultGuard &operator=(const DecodeResultGuard &) = delete;
+};
+
+// Copies the token blob into per-token strings for both encode paths. Offsets
+// are validated against the blob length so a reversed or out-of-range pair
+// cannot wrap into an oversized span and read past the Rust buffer.
+std::vector<std::string> splitTokens(const uint8_t *blob, size_t blobLen,
+                                     const uint32_t *offsets, size_t len) {
     std::vector<std::string> tokens;
     tokens.reserve(len);
     for (size_t i = 0; i < len; ++i) {
+        if (offsets == nullptr || blob == nullptr) {
+            throw TextError(TextErrorCode::TokenizerLayoutUnsupported, "token blob offsets missing");
+        }
         const uint32_t begin = offsets[i];
         const uint32_t end = offsets[i + 1];
+        if (begin > end || end > blobLen) {
+            throw TextError(TextErrorCode::TokenizerLayoutUnsupported, "token blob offsets out of range");
+        }
         tokens.emplace_back(reinterpret_cast<const char *>(blob) + begin, end - begin);
     }
     return tokens;
@@ -96,11 +133,16 @@ TokenizerError TokenizerAdapter::encode(std::string_view text, bool addSpecialTo
     const int32_t rc = nt_tokenizer_encode(handle_, text.data(), text.size(),
                                           addSpecialTokens ? 1 : 0, &raw);
     if (rc != 0) return mapEncodeFailure(rc);
+    EncodeResultGuard guard(&raw);
 
+    if (raw.len > 0 && (raw.ids == nullptr || raw.word_ids == nullptr ||
+                        raw.special_mask == nullptr || raw.offsets == nullptr)) {
+        return TokenizerError::EncodeFailed;
+    }
     out.ids.assign(reinterpret_cast<int32_t *>(raw.ids), reinterpret_cast<int32_t *>(raw.ids) + raw.len);
     out.wordIds.assign(raw.word_ids, raw.word_ids + raw.len);
     out.specialMask.assign(raw.special_mask, raw.special_mask + raw.len);
-    out.tokens = splitTokens(raw.tokens_blob, raw.token_offsets, raw.len);
+    out.tokens = splitTokens(raw.tokens_blob, raw.tokens_blob_len, raw.token_offsets, raw.len);
 
     std::vector<ByteSpan> byteSpans;
     byteSpans.reserve(raw.len);
@@ -111,7 +153,6 @@ TokenizerError TokenizerAdapter::encode(std::string_view text, bool addSpecialTo
     }
 
     auto mapped = mapUtf8SpansToUtf16(text, byteSpans);
-    nt_encode_result_free(&raw);
 
     if (mapped.status != OffsetMapStatus::Ok) {
         out.ids.clear();
@@ -237,8 +278,14 @@ TokenizerError TokenizerAdapter::encodePair(std::string_view textA, std::string_
     const int32_t rc = nt_tokenizer_encode_pair(handle_, textA.data(), textA.size(), textB.data(),
                                                 textB.size(), addSpecialTokens ? 1 : 0, &raw);
     if (rc != 0) return mapEncodeFailure(rc);
+    EncodePairResultGuard guard(&raw);
 
     const size_t n = raw.len;
+    if (n > 0 && (raw.ids == nullptr || raw.type_ids == nullptr || raw.word_ids == nullptr ||
+                  raw.sequence_ids == nullptr || raw.special_mask == nullptr ||
+                  raw.offsets == nullptr)) {
+        return TokenizerError::EncodeFailed;
+    }
     std::vector<ByteSpan> spanA(n, ByteSpan{0, 0});
     std::vector<ByteSpan> spanB(n, ByteSpan{0, 0});
     bool haveA = false;
@@ -262,8 +309,7 @@ TokenizerError TokenizerAdapter::encodePair(std::string_view textA, std::string_
     built.wordIds.assign(raw.word_ids, raw.word_ids + n);
     built.sequenceIds.assign(raw.sequence_ids, raw.sequence_ids + n);
     built.specialMask.assign(raw.special_mask, raw.special_mask + n);
-    built.tokens = splitTokens(raw.tokens_blob, raw.token_offsets, n);
-    nt_encode_pair_result_free(&raw);
+    built.tokens = splitTokens(raw.tokens_blob, raw.tokens_blob_len, raw.token_offsets, n);
 
     // Offsets are relative to their own input, so each side maps against its own
     // string instead of a concatenated A+B.
@@ -307,8 +353,8 @@ TokenizerError TokenizerAdapter::decode(const std::vector<int32_t> &ids, bool sk
         handle_, reinterpret_cast<const uint32_t *>(ids.data()), ids.size(),
         skipSpecialTokens ? 1 : 0, &raw);
     if (rc != 0) return TokenizerError::DecodeFailed;
+    DecodeResultGuard guard(&raw);
     out.assign(reinterpret_cast<const char *>(raw.text), raw.len);
-    nt_decode_result_free(&raw);
     return TokenizerError::None;
 }
 

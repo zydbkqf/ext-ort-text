@@ -269,6 +269,7 @@ ortt::IdBatch parseBatch(zval *batch, bool requireWordLevel) {
     ortt::validateWordIds(wordRows, batchOut, hasWordIds);
     batchOut.texts = std::move(textList);
     batchOut.hasTexts = hasTexts;
+    ortt::validateTexts(batchOut);
 
     zval *offsets = zend_hash_str_find(ht, "offsets", sizeof("offsets") - 1);
     const bool hasOffsets = offsets != nullptr && !Z_ISUNDEF_P(offsets);
@@ -673,6 +674,9 @@ static void ZEND_FASTCALL zendExtractKeywords(INTERNAL_FUNCTION_PARAMETERS) {
         admitted = true;
         const ortt::KeywordCorpus *corpus =
             state != nullptr && state->hasCorpus ? &state->corpus : nullptr;
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
+        }
         auto candidates = ortt::extractKeywords(std::string(Z_STRVAL_P(text), Z_STRLEN_P(text)), opt, corpus);
         array_init(return_value);
         for (const ortt::KeywordCandidate &candidate : candidates) {
@@ -754,6 +758,9 @@ static void ZEND_FASTCALL zendSummarize(INTERNAL_FUNCTION_PARAMETERS) {
         backend = ruleBackend(getThis(), false);
         if (backend == nullptr) {
             throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
+        if (Z_TYPE_P(text) != IS_STRING) {
+            throw ortt::TextError(ortt::TextErrorCode::InvalidInput, "text must be a string");
         }
         if (options != nullptr) {
             zval *maxSentences = zend_hash_str_find(Z_ARRVAL_P(options), "maxSentences", sizeof("maxSentences") - 1);
@@ -3940,6 +3947,9 @@ static void ZEND_FASTCALL zendMatcherSetReferences(INTERNAL_FUNCTION_PARAMETERS)
 
     try {
         ortt::ModelBackend *backend = modelBackend(getThis(), false);
+        if (backend == nullptr) {
+            throw ortt::TextError(ortt::TextErrorCode::NotLoaded, "the object is not loaded");
+        }
         auto list = ortt::parseStringList(references, "references");
         validateReferences(list);
         for (const auto &reference : list) {

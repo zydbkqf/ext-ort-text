@@ -286,6 +286,9 @@ EmbeddingResult runEncoder(zval *sessionZ, const BackendContract &contract, cons
             if (rows != part.batchSize || sequence != part.seqLength) {
                 throw TextError(TextErrorCode::InferenceFailed, "token embeddings do not match the batch rectangle");
             }
+            if (out.dimension != 0 && out.dimension != dim) {
+                throw TextError(TextErrorCode::InferenceFailed, "embedding dimension changes across chunks");
+            }
             out.dimension = dim;
             const std::vector<uint8_t> flatMask = flattenMask(part);
             std::vector<float> pooled = poolSequences(data, rows, sequence, dim,
@@ -305,6 +308,9 @@ EmbeddingResult runEncoder(zval *sessionZ, const BackendContract &contract, cons
             const float *data = readFloat(pooled, "pooled embedding");
             if (rows != part.batchSize) {
                 throw TextError(TextErrorCode::InferenceFailed, "pooled embedding does not match the batch");
+            }
+            if (out.dimension != 0 && out.dimension != dim) {
+                throw TextError(TextErrorCode::InferenceFailed, "embedding dimension changes across chunks");
             }
             out.dimension = dim;
             for (size_t b = 0; b < rows; ++b) {
