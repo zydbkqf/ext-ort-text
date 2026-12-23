@@ -161,17 +161,12 @@ Seq2SeqEngine::Seq2SeqEngine(zval *encoderSession, zval *decoderSession, Seq2Seq
                             (decError.empty() ? "unresolvable" : decError));
     }
 
-    ZVAL_COPY(&encoderSession_, encoderSession);
-    ZVAL_COPY(&decoderSession_, decoderSession);
-    hasEncoder_ = true;
-    hasDecoder_ = true;
-
-    // Resolve both graphs' input slots by name against the session metadata; the
-    // run descriptors are laid out in model order at those resolved indexes, so a
-    // graph that swaps the two inputs is still fed correctly instead of letting
-    // the mask land in the ids slot.
-    const auto encoderInputs = readInputs(&encoderSession_, "encoder");
-    const auto decoderInputs = readInputs(&decoderSession_, "decoder");
+    // Validate every contract against the caller's zval before taking a
+    // reference. A throwing C++ constructor never runs its destructor, so if a
+    // check below failed after ZVAL_COPY the borrowed session refcounts would
+    // never be released.
+    const auto encoderInputs = readInputs(encoderSession, "encoder");
+    const auto decoderInputs = readInputs(decoderSession, "decoder");
     encoderInputCount_ = encoderInputs.size();
     decoderInputCount_ = decoderInputs.size();
     if (encoderInputCount_ != 2 || decoderInputCount_ != 2) {
@@ -202,10 +197,16 @@ Seq2SeqEngine::Seq2SeqEngine(zval *encoderSession, zval *decoderSession, Seq2Seq
     requireRank(hiddenInfo, "decoder", 3);
 
     // Outputs are bound by name; order in the exported graph is not a contract.
-    requireOutputSlot(&encoderSession_, limits_.encoderHiddenName, "encoder",
+    requireOutputSlot(encoderSession, limits_.encoderHiddenName, "encoder",
                       PHP_ORT_TENSOR_FLOAT, 3);
-    requireOutputSlot(&decoderSession_, limits_.decoderLogitsName, "decoder",
+    requireOutputSlot(decoderSession, limits_.decoderLogitsName, "decoder",
                       PHP_ORT_TENSOR_FLOAT, 3);
+
+    // All checks passed; now hold strong references for the engine's lifetime.
+    ZVAL_COPY(&encoderSession_, encoderSession);
+    ZVAL_COPY(&decoderSession_, decoderSession);
+    hasEncoder_ = true;
+    hasDecoder_ = true;
 }
 
 Seq2SeqEngine::~Seq2SeqEngine() {
