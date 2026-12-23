@@ -161,12 +161,14 @@ onnx.save(_head_3d(2, "text_ner"), "tests/fixtures/text_ner.onnx")
 onnx.save(_head_3d(3, "text_pos"), "tests/fixtures/text_pos.onnx")
 
 # 7. Rewriter encoder-decoder synthetic graphs. Weight-free round-trip fixtures:
-#    the encoder broadcasts the ids along a fixed hidden width, the decoder emits
-#    a constant logits row whose eos column (id 1) wins, so decode stops on the
-#    first step. The swapped-input graphs declare their slots in the opposite
-#    order to exercise name-based slot resolution; the swapped-output decoder
-#    puts an auxiliary tensor ahead of `logits` to exercise name-based output
-#    binding. Hidden width H and vocab V are kept small.
+#    the encoder tiles the ids along a fixed hidden width, the decoder emits a
+#    constant logits row whose eos column (id 1) wins on the first step, so
+#    decode stops immediately. These fixtures only verify name-based slot and
+#    output binding; they do not cover multi-step greedy decoding. The swapped-
+#    input graphs declare their slots in the opposite order to exercise
+#    name-based slot resolution; the swapped-output decoder puts an auxiliary
+#    tensor ahead of `logits` to exercise name-based output binding. Hidden
+#    width H and vocab V are kept small.
 RW_H = 4
 RW_V = 4
 
@@ -177,13 +179,13 @@ def _rw_encoder(swap_inputs, name):
     cast = helper.make_node("Cast", ["input_ids"], ["cast"], to=TensorProto.FLOAT)
     axes = helper.make_tensor("axes", TensorProto.INT64, [1], [2])
     unsq = helper.make_node("Unsqueeze", ["cast", "axes"], ["unsq"])
-    hid_shape = helper.make_tensor("hid_shape", TensorProto.INT64, [3], [1, 1, RW_H])
-    expand = helper.make_node("Expand", ["unsq", "hid_shape"], ["encoder_hidden_states"])
+    repeats = helper.make_tensor("repeats", TensorProto.INT64, [3], [1, 1, RW_H])
+    tile = helper.make_node("Tile", ["unsq", "repeats"], ["encoder_hidden_states"])
     out = helper.make_tensor_value_info("encoder_hidden_states", TensorProto.FLOAT,
                                        [1, -1, RW_H])
     inputs = [mask, ids] if swap_inputs else [ids, mask]
-    graph = helper.make_graph([cast, unsq, expand], name, inputs, [out],
-                              initializer=[axes, hid_shape])
+    graph = helper.make_graph([cast, unsq, tile], name, inputs, [out],
+                              initializer=[axes, repeats])
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
     onnx.checker.check_model(model)
     return model

@@ -36,7 +36,15 @@ function loadRewriter($tok, $enc, $dec) {
     return $r;
 }
 
-// Baseline: graphs declare their inputs in the conventional order.
+function hasResultShape($r) {
+    return is_array($r) && array_key_exists('text', $r) &&
+        array_key_exists('truncated', $r) && array_key_exists('decodeFailed', $r) &&
+        array_key_exists('guard', $r);
+}
+
+// Baseline: graphs declare their inputs in the conventional order. The decoder
+// logits keep eos on the first step, so there are no generated tokens and the
+// result is an empty admitted text.
 $baseline = loadRewriter($tok, "$fixtures/rw_encoder.onnx", "$fixtures/rw_decoder.onnx");
 $base = $baseline->rewrite('hello world');
 
@@ -54,12 +62,15 @@ $swapOut = loadRewriter($tok, "$fixtures/rw_encoder.onnx",
                          "$fixtures/rw_decoder_swap_outputs.onnx");
 $swappedOut = $swapOut->rewrite('hello world');
 
-$baselineOk = !$base['truncated'] && !$base['decodeFailed'];
-$swapInputOk = $swapped['text'] === $base['text'] &&
+$baselineOk = hasResultShape($base) && $base['text'] === '' &&
+    !$base['truncated'] && !$base['decodeFailed'] && $base['guard'] === 'none';
+$swapInputOk = hasResultShape($swapped) && $swapped['text'] === $base['text'] &&
     $swapped['truncated'] === $base['truncated'] &&
-    $swapped['decodeFailed'] === $base['decodeFailed'];
-$swapOutputOk = !$swappedOut['truncated'] && !$swappedOut['decodeFailed'] &&
-    $swappedOut['text'] === $base['text'];
+    $swapped['decodeFailed'] === $base['decodeFailed'] &&
+    $swapped['guard'] === $base['guard'];
+$swapOutputOk = hasResultShape($swappedOut) && $swappedOut['text'] === $base['text'] &&
+    !$swappedOut['truncated'] && !$swappedOut['decodeFailed'] &&
+    $swappedOut['guard'] === 'none';
 
 echo 'baseline=', $baselineOk ? 'ok' : 'bad', "\n";
 echo 'swapInput=', $swapInputOk ? 'ok' : 'bad', "\n";
