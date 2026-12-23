@@ -2,10 +2,11 @@
 #include "base/path_absolute.h"
 #include "base/sha256.h"
 
-#include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
+
+#include <algorithm>
+#include <cstring>
 
 #include "text_error.h"
 
@@ -16,6 +17,8 @@
 
 #include <cerrno>
 #include <cstdint>
+#else
+#include <windows.h>
 #endif
 
 namespace ortt {
@@ -75,27 +78,67 @@ int openAssetFd(const std::string &path, const char *what) {
     return fd;
 }
 #else
-// The last path component must resolve to a regular asset file, not a symbolic
-// link. `symlink_status` does not follow the link; a missing path is left to
-// the open call, which reports ASSET_NOT_FOUND.
-//
-// TOCTOU note: the link check and the subsequent `ifstream` open below are not
-// the same handle, so a theoretical check-then-open race remains between the
-// two calls. The POSIX path closes this gap by opening with O_NOFOLLOW on a
-// single descriptor and fstat-ing it. Reaching parity on Windows would require a
-// descriptor-based check (reparse-point inspection on the opened handle)
-// instead of a separate status probe; the Windows build is advisory and this
-// residual gap is documented rather than closed here.
-void rejectSymlink(const std::string &path, const char *field) {
-    std::error_code ec;
-    const auto status = std::filesystem::symlink_status(std::filesystem::path(path), ec);
-    if (ec) {
-        throw TextError(TextErrorCode::AssetNotFound, std::string(field) + ": cannot stat '" + path + "'");
+// Windows has no O_NOFOLLOW-style atomic "open and reject if the final
+// component is a link" flag. The check is split into two opens:
+//  1. Open the final component itself with FILE_FLAG_OPEN_REPARSE_POINT. On a
+//     handle opened this way GetFileInformationByHandle reports the reparse bit
+//     (a follow handle does not), so a symlink/junction is rejected here,
+//     alongside any directory.
+//  2. Close the check handle and reopen a normal follow handle for reading.
+// Residual gap: between the check handle close and the read-handle reopen the
+// final component could be swapped; Windows offers no way to close that atomically.
+// Intermediate-directory links are still followed, matching the POSIX limit.
+// A missing path reports ASSET_NOT_FOUND; any other open/type failure reports
+// CONFIG_INVALID.
+TextErrorCode winOpenError(DWORD err) {
+    return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND || err == ERROR_INVALID_NAME
+               ? TextErrorCode::AssetNotFound
+               : TextErrorCode::ConfigInvalid;
+}
+
+HANDLE openAssetHandle(const std::string &path, const char *what) {
+    int wideLen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                      path.data(), static_cast<int>(path.size()), nullptr, 0);
+    if (wideLen <= 0) {
+        throw TextError(TextErrorCode::ConfigInvalid, std::string(what) + ": path is not valid UTF-8");
     }
-    if (std::filesystem::is_symlink(status)) {
+    std::wstring wpath(static_cast<std::size_t>(wideLen), L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(),
+                        static_cast<int>(path.size()), wpath.data(), wideLen);
+
+    const DWORD checkFlags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT |
+                             FILE_FLAG_BACKUP_SEMANTICS;
+    HANDLE check = CreateFileW(wpath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                nullptr, OPEN_EXISTING, checkFlags, nullptr);
+    if (check == INVALID_HANDLE_VALUE) {
+        throw TextError(winOpenError(GetLastError()),
+                        std::string(what) + ": cannot open '" + path + "'");
+    }
+    BY_HANDLE_FILE_INFORMATION info;
+    if (!GetFileInformationByHandle(check, &info)) {
+        CloseHandle(check);
+        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot stat '" + path + "'");
+    }
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+        CloseHandle(check);
         throw TextError(TextErrorCode::ConfigInvalid,
-                        std::string(field) + " path must not be a symbolic link");
+                        std::string(what) + " path must not be a symbolic link");
     }
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+        CloseHandle(check);
+        throw TextError(TextErrorCode::ConfigInvalid,
+                        std::string(what) + " path must be a regular file");
+    }
+    CloseHandle(check);
+
+    HANDLE handle = CreateFileW(wpath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS,
+                                nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        throw TextError(winOpenError(GetLastError()),
+                        std::string(what) + ": cannot open '" + path + "'");
+    }
+    return handle;
 }
 #endif
 
@@ -182,30 +225,36 @@ std::string readAssetBytes(const ModelPath &mp, const char *what) {
     ::close(fd);
     return bytes;
 #else
-    rejectSymlink(mp.path, what);
-    std::ifstream stream(mp.path, std::ios::binary);
-    if (!stream.is_open()) {
-        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot open '" + mp.path + "'");
-    }
-    stream.seekg(0, std::ios::end);
-    const std::streamoff total = stream.tellg();
-    if (total < 0) {
+    HANDLE handle = openAssetHandle(mp.path, what);
+    LARGE_INTEGER fileSize;
+    if (!GetFileSizeEx(handle, &fileSize)) {
+        CloseHandle(handle);
         throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot size '" + mp.path + "'");
     }
-    if (total > kMaxAssetBytes) {
+    if (fileSize.QuadPart > static_cast<LONGLONG>(kMaxAssetBytes)) {
+        CloseHandle(handle);
         throw TextError(TextErrorCode::MemoryLimitExceeded,
                         std::string(what) + " exceeds the " + std::to_string(kMaxAssetBytes) + " byte limit");
     }
-    stream.seekg(0, std::ios::beg);
 
-    const std::size_t byteCount = static_cast<std::size_t>(total);
+    const std::size_t byteCount = static_cast<std::size_t>(fileSize.QuadPart);
     std::string bytes(byteCount, '\0');
-    if (byteCount > 0) {
-        stream.read(bytes.data(), byteCount);
-        if (!stream) {
+    std::size_t done = 0;
+    char readBuffer[64 * 1024];
+    while (done < byteCount) {
+        const DWORD want = static_cast<DWORD>(
+            std::min<std::size_t>(sizeof(readBuffer), byteCount - done));
+        DWORD got = 0;
+        if (!ReadFile(handle, readBuffer, want, &got, nullptr)) {
+            CloseHandle(handle);
             throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
         }
+        if (got == 0) break;
+        std::memcpy(bytes.data() + done, readBuffer, got);
+        done += got;
     }
+    bytes.resize(done);
+    CloseHandle(handle);
     return bytes;
 #endif
 }
@@ -227,21 +276,19 @@ std::string sha256File(const ModelPath &mp, const char *what) {
     ::close(fd);
     return hash.hexDigest();
 #else
-    rejectSymlink(mp.path, what);
-    std::ifstream stream(mp.path, std::ios::binary);
-    if (!stream.is_open()) {
-        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": cannot open '" + mp.path + "'");
-    }
+    HANDLE handle = openAssetHandle(mp.path, what);
     Sha256 hash;
     char buffer[64 * 1024];
-    while (stream) {
-        stream.read(buffer, sizeof(buffer));
-        const auto count = stream.gcount();
-        if (count > 0) hash.update(std::string_view(buffer, static_cast<std::size_t>(count)));
+    while (true) {
+        DWORD got = 0;
+        if (!ReadFile(handle, buffer, sizeof(buffer), &got, nullptr)) {
+            CloseHandle(handle);
+            throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
+        }
+        if (got == 0) break;
+        hash.update(std::string_view(buffer, static_cast<std::size_t>(got)));
     }
-    if (stream.bad()) {
-        throw TextError(TextErrorCode::AssetNotFound, std::string(what) + ": failed reading '" + mp.path + "'");
-    }
+    CloseHandle(handle);
     return hash.hexDigest();
 #endif
 }
