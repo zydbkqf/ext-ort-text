@@ -8,6 +8,7 @@ use OnnxRuntime\Text\SentenceSegmenter;
 
 $seg = new SentenceSegmenter();
 $seg->load([]);
+echo "builtin: ", json_encode($seg->availableBuiltinLanguages()), "\n";
 $spans = $seg->segment([
     "Hello world. This is a test. Good bye!",
     "\u{00A0}Hello world.\u{3000}Second\u{2000}sentence!",
@@ -21,6 +22,7 @@ foreach ($spans as $s => $sentence) {
 }
 ?>
 --EXPECT--
+builtin: ["en"]
 0-12
 13-28
 29-38

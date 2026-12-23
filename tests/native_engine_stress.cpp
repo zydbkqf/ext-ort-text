@@ -28,6 +28,8 @@
 #include "base/lemma_key.h"
 #include "base/sha256.h"
 #include "base/path_absolute.h"
+#include "base/grapheme.h"
+#include "base/sentence_spans.h"
 #include "capability_report.h"
 #include "dependency/dependency_aligner.h"
 #include "dependency/dependency_decoder.h"
@@ -1159,6 +1161,45 @@ int main() {
             check(g4.guard == RewriteOutputGuard::None && g4.text == "I have an apple.",
                   "rewrite guard: clean decode passes through");
         }
+    }
+
+    /* ---- Grapheme clusters -------------------------------------------- */
+    {
+        check(graphemeCount("") == 0, "grapheme: empty text has zero clusters");
+        check(graphemeCount("abc") == 3, "grapheme: ASCII letters count individually");
+        check(graphemeCount("é") == 1, "grapheme: precomposed accented letter is one cluster");
+        check(graphemeCount("é") == 1, "grapheme: base plus combining mark is one cluster");
+        check(graphemeCount("👨‍👩‍👧") == 1, "grapheme: ZWJ family sequence is one cluster");
+        check(graphemeCount("中文字") == 3, "grapheme: CJK ideographs count individually");
+        check(graphemeCount("\xff\xfe") == -1, "grapheme: invalid UTF-8 reports -1");
+    }
+
+    /* ---- Sentence span validation -------------------------------------- */
+    {
+        const std::string plain = "Hello, world";
+        auto ok = checkSentenceSpans({{0, 5}}, plain);
+        check(ok.error == SpanCheckError::Ok, "spans: legal half-open span is valid");
+
+        auto reversed = checkSentenceSpans({{5, 0}}, plain);
+        check(reversed.error == SpanCheckError::Reversed, "spans: end before start rejected");
+
+        auto empty = checkSentenceSpans({{3, 3}}, plain);
+        check(empty.error == SpanCheckError::Empty, "spans: zero-width span rejected");
+
+        auto outOfRange = checkSentenceSpans({{0, 13}}, plain);
+        check(outOfRange.error == SpanCheckError::OutOfRange, "spans: end past text rejected");
+
+        auto overlap = checkSentenceSpans({{0, 5}, {3, 8}}, plain);
+        check(overlap.error == SpanCheckError::Overlap, "spans: overlapping spans rejected");
+
+        const std::string emoji = "Hi 😀 there";
+        // The emoji occupies UTF-16 units 3 and 4; ending at 4 splits it.
+        auto inside = checkSentenceSpans({{2, 4}}, emoji);
+        check(inside.error == SpanCheckError::BoundaryInsideCodePoint,
+              "spans: split inside a surrogate pair rejected");
+
+        auto emojiOk = checkSentenceSpans({{0, 10}}, emoji);
+        check(emojiOk.error == SpanCheckError::Ok, "spans: whole emoji text spans cleanly");
     }
 
     std::printf("\nengine checks: %d, failures: %d\n", g_checks, g_failures);

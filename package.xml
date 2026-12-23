@@ -87,6 +87,10 @@
    <file name="src/base/sha256.cpp" role="src"/>
    <file name="src/base/lemma_key.h" role="src"/>
    <file name="src/base/lemma_key.cpp" role="src"/>
+   <file name="src/base/grapheme.h" role="src"/>
+   <file name="src/base/grapheme.cpp" role="src"/>
+   <file name="src/base/sentence_spans.h" role="src"/>
+   <file name="src/base/sentence_spans.cpp" role="src"/>
    <file name="src/rule/graph_rank.h" role="src"/>
    <file name="src/rule/graph_rank.cpp" role="src"/>
    <file name="src/rule/text_rank_engine.h" role="src"/>
@@ -244,6 +248,7 @@
    <file name="tests/040-punct-distilbert-en-real.phpt" role="test"/>
    <file name="tests/041-rewriter-gec-t5-real.phpt" role="test"/>
    <file name="tests/042-rewriter-synthetic-order.phpt" role="test"/>
+   <file name="tests/043-encoder-similarity.phpt" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/run-engine-tests.sh" role="test"/>

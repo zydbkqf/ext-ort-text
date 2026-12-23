@@ -38,6 +38,8 @@ src/base/word_splitter.cpp \
 src/base/sentence_break.cpp \
 src/base/sha256.cpp \
 src/base/lemma_key.cpp \
+src/base/grapheme.cpp \
+src/base/sentence_spans.cpp \
 src/dependency/dependency_aligner.cpp \
 src/dependency/dependency_decoder.cpp \
 src/rewrite/rewrite_decode.cpp \
