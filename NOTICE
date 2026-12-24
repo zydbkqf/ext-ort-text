@@ -67,7 +67,7 @@ dependency update; do not hand-edit the table.
 
 | Component | Version | License | Notice file |
 |---|---|---|---|
-| tokenizers | 0.21.4 | Apache-2.0 | `thirdparty/rust-licenses/tokenizers-0.21.4-LICENSE` |
+| tokenizers | 0.23.2 | Apache-2.0 | `thirdparty/rust-licenses/tokenizers-0.23.2-LICENSE` |
 
 A small number of lockfile crates are not linked into the host staticlib. They are
 grouped in the non-linked sections of `INDEX.md` by how they enter the build:
