@@ -17,9 +17,11 @@ prebuilt/
 | --- | --- | --- | --- |
 | `linux-x86_64` | Linux | x86_64 | `libtokenizers.a` |
 | `linux-aarch64` | Linux | arm64 | `libtokenizers.a` |
-| `darwin-x86_64` | macOS | x86_64 | `libtokenizers.a` |
 | `darwin-aarch64` | macOS | arm64 | `libtokenizers.a` |
 | `windows-x64` | Windows | x64 | `tokenizers.lib` |
+
+`darwin-x86_64` (macOS Intel) ships no prebuilt archive; configure skips that
+directory and always builds from cargo.
 
 The configure script (`config.m4` / `config.w32`) picks the directory matching
 the host platform and links that archive directly.  An explicit
@@ -48,6 +50,19 @@ cp target/release/libtokenizers.a ../../prebuilt/<os>-<arch>/
 ```
 
 On Windows the release artifact is `target\release\tokenizers.lib`.
+
+`linux-aarch64` can be produced on an arm64 macOS host via a native arm64
+Linux container (no cross-compile).  Run from `rust/tokenizers/`; the release
+target is kept in a container-local dir so it never mixes with the darwin
+build:
+
+```sh
+docker run --rm \
+  -v "$PWD:/work:ro" -v "$PWD/prebuilt/linux-aarch64:/out" \
+  -e CARGO_TARGET_DIR=/tmp/target -w /work \
+  rust:1.100-bookworm \
+  bash -c 'cargo build --release && cp /tmp/target/release/libtokenizers.a /out/'
+```
 
 ## Packaging
 

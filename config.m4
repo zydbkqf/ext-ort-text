@@ -149,7 +149,8 @@ ORT_TEXT_RUST_DIR="$abs_srcdir/rust/tokenizers"
 
 # Map the autoconf host tuple to the prebuilt directory name.  The archive is
 # platform/arch specific, so a prebuilt archive for another target must not
-# be silently linked.
+# be silently linked.  darwin-x86_64 (macOS Intel) ships no prebuilt archive:
+# that target always builds from cargo, even if an archive were dropped here.
 case $host_os in
   linux*)   ORTT_OS=linux ;;
   darwin*)  ORTT_OS=darwin ;;
@@ -161,6 +162,10 @@ case $host_cpu in
   *)             ORTT_ARCH="" ;;
 esac
 
+ortt_prebuilt_allowed=yes
+if test "$ORTT_OS" = "darwin" && test "$ORTT_ARCH" = "x86_64"; then
+  ortt_prebuilt_allowed=no
+fi
 ORT_TEXT_RUST_ARCHIVE=""
 ORT_TEXT_RUST_CARGO=""
 ORT_TEXT_RUST_SOURCES=""
@@ -173,7 +178,7 @@ if test -n "$ORTT_RUST_STATICLIB" && test "$ORTT_RUST_STATICLIB" != "no"; then
     AC_MSG_ERROR([--with-rust-staticlib: archive not found: $ORTT_RUST_STATICLIB])
   fi
 # 1b. Platform-matched prebuilt archive under the repo tree.
-elif test -n "$ORTT_OS" && test -n "$ORTT_ARCH"; then
+elif test -n "$ORTT_OS" && test -n "$ORTT_ARCH" && test "$ortt_prebuilt_allowed" = "yes"; then
   ortt_prebuilt="$ORT_TEXT_RUST_DIR/prebuilt/$ORTT_OS-$ORTT_ARCH/libtokenizers.a"
   if test -f "$ortt_prebuilt"; then
     ORT_TEXT_RUST_ARCHIVE="$ortt_prebuilt"

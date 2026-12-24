@@ -753,7 +753,8 @@ it rejects SpellChecker with `FEATURE_UNAVAILABLE`.
 | Platform | Status |
 | --- | --- |
 | Linux x86_64 / arm64 | Source build supported; links a prebuilt Rust archive from `prebuilt/<os>-<arch>/` when present, otherwise builds one with cargo. An optional system Hunspell is required only to enable SpellChecker |
-| macOS arm64 / x86_64 | Source build supported; same prebuilt/cargo Rust archive fallback; optional system Hunspell via Homebrew or system library |
+| macOS arm64 | Source build supported; links a prebuilt Rust archive from `prebuilt/<os>-<arch>/` when present, otherwise builds one with cargo; optional system Hunspell via Homebrew or system library |
+| macOS x86_64 (Intel) | Source build supported; ships no prebuilt Rust archive, so configure always builds from cargo; optional system Hunspell via Homebrew or system library |
 | Windows | Source build via `config.w32` under the php-sdk / nmake toolchain; same prebuilt `tokenizers.lib` / cargo fallback, optional Hunspell through vcpkg. The advisory push/PR job compiles and links on windows-2025 (NTS); the `release-windows` workflow uploads NTS and ZTS x64 PIE zips per PHP 8.0–8.6 to the GitHub release. |
 
 ## Distribution and runtime dependencies
