@@ -902,8 +902,8 @@ CI (`.github/workflows/ci.yml`) runs:
 - a core-HEAD advisory job that repeats the full build + PHPT pipeline against
   core `main` (forward-compat only, not a release blocker).
 
-A separate advisory Windows 2025 job (PHP 8.6, NTS) reproduces the MSVC cargo
-staticlib build and module link; it installs Hunspell through vcpkg
+A separate advisory Windows 2025 job (PHP 8.6, NTS) links the release-fetched
+prebuilt Rust staticlib and the module; it installs Hunspell through vcpkg
 (`hunspell:x64-windows`, dynamic import library) and configures with
 `--with-hunspell=<vcpkg installed root>` to exercise the MSVC Hunspell backend
 linkage. It is not a release blocker. The `release-windows` workflow

@@ -220,10 +220,11 @@ jobs:
         run: bash tests/run-tests.sh
 
   windows:
-    # Advisory only: it reproduces the MSVC cargo staticlib + module link on a
-    # clean runner, mirroring the local Windows build. The runner's VS toolset
+    # Advisory only: it links the release-fetched prebuilt staticlib on a clean
+    # runner, mirroring the local Windows build. The runner's VS toolset
     # provisioning for the vs18 PHP SDKs is intermittent, so a red Windows job
-    # is not a release blocker.
+    # is not a release blocker. The staticlib is supplied here, not compiled by
+    # cargo inside the php-sdk configure step.
     name: windows-2025 (PHP 8.6, advisory)
     runs-on: windows-2025
     continue-on-error: true
@@ -240,17 +241,17 @@ jobs:
           ref: 0.5.18
           path: ext-onnxruntime
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo registry and target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/tokenizers/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust/tokenizers/Cargo.lock') }}
+      - name: Fetch prebuilt Rust staticlib
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $asset = 'tokenizers-staticlib-windows-x64.tar.gz'
+          $url = "https://github.com/${{ github.repository }}/releases/download/tokenizers-prebuild/$asset"
+          curl.exe -fL --retry 3 -o "$env:TEMP\$asset" $url
+          tar -xzf "$env:TEMP\$asset" -C .
+          $lib = 'rust\tokenizers\prebuilt\windows-x64\tokenizers.lib'
+          if (-not (Test-Path $lib)) { throw "prebuilt staticlib missing: $lib" }
+          Get-ChildItem 'rust\tokenizers\prebuilt\windows-x64' | Select-Object Name,Length
 
       - name: Install Hunspell via vcpkg
         shell: pwsh
