@@ -21,6 +21,7 @@ $cases = [
     'merges object' => '{"model":{"type":"BPE","vocab":{"a":0},"merges":{"x":1}}}',
     'merge tuple overflow' => '{"model":{"type":"BPE","vocab":{"a":0,"b":1},"merges":[["a","b"]]}}',
     'merge string overflow' => '{"model":{"type":"BPE","vocab":{"a":0,"b":1},"merges":["a b"]}}',
+    'merge prefix underflow' => '{"model":{"type":"BPE","continuing_subword_prefix":"__","vocab":{"__a":0,"b":1},"merges":[["__a","b"]]}}',
 ];
 
 foreach ($cases as $name => $json) {
@@ -44,3 +45,4 @@ vocab array=rejected
 merges object=rejected
 merge tuple overflow=rejected
 merge string overflow=rejected
+merge prefix underflow=rejected

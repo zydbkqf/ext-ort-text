@@ -133,9 +133,13 @@ fn set_truncation(t: *mut NtTokenizer, max_length: usize, strategy: TruncationSt
 }
 
 /// Loose pre-check for the BPE merge build that upstream panics on instead of
-/// erroring: the merge buffer is sized to the longest vocab key, so a merge
-/// whose pair concatenates beyond that length slices out of bounds before the
-/// out-of-vocabulary check. Anything we cannot parse clearly is left to the
+/// erroring: the merge buffer is sized to the longest vocab key, and the
+/// `continuing_subword_prefix` is stripped from the right token. A merge whose
+/// pair concatenates beyond that length slices out of bounds before the
+/// out-of-vocabulary check; a right token shorter than the prefix underflows
+/// that subtraction. The length and underflow guards run before any
+/// vocab-member decision, so an out-of-vocabulary merge cannot skip the
+/// memory-safety check. Anything we cannot parse clearly is left to the
 /// upstream decoder, which rejects it with an ordinary error.
 fn bpe_merge_layout_safe(bytes: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
@@ -151,6 +155,11 @@ fn bpe_merge_layout_safe(bytes: &[u8]) -> bool {
         return true;
     };
     let max_len = vocab.keys().map(|k| k.len()).max().unwrap_or(0);
+    let prefix_len = model
+        .get("continuing_subword_prefix")
+        .and_then(|p| p.as_str())
+        .map(|p| p.len())
+        .unwrap_or(0);
     let Some(merges) = model.get("merges").and_then(|m| m.as_array()) else {
         return true;
     };
@@ -173,11 +182,20 @@ fn bpe_merge_layout_safe(bytes: &[u8]) -> bool {
         let Some((a, b)) = pair else {
             return true;
         };
+        // Memory-safety guard first, independent of vocab membership.
+        if b.len() < prefix_len {
+            return false;
+        }
+        let b_len = b.len() - prefix_len;
+        let Some(merge_len) = a.len().checked_add(b_len) else {
+            return false;
+        };
+        if a.len() > max_len || merge_len > max_len {
+            return false;
+        }
+        // Out-of-vocabulary members are left to the upstream deserializer.
         if !vocab.contains_key(a) || !vocab.contains_key(b) {
             return true;
-        }
-        if a.len() > max_len || a.len() + b.len() > max_len {
-            return false;
         }
     }
     true
@@ -1176,5 +1194,31 @@ mod tests {
         );
         nt_encode_result_free(&mut out);
         nt_tokenizer_free(handle);
+    }
+
+    /// Direct tests of the layout pre-check itself, so a rejection is proven to
+    /// happen before `Tokenizer::from_bytes` rather than only being a null
+    /// handle returned after an upstream panic was caught.
+    #[test]
+    fn bpe_layout_precheck_rejects_or_allows_by_layout() {
+        let check = |json: &str| bpe_merge_layout_safe(json.as_bytes());
+
+        // Legal merge, both in vocab, concatenation fits the longest key.
+        assert!(check(r#"{"model":{"type":"BPE","vocab":{"a":0,"b":1,"ab":2},"merges":[["a","b"]]}}"#));
+        // Out-of-vocabulary pair but concatenation stays within max_len: the
+        // layout is safe, the OOV members are left to the upstream decoder.
+        assert!(check(r#"{"model":{"type":"BPE","vocab":{"ab":0},"merges":[["a","b"]]}}"#));
+        // Out-of-vocabulary right token that also overflows: the length guard
+        // rejects it even though b is not in vocab.
+        assert!(!check(r#"{"model":{"type":"BPE","vocab":{"a":0},"merges":[["a","zzzz"]]}}"#));
+        // Legacy string merge form, overflowing.
+        assert!(!check(r#"{"model":{"type":"BPE","vocab":{"a":0},"merges":["a zzzz"]}}"#));
+        // continuing_subword_prefix: right token shorter than the prefix underflows.
+        assert!(!check(r#"{"model":{"type":"BPE","continuing_subword_prefix":"__","vocab":{"__a":0,"b":1},"merges":[["__a","b"]]}}"#));
+        // Prefix present, right token carries it and is long enough.
+        assert!(check(r#"{"model":{"type":"BPE","continuing_subword_prefix":"__","vocab":{"a":0,"__b":1,"a__b":2},"merges":[["a","__b"]]}}"#));
+        // Non-ASCII tokens count by UTF-8 bytes, not chars: ã is 2 bytes each,
+        // so the merge length 4 exceeds the 2-byte longest key.
+        assert!(!check(r#"{"model":{"type":"BPE","vocab":{"ã":0},"merges":[["ã","ã"]]}}"#));
     }
 }
