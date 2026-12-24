@@ -1,7 +1,7 @@
 {
     "name": "zydbkqf/ext-ort-text",
     "type": "php-ext",
-    "description": "Text preprocessing and model-head adapters for the ONNX Runtime PHP extension: sentence segmentation, keyword extraction, extractive summarization, and encoder/classifier/NER/POS/reranker/NLI model runners on top of ext-onnxruntime.",
+    "description": "Text rule engines and model runners for the ONNX Runtime PHP extension: tokenization, segmentation, summarization, completion, readability, lemmatization and inflection, spelling, language detection, CJK segmentation and spell-check, plus encoder/classifier/NER/POS/reranker/NLI/parser/punctuator/rewriter runners on top of ext-onnxruntime.",
     "keywords": [
         "onnx",
         "onnxruntime",
@@ -9,10 +9,13 @@
         "nlp",
         "ner",
         "pos",
+        "tokenizer",
         "summarization",
         "keyword",
         "reranker",
-        "nli"
+        "nli",
+        "rewriter",
+        "punctuator"
     ],
     "license": "MIT",
     "homepage": "https://github.com/zydbkqf/ext-ort-text",

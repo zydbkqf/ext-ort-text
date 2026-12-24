@@ -7,7 +7,7 @@
 #include "model/model_base.h"
 
 #define PHP_ORT_TEXT_EXTNAME "ort_text"
-#define PHP_ORT_TEXT_VERSION "0.1.0"
+#define PHP_ORT_TEXT_VERSION "0.5.1"
 
 extern zend_module_entry ort_text_module_entry;
 #define phpext_ort_text_ptr &ort_text_module_entry

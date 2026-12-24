@@ -2,24 +2,24 @@
 
 A Zend C++ satellite extension that sits on top of the
 [`ext-onnxruntime`](https://github.com/zydbkqf/ext-onnxruntime) core extension. It
-provides text-side rule engines (sentence segmentation, keyword extraction,
-extractive summarization) and model backends for encoder, classifier, NER, POS
-and reranker tasks driven through caller-supplied token ids (`*Ids()`). It does
+provides text-side rule engines (sentence and word segmentation, keyword
+extraction, extractive summarization, completion, readability, lemmatization,
+English inflection, spelling, language detection and CJK segmentation/spell-check)
+and model backends for encoder, classifier, NER, POS, reranker, NLI, dependency
+parsing, punctuation restoration and seq2seq rewrite tasks driven through
+caller-supplied token ids (`*Ids()`). It does
 not link against ORT or the core extension directly: the versioned core C ABI is
 resolved at runtime, so a missing or incompatible core degrades to a clear
 error instead of failing at load time.
 
-> **P0 status.** This slice ships the scaffold, the five-dimension capability
-> registry, the single-flight state machine, the strict `*Ids()` batch validator,
-> the UTF-8/UTF-16 offset base layer, the three pure rule engines, and the model
-> backends: the core `run`/tensor bridge plus the encoder pooling, classifier
-> activation/ranking, NER/POS subword aggregation and BIO merge, reranker score
-> transform/sort, the grammar classification head and the two-way NLI match
-> adjudication. Batches are split into `maxBatchSize` chunks internally, and the
-> load-time contract rejects task/field combinations that do not belong together.
-> The text entry points (sentence splitting, rule suggestions, text-to-pair
-> encoding) belong to later slices; real-model fixtures are not packaged, and the
-> PHPTs skip when the extension or a required asset is absent.
+> **Status.** The extension registers its components, exposes a capability
+> registry, and keeps a single-flight load/run/unload state machine. The strict
+> `*Ids()` batch validator and the UTF-8/UTF-16 offset base layer underpin every
+> rule engine and model runner. Batches are split into `maxBatchSize` chunks
+> internally, and the load-time contract rejects task/field combinations that do
+> not belong together. Model weights, tokenizer vocabularies and dictionaries are
+> caller-supplied at runtime; real-model fixtures are not packaged, and the PHPTs
+> skip when the extension or a required asset is absent.
 
 ## Requirements
 
@@ -67,7 +67,7 @@ directory alongside the module. A build without the backend degrades to
 All public classes live in `OnnxRuntime\Text`; the exception is
 `OnnxRuntime\Text\TextException extends \RuntimeException`.
 
-| Class | Kind | P0 entry points |
+| Class | Kind | Entry points |
 | --- | --- | --- |
 | `Encoder` | model | `load`, `isLoaded`, `unload`, `encodeIds`, `encode`, `similarity` |
 | `Classifier` | model | `load`, `isLoaded`, `unload`, `classifyIds`, `classify` |
@@ -201,10 +201,10 @@ object follows that object's methods and error codes.
   Flesch–Kincaid Grade, Coleman–Liau and ARI alongside the raw counts.
   `characterCount` counts every code point except CR/LF (spaces, punctuation and
   digits included); `letterCount` counts ASCII letters only and is the
-  Coleman–Liau `L`; `avgWordLength` averages in-word code points. Chinese
-  segmentation and `auto` language detection are later slices and
-  reject with `LANGUAGE_UNAVAILABLE`; `wordSegmentation: "jieba"` rejects with
-  `FEATURE_UNAVAILABLE`.
+  Coleman–Liau `L`; `avgWordLength` averages in-word code points. This analyzer
+  is English-only: Chinese segmentation and `auto` language detection are not part
+  of it and reject with `LANGUAGE_UNAVAILABLE`; `wordSegmentation: "jieba"` rejects
+  with `FEATURE_UNAVAILABLE`.
 - **`Lemmatizer`** lemmatizes English words through a fixed chain: dictionary
   lookup first, then a conservative suffix-restoration rule, then identity. The
   dictionary is a UTF-8 `word<TAB>lemma` list (`#` comments and blank lines

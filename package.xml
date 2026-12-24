@@ -6,25 +6,25 @@
  xsi:schemaLocation="http://pear.php.net/dtd/tasks-1.0 http://pear.php.net/dtd/tasks-1.0.xsd http://pear.php.net/dtd/package-2.0 http://pear.php.net/dtd/package-2.0.xsd">
  <name>ort_text</name>
  <channel>pecl.php.net</channel>
- <summary>Text rule engines and model-object skeleton for the ONNX Runtime PHP extension: segmentation, keyword extraction, extractive summarization and encoder/classifier/NER/POS/reranker/NLI runners on top of ext-onnxruntime</summary>
- <description>Zend C++ satellite extension built on the ext-onnxruntime core ABI. P0 ships the module registration, the five-dimension internal capability registry, the single-flight load/run/unload state machine, the strict *Ids() batch validator (packed arrays, PHP integers only, checked sizing, UTF-16 offset and wordId contracts), the UTF-8/UTF-16 offset base layer, three pure rule engines, and the model backends: the core run/tensor bridge plus encoder pooling, classifier activation/ranking, NER/POS subword aggregation and BIO merge, and reranker score transform/sort. GrammarChecker and SemanticMatcher are load-lifecycle shells; their text entry points and NLI two-way adjudication land in later slices.</description>
+ <summary>Text rule engines and model runners for the ONNX Runtime PHP extension: tokenization, sentence/word segmentation, keyword extraction, extractive summarization, readability, lemmatization and English inflection, spelling, fastText language detection, cppjieba segmentation and CJK spell-check, plus encoder/classifier/NER/POS/reranker/NLI/dependency-parser/punctuator/rewriter runners on top of ext-onnxruntime</summary>
+ <description>Zend C++ satellite extension built on the ext-onnxruntime core ABI. It ships the module registration, the capability registry, the single-flight load/run/unload state machine, the strict *Ids() batch validator, the UTF-8/UTF-16 offset base layer, and the rule engines: sentence segmentation, keyword extraction, TextRank summarization, prefix completion, English readability, lemmatization, English inflection, Hunspell spelling, fastText language detection, cppjieba Chinese segmentation and a self-contained CJK spell checker. Model backends consume the core session: encoder pooling/L2, classifier activation and top-K ranking, NER/POS subword aggregation with BIO/BIOES merge, reranker score transform, NLI two-way adjudication, dependency parsing, WordPiece punctuation restoration, and an encoder-decoder greedy Rewriter for sentence-level GEC. The Rust backend wraps the HuggingFace tokenizers 0.23.2 crate. Models, vocabularies and dictionaries are supplied by the caller at runtime; no weights or lexicons are packaged.</description>
  <lead>
   <name>Denis Cheung</name>
   <user>denischeung</user>
   <email>denischeung@users.noreply.github.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-21</date>
+ <date>2026-12-24</date>
  <version>
-  <release>0.1.0</release>
-  <api>0.1.0</api>
+  <release>0.5.1</release>
+  <api>0.5.1</api>
  </version>
  <stability>
   <release>beta</release>
   <api>beta</api>
  </stability>
  <license uri="https://opensource.org/licenses/MIT">MIT</license>
-<notes>P0 scaffold on top of ext-onnxruntime >= 0.5.18 (ABI v1 C table). Rule engines: rule-based sentence segmentation, within-document frequency keyword extraction, TextRank summarization (damping 0.85, 30 iterations, initial 1/n, best-normalized to 1.0 with a zero-score exception). Model backends: encoder pooling/L2, classifier activation and top-K ranking, NER/POS subword aggregation with BIO/BIOES entity merge, and reranker score transform with tie-stable ordering; the *Ids() entry point validates the batch strictly before any tensor allocation. GrammarChecker and SemanticMatcher expose load/isLoaded/unload shells only. No third-party system library or bundled dictionary is required for P0; model weights and vocabularies are supplied by the caller at runtime. PHPTs cover segmentation, keyword ranking, summarizer degradation, batch rejection and state-machine admission; a Zend-free harness covers pooling/activation, aggregation, BIO merge, rerank and NLI scoring with synthetic input.</notes>
+<notes>0.5.1 release on top of ext-onnxruntime >= 0.5.18 (ABI v1 C table). Rule engines: sentence segmentation with title/connector and discourse abbreviation handling, keyword extraction with optional IDF corpus, TextRank summarization, prefix completion, English readability metrics, lemmatization, English inflection over a paradigm table, Hunspell spelling (optional dynamic link), fastText language detection, cppjieba Chinese segmentation and a CJK spell checker. Model backends: encoder pooling/L2 and similarity, classifier activation and top-K ranking, NER/POS subword aggregation with BIO/BIOES entity merge, reranker score transform with tie-stable ordering, NLI two-way adjudication, dependency parsing, WordPiece punctuation restoration (five-label and 15-way joint punctuation+capitalization contracts), and an encoder-decoder greedy Rewriter for sentence-level GEC. The bundled Rust tokenizer wraps tokenizers 0.23.2 with structural pre-checks that reject malformed BPE vocab/merges before the upstream build. The *Ids() entry points validate the batch strictly before any tensor allocation. Models, vocabularies and dictionaries stay caller-supplied; no third-party model or dictionary is bundled. PHPTs cover the rule paths, batch rejection, state-machine admission, tokenizer digest/malformed configs and real-model round-trips (skipping when the asset is absent); a Zend-free harness covers pooling, activation, aggregation, BIO merge, rerank, NLI scoring, the rewriter fallback paths and slot binding against synthetic inputs.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
