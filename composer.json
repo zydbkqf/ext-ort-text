@@ -11,7 +11,7 @@
         "tokenizer",
         "segmentation",
         "summarization",
-        "keyword",
+        "natural-language",
         "reranker",
         "nli",
         "rewriter",
