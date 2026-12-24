@@ -66,6 +66,50 @@ must ship the matching Hunspell/iconv/charset DLLs from the vcpkg `bin\`
 directory alongside the module. A build without the backend degrades to
 `FEATURE_UNAVAILABLE`.
 
+## Usage
+
+A model head such as `Classifier` wraps a core `Session` and a shared
+`Tokenizer`. Load the tokenizer first, then construct the head with its model and
+I/O contract:
+
+```php
+<?php
+use OnnxRuntime\Session;
+use OnnxRuntime\Text\Tokenizer;
+use OnnxRuntime\Text\Classifier;
+
+$tokenizer = new Tokenizer();
+$tokenizer->load(['tokenizer' => '/path/to/tokenizer.json']);
+
+$classifier = new Classifier();
+$classifier->load([
+    'model' => '/path/to/sst2.onnx',
+    'session' => new Session('/path/to/sst2.onnx'),
+    'tokenizer' => $tokenizer,
+    'inputs' => ['inputIds' => 'input_ids', 'attentionMask' => 'attention_mask'],
+    'outputs' => ['logits' => 'logits'],
+    'id2label' => ['NEGATIVE', 'POSITIVE'],
+    'activation' => 'softmax',
+    'maxBatchSize' => 2,
+    'padding' => ['tokenId' => 0],
+]);
+
+$rows = $classifier->classify([
+    'This movie was absolutely wonderful.',
+    'Terrible and boring from start to finish.',
+], ['all' => true]);
+
+foreach ($rows as $row) {
+    $top = $row['labels'][0];
+    printf("%s score=%.3f\n", $top['label'], $top['score']);
+}
+```
+
+Rule-only heads (`Tokenizer`, `SentenceSegmenter`, `KeywordExtractor`, ...) load
+without a `Session`: pass their dictionary/model asset to `load()` and call the
+entry point directly. The remaining heads and their I/O contracts are listed
+under [Namespace and classes](#namespace-and-classes).
+
 ## Namespace and classes
 
 All public classes live in `OnnxRuntime\Text`; the exception is
