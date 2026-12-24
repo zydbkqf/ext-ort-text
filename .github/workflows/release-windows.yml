@@ -1,0 +1,122 @@
+name: release-windows
+
+# Windows release build for the text satellite, mirroring the core and vision
+# release-windows matrix:
+#   1. matrix expands the PHP / arch / ts combinations (NTS and ZTS).
+#   2. build compiles the extension for every entry through the PHP Windows
+#      builder; the core ABI header comes from the pinned sibling ext-onnxruntime
+#      checkout, and no core or ORT binary is linked.
+#   3. release uploads each PIE zip to the GitHub release.
+#
+# The text module resolves the core extension at runtime, so the package
+# bundles neither ORT nor core runtime DLLs. The optional Hunspell backend is
+# compiled out of the release artifacts (no vcpkg lib to ship alongside the
+# zip); SpellChecker degrades to FEATURE_UNAVAILABLE in those builds. The Rust
+# tokenizer staticlib is built by cargo during configure, so the Rust
+# toolchain is installed on every build runner.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and upload"
+        required: true
+        type: string
+      ref:
+        description: "Optional repo ref to checkout/build; defaults to tag. Set to a branch (e.g. main) to test this pipeline before tagging."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      CHECKOUT_REF: ${{ github.event.release.tag_name || inputs.ref || inputs.tag }}
+    outputs:
+      matrix: ${{ steps.extension-matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Get the extension matrix
+        id: extension-matrix
+        uses: php/php-windows-builder/extension-matrix@v1
+        with:
+          php-version-list: "8.0, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6"
+          arch-list: "x64"
+          ts-list: "nts, ts"
+
+  build:
+    needs: matrix
+    runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      CHECKOUT_REF: ${{ github.event.release.tag_name || inputs.ref || inputs.tag }}
+      CORE_REF: "0.5.18"
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.matrix.outputs.matrix) }}
+    steps:
+      - name: Checkout text extension
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Checkout sibling core extension (ABI header)
+        uses: actions/checkout@v4
+        with:
+          repository: zydbkqf/ext-onnxruntime
+          ref: ${{ env.CORE_REF }}
+          path: ext-onnxruntime
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the extension (config.w32 / nmake)
+        uses: php/php-windows-builder/extension@v1
+        with:
+          php-version: ${{ matrix.php-version }}
+          arch: ${{ matrix.arch }}
+          ts: ${{ matrix.ts }}
+          extension-ref: ${{ env.CHECKOUT_REF }}
+          run-tests: false
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      CHECKOUT_REF: ${{ github.event.release.tag_name || inputs.ref || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Download extension zips
+        uses: actions/download-artifact@v5
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Upload assets to the GitHub release
+        if: ${{ env.CHECKOUT_REF == env.RELEASE_TAG }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mapfile -t zips < <(find artifacts -maxdepth 1 -name 'php_ort_text-*.zip' -print | sort -u)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "No PIE zips found in artifacts"
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${zips[@]}" --clobber
