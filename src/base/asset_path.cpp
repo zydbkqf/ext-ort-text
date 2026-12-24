@@ -253,7 +253,12 @@ std::string readAssetBytes(const ModelPath &mp, const char *what) {
         std::memcpy(bytes.data() + done, readBuffer, got);
         done += got;
     }
-    bytes.resize(done);
+    if (done < byteCount) {
+        CloseHandle(handle);
+        throw TextError(TextErrorCode::AssetNotFound,
+                        std::string(what) + ": truncated while reading '" + mp.path +
+                        "' (read " + std::to_string(done) + " of " + std::to_string(byteCount) + " bytes)");
+    }
     CloseHandle(handle);
     return bytes;
 #endif

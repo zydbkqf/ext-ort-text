@@ -312,7 +312,7 @@ static ortt::ModelBackend *ruleBackend(zval *object, bool create) {
 static void checkExpectedDigest(const std::string &actualHex,
                                 const zval *expected,
                                 const char *what) {
-    if (expected == nullptr || Z_ISUNDEF_P(expected)) return;
+    if (expected == nullptr || Z_ISUNDEF_P(expected) || Z_TYPE_P(expected) == IS_NULL) return;
     if (Z_TYPE_P(expected) != IS_STRING) {
         throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
                               "expectedDigest must be a string");
@@ -326,6 +326,14 @@ static void checkExpectedDigest(const std::string &actualHex,
         throw ortt::TextError(ortt::TextErrorCode::AssetIntegrityMismatch,
                               std::string(what) + " digest does not match the expected asset");
     }
+}
+
+// True when an `expectedDigest` key is present and not an explicit null; an
+// absent/undef/null expectation means "do not verify". Used to refuse digest
+// expectations on loaders that never read a byte here.
+static bool digestPresent(HashTable *config) {
+    zval *v = zend_hash_str_find(config, "expectedDigest", sizeof("expectedDigest") - 1);
+    return v != nullptr && !Z_ISUNDEF_P(v) && Z_TYPE_P(v) != IS_NULL;
 }
 
 static const char *taskName(ortt::TaskKind task) {
@@ -355,6 +363,11 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
         zval *modelPath = zend_hash_str_find(config, "model", sizeof("model") - 1);
         if (modelPath == nullptr || Z_TYPE_P(modelPath) != IS_STRING) {
             throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid, "model identifier is required");
+        }
+        if (task != ortt::TaskKind::Nli && digestPresent(config)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "expectedDigest is only supported for the NLI matcher; "
+                                  "session-supplied models are verified by the core session");
         }
 
         // Contract cross-validation first: an illegal task/field combination is
@@ -402,21 +415,28 @@ static zend_result modelLoad(zval *object, HashTable *config, ortt::TaskKind tas
 
         if (task == ortt::TaskKind::Nli) {
             backend->setMatchPolicy(matchPolicyFromConfig(config));
-            // A placeholder identifier (session supplied directly) carries no
-            // readable artifact; the digest stays empty instead of failing load.
             zval *expectedDigest =
                 zend_hash_str_find(config, "expectedDigest", sizeof("expectedDigest") - 1);
+            const bool wantsDigest = expectedDigest != nullptr &&
+                !Z_ISUNDEF_P(expectedDigest) && Z_TYPE_P(expectedDigest) == IS_STRING &&
+                Z_STRLEN_P(expectedDigest) > 0;
             std::string actualDigest;
             try {
                 const ortt::ModelPath nliPath = ortt::parseModelPath(modelPath, "model");
                 actualDigest = ortt::sha256File(nliPath, "nli model");
             } catch (...) {
+                // Fail closed: an explicitly supplied expectation must not be
+                // skipped because the asset could not be read. Without an
+                // expectation the read failure does not block the load.
+                if (wantsDigest) throw;
                 actualDigest.clear();
             }
-            if (!actualDigest.empty()) {
-                checkExpectedDigest(actualDigest, expectedDigest, "model");
-                backend->setNliArtifactDigest(actualDigest);
+            if (wantsDigest && actualDigest.empty()) {
+                throw ortt::TextError(ortt::TextErrorCode::AssetNotFound,
+                                      "model: expectedDigest supplied but the asset digest could not be read");
             }
+            checkExpectedDigest(actualDigest, expectedDigest, "model");
+            if (!actualDigest.empty()) backend->setNliArtifactDigest(actualDigest);
         }
 
         ortt::resolveContractInputs(contract, backend->sessionRef());
@@ -916,6 +936,9 @@ static void ZEND_FASTCALL zendCompleterLoad(INTERNAL_FUNCTION_PARAMETERS) {
         }
         const ortt::ModelPath mp = ortt::parseModelPath(dictZ, "dictionary");
         const std::string bytes = ortt::readAssetBytes(mp, "dictionary");
+        checkExpectedDigest(ortt::sha256Hex(bytes),
+                            zend_hash_str_find(ht, "expectedDigest", sizeof("expectedDigest") - 1),
+                            "dictionary");
 
         auto trie = std::make_unique<ortt::TrieCompleter>();
         switch (trie->build(bytes)) {
@@ -1093,6 +1116,9 @@ static void ZEND_FASTCALL zendReadabilityLoad(INTERNAL_FUNCTION_PARAMETERS) {
         if (syl != nullptr && !Z_ISUNDEF_P(syl)) {
             const ortt::ModelPath mp = ortt::parseModelPath(syl, "syllableDictionary");
             const std::string bytes = ortt::readAssetBytes(mp, "syllable dictionary");
+            checkExpectedDigest(ortt::sha256Hex(bytes),
+                                zend_hash_str_find(ht, "expectedDigest", sizeof("expectedDigest") - 1),
+                                "syllable dictionary");
             if (state->syllables.loadDictionary(bytes) != ortt::SyllableDictStatus::Ok) {
                 throw ortt::TextError(ortt::TextErrorCode::ModelLoadFailed,
                                       "syllable dictionary could not be loaded");
@@ -1775,6 +1801,11 @@ static void ZEND_FASTCALL zendSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
         claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
+        if (digestPresent(ht)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "expectedDigest is not supported for hunspell dictionaries; "
+                                  "the adapter opens the dictionaries by path");
+        }
         ortt::ModelPath dic, aff;
         std::vector<std::string> extraDics;
         spellDictionaries(ht, dic, aff, extraDics);
@@ -2284,6 +2315,11 @@ static void ZEND_FASTCALL zendCjkSpellLoad(INTERNAL_FUNCTION_PARAMETERS) {
         claimed = true;
 
         HashTable *ht = Z_ARRVAL_P(config);
+        if (digestPresent(ht)) {
+            throw ortt::TextError(ortt::TextErrorCode::ConfigInvalid,
+                                  "expectedDigest is not supported for CJK dictionaries; "
+                                  "the loader reads lexicon, confusion and pinyin as separate assets");
+        }
         const ortt::ModelPath lexiconPath = shellRequirePath(ht, "lexicon", "lexicon");
         const std::string lexiconBytes = ortt::readAssetBytes(lexiconPath, "lexicon");
         auto state = std::make_shared<CjkSpellState>();
@@ -2518,8 +2554,10 @@ static void ZEND_FASTCALL zendInflectorLoad(INTERNAL_FUNCTION_PARAMETERS) {
         }
         const ortt::ModelPath mp = ortt::parseModelPath(tableZ, "paradigm");
         const std::string bytes = ortt::readAssetBytes(mp, "paradigm table");
-
         const std::string tableDigest = ortt::sha256Hex(bytes);
+        checkExpectedDigest(tableDigest,
+                            zend_hash_str_find(ht, "expectedDigest", sizeof("expectedDigest") - 1),
+                            "paradigm table");
         auto table = morph::ParadigmTable::parse(bytes, "paradigm.bin");
         auto engine = std::make_shared<morph::MorphEngine>(std::move(table), nullptr);
         const auto index = morph::describeInflectorIndex(tableDigest, "");

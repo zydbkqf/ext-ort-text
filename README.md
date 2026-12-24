@@ -586,11 +586,13 @@ parsing its own `tokenizer.json`. The config also accepts:
   `"truncate-answer"` (protect the reference, cut the answer),
   `"truncate-longest"` (cut the longer side), or `"error"` (reject the pair);
   defaults to `"truncate-answer"`.
-- `expectedDigest`: optional SHA-256 lowercase hex for the loaded readable
-  asset (NLI model, tokenizer, language detector, lemmatizer dictionary). When
-  supplied it is compared against the loaded bytes; a mismatch rejects the load
-  as `ASSET_INTEGRITY_MISMATCH`. Assets Text does not read as a file (e.g. a
-  session-supplied model) carry no digest to verify here.
+- `expectedDigest`: optional SHA-256 lowercase hex for a readable asset. It is
+  verified against the loaded bytes for the NLI model, tokenizer, language
+  detector, and the lemmatizer, completer, readability and inflector
+  dictionaries; a mismatch rejects the load as `ASSET_INTEGRITY_MISMATCH`. Text
+  does not verify session-supplied models, hunspell dictionaries, or the CJK
+  lexicon/confusion/pinyin assets here; passing `expectedDigest` to those
+  loaders rejects the load as `CONFIG_INVALID`.
 
 The text entry pads rows to the widest encoded sequence (or the declared cap),
 so unlike the `*Ids()` contract the caller does not pad themselves.

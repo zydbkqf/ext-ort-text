@@ -26,6 +26,12 @@ catch (\OnnxRuntime\Text\TextException $x) { echo 'no source: ', code($x), "\n";
 $c = new CjkSpellChecker();
 $c->load(['lexicon' => $lex, 'confusion' => $conf, 'pinyin' => $py]);
 
+try {
+    (new CjkSpellChecker())->load(['lexicon' => $lex, 'confusion' => $conf, 'pinyin' => $py,
+        'expectedDigest' => str_repeat('0', 64)]);
+    echo 'cjk digest: accepted', "\n";
+} catch (\OnnxRuntime\Text\TextException $x) { echo 'cjk digest: ', code($x), "\n"; }
+
 $out = $c->check('按步就班');
 echo 'suggestionCount=', count($out), "\n";
 foreach ($out as $i => $s) {
@@ -45,6 +51,7 @@ catch (\OnnxRuntime\Text\TextException $x) { echo 'bad utf8: ', code($x), "\n"; 
 --EXPECT--
 no lexicon: CONFIG_INVALID
 no source: CONFIG_INVALID
+cjk digest: CONFIG_INVALID
 suggestionCount=1
 0: start=0 end=4 original=按步就班 errorType=homophone
 candidate: 按部就班

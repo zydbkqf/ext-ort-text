@@ -104,7 +104,7 @@ public:
 
     private:
         const TokenizerAdapter &owner_;
-        std::unique_lock<std::mutex> lock_;
+        std::unique_lock<std::recursive_mutex> lock_;
         bool ok_ = true;
         bool engaged_ = false;
         bool restored_ = false;
@@ -175,7 +175,9 @@ private:
     PairTruncationStrategy pairStrategy_ = PairTruncationStrategy::OnlySecond;
     mutable PairTruncationStrategy activeStrategy_ = PairTruncationStrategy::LongestFirst;
     mutable bool hasTruncation_ = false;
-    mutable std::mutex mutex_;
+    // Recursive: the probe guard holds this lock across its lifetime, and its
+    // locked path may call public getters that re-take the same mutex.
+    mutable std::recursive_mutex mutex_;
 };
 
 const char *toString(TokenizerError error);

@@ -48,9 +48,24 @@ try {
         "offsets" => [[[0, 1], [1, 2]], [[0, 1], [1, 2]]],
     ]);
 } catch (\OnnxRuntime\Text\TextException $t) { echo 'texts row count: ', explode(':', $t->getMessage())[0], "\n"; }
+
+// H2: a non-NLI session-supplied model rejects an expectedDigest here.
+$n2 = new Ner();
+try {
+    $n2->load([
+        "model" => "/tmp/n.onnx",
+        "session" => $nerSession,
+        "expectedDigest" => str_repeat('0', 64),
+        "inputs" => ["inputIds" => "input_ids"],
+        "outputs" => ["logits" => "logits"],
+        "id2label" => ["O", "PER"],
+    ]);
+    echo 'ner digest: accepted', "\n";
+} catch (\OnnxRuntime\Text\TextException $t) { echo 'ner digest: ', explode(':', $t->getMessage())[0], "\n"; }
 ?>
 --EXPECT--
 kw text type: INVALID_INPUT
 sm text type: INVALID_INPUT
 matcher not loaded: NOT_LOADED
 texts row count: INVALID_INPUT
+ner digest: CONFIG_INVALID
