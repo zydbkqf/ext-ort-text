@@ -12,8 +12,10 @@ name: release-windows
 # bundles neither ORT nor core runtime DLLs. The optional Hunspell backend is
 # compiled out of the release artifacts (no vcpkg lib to ship alongside the
 # zip); SpellChecker degrades to FEATURE_UNAVAILABLE in those builds. The Rust
-# tokenizer staticlib is built by cargo during configure on the release runner;
-# a prebuilt archive can be supplied instead to skip the Rust toolchain.
+# tokenizer staticlib: configure links a local/release-fetched prebuilt archive
+# when present, and falls back to a cargo build only otherwise. The release
+# runner here has no prebuilt archive, so cargo builds the staticlib during
+# configure and links it into the module.
 
 on:
   release:

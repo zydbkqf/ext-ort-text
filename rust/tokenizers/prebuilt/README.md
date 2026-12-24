@@ -13,15 +13,19 @@ prebuilt/
     tokenizers.lib          # Windows (MSVC import archive)
 ```
 
-| Directory | OS | Arch | Archive |
+| Directory | OS | Arch | Prebuilt archive |
 | --- | --- | --- | --- |
-| `linux-x86_64` | Linux | x86_64 | `libtokenizers.a` |
-| `linux-aarch64` | Linux | arm64 | `libtokenizers.a` |
-| `darwin-aarch64` | macOS | arm64 | `libtokenizers.a` |
-| `windows-x64` | Windows | x64 | `tokenizers.lib` |
+| `linux-x86_64` | Linux | x86_64 | yes |
+| `linux-aarch64` | Linux | arm64 | yes |
+| `darwin-aarch64` | macOS | arm64 | yes |
+| `windows-x64` | Windows | x64 | yes |
 
-`darwin-x86_64` (macOS Intel) ships no prebuilt archive; configure skips that
-directory and always builds from cargo.
+No prebuilt archive is shipped for the following targets; configure/build falls
+back to a local cargo build, so a Rust toolchain is required:
+
+- `darwin-x86_64` (macOS Intel)
+- Windows arm64
+- BSD (FreeBSD/OpenBSD/…; any host that is neither Linux nor macOS)
 
 The configure script (`config.m4` / `config.w32`) picks the directory matching
 the host platform and links that archive directly.  An explicit
@@ -51,6 +55,15 @@ cp target/release/libtokenizers.a ../../prebuilt/<os>-<arch>/
 
 On Windows the release artifact is `target\release\tokenizers.lib`.
 
+Per-platform host used to produce each release asset:
+
+| Target | Build host | Notes |
+| --- | --- | --- |
+| `linux-x86_64` | native x86_64 Linux (test server) | native cargo build |
+| `linux-aarch64` | arm64 macOS host, native arm64 Linux container | no cross-compile |
+| `darwin-aarch64` | arm64 macOS host | native cargo build |
+| `windows-x64` | Windows host with MSVC + cargo | release artifact `tokenizers.lib` |
+
 `linux-aarch64` can be produced on an arm64 macOS host via a native arm64
 Linux container (no cross-compile).  Run from `rust/tokenizers/`; the release
 target is kept in a container-local dir so it never mixes with the darwin
@@ -67,7 +80,16 @@ docker run --rm \
 ## Packaging
 
 The archive binaries are platform/arch specific and are git-ignored; this
-`README.md` is the only committed file under `prebuilt/`.  The system libraries
+`README.md` is the only committed file under `prebuilt/`.  They are published as
+assets of the fixed `tokenizers-prebuild` release, separate from the extension's
+versioned release, named `tokenizers-staticlib-<os>-<arch>.tar.gz`; each archive
+keeps the `rust/tokenizers/prebuilt/<os>-<arch>/` relative layout, so it
+unpacks straight into the repo tree before building.  When no local archive is
+present, configure fetches the matching asset from that release; a failed fetch
+falls back to a local cargo build.  Package a built target
+with `rust/tokenizers/package-staticlib.sh <os>-<arch>`, then upload the tarball
+and its `.sha256` to the `tokenizers-prebuild` release (re-uploading overwrites
+the previous tarball).  The system libraries
 the Rust archive depends on (Linux: `pthread`/`m`/`dl`; macOS: `Security`
 framework; Windows: `ntdll`/`Synchronization`) are added by the configure script
 and are not part of the archive.

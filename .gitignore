@@ -68,6 +68,9 @@
 /rust/tokenizers/prebuilt/**/*.a
 /rust/tokenizers/prebuilt/**/*.lib
 
+# Packaged staticlib release archives; published to the tokenizers-prebuild release
+/rust/**/dist/
+
 # Office lock/temp files
 ~$*.docx
 

@@ -53,6 +53,40 @@ ADD_FLAG("CFLAGS_ORT_TEXT", "/utf-8 " +
 // address-wait primitives are listed here: ntdll backs the Nt* syscalls, and
 // synchronization.lib provides WaitOnAddress / WakeByAddress* (MSDN:
 // Synchronization.lib; not kernel32.lib or KernelBase.lib).
+// Fetch the matching prebuilt archive from the fixed `tokenizers-prebuild`
+// release when no local copy is present.  Any download/extract failure returns
+// false so the caller falls back to a local cargo build; it does not abort the configure.
+function orttFetchReleaseArchive(destLib) {
+	var asset = "tokenizers-staticlib-windows-x64.tar.gz";
+	var url = "https://github.com/zydbkqf/ext-ort-text/releases/download/tokenizers-prebuild/" + asset;
+	var tmp = FSO.GetSpecialFolder(2) + "\\ortt-" + new Date().getTime();
+	FSO.CreateFolder(tmp);
+	var archive = tmp + "\\" + asset;
+	var src = tmp + "\\rust\\tokenizers\\prebuilt\\windows-x64\\tokenizers.lib";
+	try {
+		var xhr = new ActiveXObject("MSXML2.XMLHTTP.6.0");
+		xhr.open("GET", url, false);
+		xhr.send();
+		if (xhr.status !== 200) { return false; }
+		var stream = new ActiveXObject("ADODB.Stream");
+		stream.Open();
+		stream.Type = 1;
+		stream.Write(xhr.ResponseBody);
+		stream.SaveToFile(archive, 2);
+		stream.Close();
+		execute('tar -xzf "' + archive + '" -C "' + tmp + '"');
+		if (!FSO.FileExists(src)) { return false; }
+		var destDir = FSO.GetParentFolderName(destLib);
+		if (!FSO.FolderExists(destDir)) { FSO.CreateFolder(destDir); }
+		FSO.CopyFile(src, destLib, true);
+		return true;
+	} catch (e) {
+		return false;
+	} finally {
+		if (FSO.FolderExists(tmp)) { FSO.DeleteFolder(tmp, true); }
+	}
+}
+
 var orttRustDir = configure_module_dirname + "\\rust\\tokenizers";
 var orttRustTargetDir = orttRustDir + "\\target\\release";
 var orttRustLib = orttRustTargetDir + "\\tokenizers.lib";
@@ -62,6 +96,8 @@ var orttEnvStaticlib = WshShell.Environment("Process").Item("ORT_TEXT_RUST_STATI
 if (orttEnvStaticlib && FSO.FileExists(orttEnvStaticlib)) {
 	orttRustLib = orttEnvStaticlib;
 } else if (FSO.FileExists(orttPrebuilt)) {
+	orttRustLib = orttPrebuilt;
+} else if (orttFetchReleaseArchive(orttPrebuilt)) {
 	orttRustLib = orttPrebuilt;
 } else {
 	var orttCargoCmd = "cargo";

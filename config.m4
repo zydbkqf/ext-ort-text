@@ -129,11 +129,13 @@ esac
 dnl --- Rust-backed tokenizer static library -------------------------------
 dnl The tokenizer wraps the upstream `tokenizers` Rust crate as a staticlib
 dnl linked straight into the dynamic module.  The archive comes from one of
-dnl two sources, in priority order:
-dnl   1. A prebuilt archive: an explicit --with-rust-staticlib=PATH, or the
-dnl      platform-matched archive under rust/tokenizers/prebuilt/.  A
-dnl      prebuilt archive lets the consumer build the extension without a Rust
-dnl      toolchain; it is treated as a read-only link dependency.
+dnl these sources, in priority order:
+dnl   1. A prebuilt archive: an explicit --with-rust-staticlib=PATH, the
+dnl      platform-matched archive under rust/tokenizers/prebuilt/, or the
+dnl      matching archive fetched from the latest GitHub release when no local
+dnl      copy is present.  A prebuilt archive lets the consumer build the
+dnl      extension without a Rust toolchain; it is treated as a read-only link
+dnl      dependency.
 dnl   2. A cargo-built archive: cargo is located on PATH or ~/.cargo/bin and
 dnl      the staticlib is built at configure time (and rebuilt by make when a
 dnl      Rust source or the manifest changes).
@@ -183,6 +185,35 @@ elif test -n "$ORTT_OS" && test -n "$ORTT_ARCH" && test "$ortt_prebuilt_allowed"
   if test -f "$ortt_prebuilt"; then
     ORT_TEXT_RUST_ARCHIVE="$ortt_prebuilt"
   fi
+fi
+
+# 1c. No local archive: fetch the matching prebuilt archive from the fixed
+#     `tokenizers-prebuild` release. A download/extract failure falls through to
+#     the cargo toolchain below; it does not abort configure.
+if test -z "$ORT_TEXT_RUST_ARCHIVE" && test -n "$ORTT_OS" && test -n "$ORTT_ARCH" && test "$ortt_prebuilt_allowed" = "yes"; then
+  ortt_asset="tokenizers-staticlib-$ORTT_OS-$ORTT_ARCH.tar.gz"
+  ortt_url="https://github.com/zydbkqf/ext-ort-text/releases/download/tokenizers-prebuild/$ortt_asset"
+  ortt_tmp="$(mktemp -d)"
+  ortt_dl_tool=""
+  if command -v curl >/dev/null 2>&1; then
+    ortt_dl_tool="curl -fL --max-time 60 -o"
+  elif command -v wget >/dev/null 2>&1; then
+    ortt_dl_tool="wget -q -O"
+  fi
+  if test -n "$ortt_dl_tool"; then
+    ortt_dl_archive="$ortt_tmp/$ortt_asset"
+    if $ortt_dl_tool "$ortt_dl_archive" "$ortt_url" && \
+       tar -xzf "$ortt_dl_archive" -C "$ortt_tmp" && \
+       test -f "$ortt_tmp/rust/tokenizers/prebuilt/$ORTT_OS-$ORTT_ARCH/libtokenizers.a"; then
+      ortt_prebuilt="$ORT_TEXT_RUST_DIR/prebuilt/$ORTT_OS-$ORTT_ARCH/libtokenizers.a"
+      mkdir -p "$(dirname "$ortt_prebuilt")"
+      cp "$ortt_tmp/rust/tokenizers/prebuilt/$ORTT_OS-$ORTT_ARCH/libtokenizers.a" "$ortt_prebuilt"
+      ORT_TEXT_RUST_ARCHIVE="$ortt_prebuilt"
+      AC_MSG_CHECKING([fetched prebuilt Rust tokenizer static archive from release])
+      AC_MSG_RESULT([$ortt_prebuilt])
+    fi
+  fi
+  rm -rf "$ortt_tmp"
 fi
 
 # 2. Fall back to a cargo toolchain and build the archive locally.

@@ -36,13 +36,18 @@ error instead of failing at load time.
   Windows).
 - The Rust-backed tokenizer staticlib.  The build links a prebuilt archive when
   one matches the current platform, so a Rust toolchain is **not** required in
-  that case.  Lookup order: an explicit `--with-rust-staticlib=PATH`, then the
-  platform-matched archive under `rust/tokenizers/prebuilt/<os>-<arch>/`.
-  Only when neither is present does configure fall back to a Rust toolchain
-  (`cargo` / `rustc` on `PATH` or in `~/.cargo/bin`), building the staticlib
-  from `rust/tokenizers/` at configure time and rebuilding it by `make`
-  when its source or manifest changes. The prebuilt archive is a read-only link
-  dependency; no Rust binary or system Rust library is loaded at runtime.
+  that case.  Lookup order: an explicit `--with-rust-staticlib=PATH`, the
+  platform-matched archive under `rust/tokenizers/prebuilt/<os>-<arch>/`, then
+  the matching `tokenizers-staticlib-<os>-<arch>.tar.gz` fetched from the fixed
+  `tokenizers-prebuild` release (separate from the versioned extension release).
+  Only when none of those is present does configure fall back
+  to a Rust toolchain (`cargo` / `rustc` on `PATH` or in `~/.cargo/bin`),
+  building the staticlib from `rust/tokenizers/` at configure time and
+  rebuilding it by `make` when its source or manifest changes.  A release
+  download that fails (offline, or the asset is absent) falls through to the
+  cargo build rather than aborting configure.  The prebuilt archive is a
+  read-only link dependency; no Rust binary or system Rust library is loaded at
+  runtime.
 - The `ext-onnxruntime` core extension **≥ 0.5.18** (ABI v1 C table) loaded in
   the same PHP process. The text module consumes its public ABI header at build
   time but does not link its binary. Older core releases without the C table are
@@ -752,10 +757,11 @@ it rejects SpellChecker with `FEATURE_UNAVAILABLE`.
 
 | Platform | Status |
 | --- | --- |
-| Linux x86_64 / arm64 | Source build supported; links a prebuilt Rust archive from `prebuilt/<os>-<arch>/` when present, otherwise builds one with cargo. An optional system Hunspell is required only to enable SpellChecker |
+| Linux x86_64 / arm64 | Source build supported; links a prebuilt Rust archive from `prebuilt/<os>-<arch>/` when present (published as a GitHub Release asset), otherwise builds one with cargo. An optional system Hunspell is required only to enable SpellChecker |
 | macOS arm64 | Source build supported; links a prebuilt Rust archive from `prebuilt/<os>-<arch>/` when present, otherwise builds one with cargo; optional system Hunspell via Homebrew or system library |
-| macOS x86_64 (Intel) | Source build supported; ships no prebuilt Rust archive, so configure always builds from cargo; optional system Hunspell via Homebrew or system library |
-| Windows | Source build via `config.w32` under the php-sdk / nmake toolchain; same prebuilt `tokenizers.lib` / cargo fallback, optional Hunspell through vcpkg. The advisory push/PR job compiles and links on windows-2025 (NTS); the `release-windows` workflow uploads NTS and ZTS x64 PIE zips per PHP 8.0–8.6 to the GitHub release. |
+| macOS x86_64 (Intel) | No prebuilt Rust archive; configure always builds from cargo; optional system Hunspell via Homebrew or system library |
+| Windows x64 | Source build via `config.w32` under the php-sdk / nmake toolchain; same prebuilt `tokenizers.lib` / cargo fallback, optional Hunspell through vcpkg. The advisory push/PR job compiles and links on windows-2025 (NTS); the `release-windows` workflow uploads NTS and ZTS x64 PIE zips per PHP 8.0–8.6 to the GitHub release. |
+| Windows arm64 / BSD | No prebuilt Rust archive; build falls back to a local cargo build (Rust toolchain required). |
 
 ## Distribution and runtime dependencies
 
