@@ -31,20 +31,23 @@ enum class AbbrevKind { None, Title, Discourse };
 // number, exemplar), so whatever follows belongs to this sentence. U.S./U.K.
 // and St. are kept here for v1: their proper-name modifier usage is frequent
 // and a false break costs more than merging a trailing standalone mention.
+// Keys keep their internal dots (`u.s`, `e.g`, `ph.d`), so a plain word that
+// happens to share the stripped letters (`us`, `ma`) does not collide with a
+// dotted abbreviation.
 const std::unordered_set<std::string> kTitleAbbreviations = {
     "mr",    "mrs",  "ms",    "dr",     "prof", "sr",    "jr",   "st",
     "rev",   "hon",  "gov",   "lt",     "gen",  "col",   "capt", "sgt",
-    "messrs",
-    "eg",    "ie",   "vs",    "cf",     "no",   "fig",   "vol",  "pp",
-    "us",    "uk",
+    "messrs", "vs",   "cf",
+    "e.g",   "i.e",  "u.s",   "u.k",
+    "no",    "fig",  "vol",   "pp",
 };
 
 // B. Discourse abbreviations: the token can finish a sentence. Whether its
 // period is a boundary depends on what follows it.
 const std::unordered_set<std::string> kDiscourseAbbreviations = {
     "etc",   "al",   "approx", "dept", "univ", "est",  "esp",  "med",
-    "amt",   "inc",  "ltd",    "corp", "co",   "phd",  "ma",   "ba",
-    "md",    "ave",  "blvd",   "rd",
+    "amt",   "inc",  "ltd",    "corp", "co",   "ph.d", "m.a",  "b.a",
+    "m.d",   "ave",  "blvd",   "rd",
 };
 
 bool isDigit(int32_t cp) {
@@ -93,7 +96,7 @@ bool abbrevWord(const std::vector<Utf8CodePoint> &points, size_t dot, std::strin
     word.clear();
     for (size_t k = first; k <= last; ++k) {
         const int32_t cp = points[k].value;
-        if (cp == '.') continue;  // internal dot stripped from the key
+        if (cp == '.') { word.push_back('.'); continue; }
         if (cp < 0x80 && ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z'))) {
             word.push_back(static_cast<char>(cp >= 'A' && cp <= 'Z' ? cp - 'A' + 'a' : cp));
         } else {

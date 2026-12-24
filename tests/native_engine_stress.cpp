@@ -961,6 +961,14 @@ int main() {
         auto us = splitSentences("U.S. economy grew.");
         check(us.status == SentenceBreakStatus::Ok && us.spans.size() == 1,
               "breaker keeps a country dotted abbreviation in one sentence");
+        // A plain pronoun ending a sentence must not collide with the dotted
+        // `u.s` abbreviation; the period after `us` is a real boundary.
+        auto plainUs = splitSentences("He saw us. Then left.");
+        check(plainUs.status == SentenceBreakStatus::Ok && plainUs.spans.size() == 2,
+              "plain pronoun `us` at sentence end still splits");
+        auto plainUs2 = splitSentences("They phoned us. We answered.");
+        check(plainUs2.status == SentenceBreakStatus::Ok && plainUs2.spans.size() == 2,
+              "plain pronoun `us` before a capitalized next sentence splits");
 
         // Discourse abbreviations: split only when what follows looks like a
         // fresh capitalized sentence; a lowercase continuation or a trailing
