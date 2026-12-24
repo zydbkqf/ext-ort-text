@@ -33,12 +33,15 @@ enum class AbbrevKind { None, Title, Discourse };
 // and a false break costs more than merging a trailing standalone mention.
 // Keys keep their internal dots (`u.s`, `e.g`, `ph.d`), so a plain word that
 // happens to share the stripped letters (`us`, `ma`) does not collide with a
-// dotted abbreviation.
+// dotted abbreviation. The dot-less spellings (`eg`, `ie`, `uk`, `phd`,
+// `ba`, `md`) are added back only where they do not collide with a common
+// plain word; `us` and `ma` stay dotted-only.
 const std::unordered_set<std::string> kTitleAbbreviations = {
     "mr",    "mrs",  "ms",    "dr",     "prof", "sr",    "jr",   "st",
     "rev",   "hon",  "gov",   "lt",     "gen",  "col",   "capt", "sgt",
     "messrs", "vs",   "cf",
     "e.g",   "i.e",  "u.s",   "u.k",
+    "eg",    "ie",   "uk",
     "no",    "fig",  "vol",   "pp",
 };
 
@@ -48,6 +51,7 @@ const std::unordered_set<std::string> kDiscourseAbbreviations = {
     "etc",   "al",   "approx", "dept", "univ", "est",  "esp",  "med",
     "amt",   "inc",  "ltd",    "corp", "co",   "ph.d", "m.a",  "b.a",
     "m.d",   "ave",  "blvd",   "rd",
+    "phd",   "ba",   "md",
 };
 
 bool isDigit(int32_t cp) {

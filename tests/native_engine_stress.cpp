@@ -994,6 +994,23 @@ int main() {
         auto phdCap = splitSentences("She earned a Ph.D. She left.");
         check(phdCap.status == SentenceBreakStatus::Ok && phdCap.spans.size() == 2,
               "Ph.D. splits before a capitalized next sentence");
+        // Dot-less spellings (PhD, BA, MD, UK, eg, ie) must also match the
+        // abbreviation tables; a lowercase continuation keeps one sentence.
+        auto phdPlainLower = splitSentences("She has a PhD. then left.");
+        check(phdPlainLower.status == SentenceBreakStatus::Ok && phdPlainLower.spans.size() == 1,
+              "dot-less PhD. stays on a lowercase continuation");
+        auto phdPlainCap = splitSentences("She has a PhD. Then left.");
+        check(phdPlainCap.status == SentenceBreakStatus::Ok && phdPlainCap.spans.size() == 2,
+              "dot-less PhD. splits before a capitalized next sentence");
+        auto baPlainLower = splitSentences("She holds a BA. in arts.");
+        check(baPlainLower.status == SentenceBreakStatus::Ok && baPlainLower.spans.size() == 1,
+              "dot-less BA. stays on a lowercase continuation");
+        auto mdPlainLower = splitSentences("He is an MD. at the clinic.");
+        check(mdPlainLower.status == SentenceBreakStatus::Ok && mdPlainLower.spans.size() == 1,
+              "dot-less MD. stays on a lowercase continuation");
+        auto ukPlainLower = splitSentences("The UK. economy grew last year.");
+        check(ukPlainLower.status == SentenceBreakStatus::Ok && ukPlainLower.spans.size() == 1,
+              "dot-less UK. stays on a lowercase continuation");
         auto etcQuote = splitSentences("We bought apples, etc. \"Next, we bought pears.\"");
         check(etcQuote.status == SentenceBreakStatus::Ok && etcQuote.spans.size() == 2,
               "discourse abbreviation splits before a quoted capitalized sentence");
