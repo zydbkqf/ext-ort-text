@@ -7,6 +7,6 @@
 # When a prebuilt archive is used `ORT_TEXT_RUST_CARGO` is empty and no rebuild
 # rule is emitted: the prebuilt archive is a read-only link dependency.
 ifneq ($(ORT_TEXT_RUST_CARGO),)
-$(ORT_TEXT_RUST_ARCHIVE): $(ORT_TEXT_RUST_SOURCES) $(srcdir)/rust/nitro_tokenizers/Cargo.toml $(srcdir)/rust/nitro_tokenizers/Cargo.lock
-	$(ORT_TEXT_RUST_CARGO) build --release --manifest-path $(srcdir)/rust/nitro_tokenizers/Cargo.toml
+$(ORT_TEXT_RUST_ARCHIVE): $(ORT_TEXT_RUST_SOURCES) $(srcdir)/rust/tokenizers/Cargo.toml $(srcdir)/rust/tokenizers/Cargo.lock
+	$(ORT_TEXT_RUST_CARGO) build --release --manifest-path $(srcdir)/rust/tokenizers/Cargo.toml
 endif

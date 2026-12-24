@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "tokenizer/nitro_tokenizers_abi.h"
+#include "tokenizer/tokenizers_abi.h"
 
 #include "text_error.h"
 
@@ -75,7 +75,7 @@ std::unique_ptr<TokenizerAdapter> TokenizerAdapter::fromJson(std::string_view js
                                                              TokenizerError *error) {
     // Referencing `nt_tokenizer_abi_version` makes a stale archive fail at link
     // time; the runtime compare covers an archive built against another header.
-    if (abiVersion() != NITRO_TOKENIZER_ABI_EXPECTED) {
+    if (abiVersion() != TOKENIZERS_ABI_EXPECTED) {
         if (error != nullptr) *error = TokenizerError::AbiMismatch;
         return nullptr;
     }

@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUST_DIR = ROOT / "rust" / "nitro_tokenizers"
+RUST_DIR = ROOT / "rust" / "tokenizers"
 LICENSE_DIR = ROOT / "thirdparty" / "rust-licenses"
 
 # Map a source license file name to the suffix used in the redistributed name.
@@ -59,7 +59,7 @@ def host_tree_edges(edge: str) -> set[tuple[str, str]]:
     ).stdout
     pkgs = set()
     for name, version in re.findall(r"([a-z0-9_-]+) v([0-9][0-9.+~-]*)", out):
-        if name != "nitro_tokenizers":
+        if not (name == "tokenizers" and version == "0.1.0"):
             pkgs.add((name, version))
     return pkgs
 
@@ -152,7 +152,7 @@ def main() -> int:
     packages = {
         (p["name"], p["version"]): p
         for p in metadata["packages"]
-        if p["name"] != "nitro_tokenizers"
+        if p.get("source") is not None
     }
     normal = sorted(host_tree_edges("normal"))
 

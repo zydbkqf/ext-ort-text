@@ -37,10 +37,10 @@ error instead of failing at load time.
 - The Rust-backed tokenizer staticlib.  The build links a prebuilt archive when
   one matches the current platform, so a Rust toolchain is **not** required in
   that case.  Lookup order: an explicit `--with-rust-staticlib=PATH`, then the
-  platform-matched archive under `rust/nitro_tokenizers/prebuilt/<os>-<arch>/`.
+  platform-matched archive under `rust/tokenizers/prebuilt/<os>-<arch>/`.
   Only when neither is present does configure fall back to a Rust toolchain
   (`cargo` / `rustc` on `PATH` or in `~/.cargo/bin`), building the staticlib
-  from `rust/nitro_tokenizers/` at configure time and rebuilding it by `make`
+  from `rust/tokenizers/` at configure time and rebuilding it by `make`
   when its source or manifest changes. The prebuilt archive is a read-only link
   dependency; no Rust binary or system Rust library is loaded at runtime.
 - The `ext-onnxruntime` core extension **≥ 0.5.18** (ABI v1 C table) loaded in
@@ -754,7 +754,7 @@ it rejects SpellChecker with `FEATURE_UNAVAILABLE`.
 | --- | --- |
 | Linux x86_64 / arm64 | Source build supported; links a prebuilt Rust archive from `prebuilt/<os>-<arch>/` when present, otherwise builds one with cargo. An optional system Hunspell is required only to enable SpellChecker |
 | macOS arm64 / x86_64 | Source build supported; same prebuilt/cargo Rust archive fallback; optional system Hunspell via Homebrew or system library |
-| Windows | Source build via `config.w32` under the php-sdk / nmake toolchain; same prebuilt `nitro_tokenizers.lib` / cargo fallback, optional Hunspell through vcpkg. The advisory push/PR job compiles and links on windows-2025 (NTS); the `release-windows` workflow uploads NTS and ZTS x64 PIE zips per PHP 8.0–8.6 to the GitHub release. |
+| Windows | Source build via `config.w32` under the php-sdk / nmake toolchain; same prebuilt `tokenizers.lib` / cargo fallback, optional Hunspell through vcpkg. The advisory push/PR job compiles and links on windows-2025 (NTS); the `release-windows` workflow uploads NTS and ZTS x64 PIE zips per PHP 8.0–8.6 to the GitHub release. |
 
 ## Distribution and runtime dependencies
 
@@ -774,7 +774,7 @@ The module itself does not embed or redistribute the upstream `tokenizers`
 sources, fastText, cppjieba, utf8proc, ONNX Runtime, or any model weights,
 vocabularies, dictionaries or tokenizer files. The prebuilt Rust staticlib is a
 platform-specific build input; its binaries are git-ignored and described under
-`rust/nitro_tokenizers/prebuilt/README.md`.
+`rust/tokenizers/prebuilt/README.md`.
 
 ## What is not packaged
 

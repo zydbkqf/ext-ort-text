@@ -9,7 +9,7 @@
 // cppjieba (header-only) and fastText sources are listed below.  Hunspell is an
 // optional system dependency (see the --with-hunspell block below); its adapter
 // source is listed in the EXTENSION source string.  The Rust-backed tokenizer adapter links the cargo staticlib produced
-// in rust\nitro_tokenizers (see the Rust staticlib section below).
+// in rust\tokenizers (see the Rust staticlib section below).
 
 var build_dir = get_define("BUILD_DIR");
 if (build_dir) {
@@ -48,16 +48,16 @@ ADD_FLAG("CFLAGS_ORT_TEXT", "/utf-8 " +
 // Rust-backed tokenizer staticlib (mirrors config.m4).  Either a prebuilt
 // archive under prebuilt\windows-x64 (or an explicit ORT_TEXT_RUST_STATICLIB
 // path) is linked directly, skipping the Rust toolchain; otherwise cargo is
-// probed and the MSVC import lib is built in rust\nitro_tokenizers.  A staticlib
+// probed and the MSVC import lib is built in rust\tokenizers.  A staticlib
 // carries no link-library records, so the Rust std native syscalls and
 // address-wait primitives are listed here: ntdll backs the Nt* syscalls, and
 // synchronization.lib provides WaitOnAddress / WakeByAddress* (MSDN:
 // Synchronization.lib; not kernel32.lib or KernelBase.lib).
-var orttRustDir = configure_module_dirname + "\\rust\\nitro_tokenizers";
+var orttRustDir = configure_module_dirname + "\\rust\\tokenizers";
 var orttRustTargetDir = orttRustDir + "\\target\\release";
-var orttRustLib = orttRustTargetDir + "\\nitro_tokenizers.lib";
+var orttRustLib = orttRustTargetDir + "\\tokenizers.lib";
 
-var orttPrebuilt = orttRustDir + "\\prebuilt\\windows-x64\\nitro_tokenizers.lib";
+var orttPrebuilt = orttRustDir + "\\prebuilt\\windows-x64\\tokenizers.lib";
 var orttEnvStaticlib = WshShell.Environment("Process").Item("ORT_TEXT_RUST_STATICLIB");
 if (orttEnvStaticlib && FSO.FileExists(orttEnvStaticlib)) {
 	orttRustLib = orttEnvStaticlib;
@@ -75,7 +75,7 @@ if (orttEnvStaticlib && FSO.FileExists(orttEnvStaticlib)) {
 	}
 	execute('cmd /c "cd /d "' + orttRustDir + '" && "' + orttCargoCmd + '" build --release"');
 	if (!FSO.FileExists(orttRustLib)) {
-		ERROR("Rust staticlib nitro_tokenizers.lib not produced at " + orttRustLib);
+		ERROR("Rust staticlib tokenizers.lib not produced at " + orttRustLib);
 	}
 }
 ADD_FLAG("LDFLAGS_ORT_TEXT", "/LIBPATH:\"" + FSO.GetParentFolderName(orttRustLib) + "\"");

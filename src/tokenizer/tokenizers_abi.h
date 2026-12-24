@@ -3,14 +3,14 @@
 #include <cstddef>
 #include <cstdint>
 
-// C ABI exported by the vendored `rust/nitro_tokenizers` staticlib.
+// C ABI exported by the vendored `rust/tokenizers` staticlib.
 //
 // Version 2 adds the ABI version probe, the strategy-carrying truncation
 // entry point and the pair surface.
 // The prebuilt static libraries must be rebuilt whenever this value changes;
 // the adapter links `nt_tokenizer_abi_version` so a stale archive fails at
 // build time instead of silently writing an old struct layout.
-#define NITRO_TOKENIZER_ABI_EXPECTED 2u
+#define TOKENIZERS_ABI_EXPECTED 2u
 
 extern "C" {
 

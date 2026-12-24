@@ -1,6 +1,6 @@
 # Prebuilt Rust tokenizer staticlib
 
-The `nitro_tokenizers` crate compiles to a static archive that is linked straight
+The `tokenizers` crate compiles to a static archive that is linked straight
 into the `ort_text` module.  Supplying a prebuilt archive here lets the
 extension be built on a machine that has no Rust toolchain.
 
@@ -9,17 +9,17 @@ extension be built on a machine that has no Rust toolchain.
 ```
 prebuilt/
   <os>-<arch>/
-    libnitro_tokenizers.a        # Linux / macOS
-    nitro_tokenizers.lib          # Windows (MSVC import archive)
+    libtokenizers.a        # Linux / macOS
+    tokenizers.lib          # Windows (MSVC import archive)
 ```
 
 | Directory | OS | Arch | Archive |
 | --- | --- | --- | --- |
-| `linux-x86_64` | Linux | x86_64 | `libnitro_tokenizers.a` |
-| `linux-aarch64` | Linux | arm64 | `libnitro_tokenizers.a` |
-| `darwin-x86_64` | macOS | x86_64 | `libnitro_tokenizers.a` |
-| `darwin-aarch64` | macOS | arm64 | `libnitro_tokenizers.a` |
-| `windows-x64` | Windows | x64 | `nitro_tokenizers.lib` |
+| `linux-x86_64` | Linux | x86_64 | `libtokenizers.a` |
+| `linux-aarch64` | Linux | arm64 | `libtokenizers.a` |
+| `darwin-x86_64` | macOS | x86_64 | `libtokenizers.a` |
+| `darwin-aarch64` | macOS | arm64 | `libtokenizers.a` |
+| `windows-x64` | Windows | x64 | `tokenizers.lib` |
 
 The configure script (`config.m4` / `config.w32`) picks the directory matching
 the host platform and links that archive directly.  An explicit
@@ -31,7 +31,7 @@ the build aborts.
 ## ABI binding
 
 The archive is bound to the C ABI declared in
-`src/tokenizer/nitro_tokenizers_abi.h` (`NITRO_TOKENIZER_ABI_EXPECTED`).  The
+`src/tokenizer/tokenizers_abi.h` (`TOKENIZERS_ABI_EXPECTED`).  The
 adapter checks the archive's `nt_tokenizer_abi_version` at tokenizer init; a
 stale archive reports `AbiMismatch`.  Whenever that header changes, **every**
 prebuilt archive listed above must be rebuilt.
@@ -42,12 +42,12 @@ Build on the target platform with the Rust toolchain, then copy the release
 archive into the matching directory:
 
 ```sh
-# from rust/nitro_tokenizers/
+# from rust/tokenizers/
 cargo build --release
-cp target/release/libnitro_tokenizers.a ../../prebuilt/<os>-<arch>/
+cp target/release/libtokenizers.a ../../prebuilt/<os>-<arch>/
 ```
 
-On Windows the release artifact is `target\release\nitro_tokenizers.lib`.
+On Windows the release artifact is `target\release\tokenizers.lib`.
 
 ## Packaging
 

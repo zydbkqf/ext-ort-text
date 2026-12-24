@@ -60,13 +60,13 @@
 *~
 
 # Rust tokenizer crate build output
-/rust/nitro_tokenizers/target/
+/rust/tokenizers/target/
 
 # Prebuilt Rust staticlibs are platform/arch specific and are not committed;
 # the directory layout and ABI binding are documented in
-# rust/nitro_tokenizers/prebuilt/README.md.
-/rust/nitro_tokenizers/prebuilt/**/*.a
-/rust/nitro_tokenizers/prebuilt/**/*.lib
+# rust/tokenizers/prebuilt/README.md.
+/rust/tokenizers/prebuilt/**/*.a
+/rust/tokenizers/prebuilt/**/*.lib
 
 # Office lock/temp files
 ~$*.docx

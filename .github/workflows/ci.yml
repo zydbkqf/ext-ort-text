@@ -53,8 +53,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ext-ort-text/rust/nitro_tokenizers/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('ext-ort-text/rust/nitro_tokenizers/Cargo.lock') }}
+            ext-ort-text/rust/tokenizers/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('ext-ort-text/rust/tokenizers/Cargo.lock') }}
 
       - name: Verify package.xml covers the tree
         working-directory: ext-ort-text
@@ -130,8 +130,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ext-ort-text/rust/nitro_tokenizers/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('ext-ort-text/rust/nitro_tokenizers/Cargo.lock') }}
+            ext-ort-text/rust/tokenizers/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('ext-ort-text/rust/tokenizers/Cargo.lock') }}
 
       - name: Build the text extension
         working-directory: ext-ort-text
@@ -186,8 +186,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ext-ort-text/rust/nitro_tokenizers/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('ext-ort-text/rust/nitro_tokenizers/Cargo.lock') }}
+            ext-ort-text/rust/tokenizers/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('ext-ort-text/rust/tokenizers/Cargo.lock') }}
 
       - name: Verify package.xml covers the tree
         working-directory: ext-ort-text
@@ -249,8 +249,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/nitro_tokenizers/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust/nitro_tokenizers/Cargo.lock') }}
+            rust/tokenizers/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust/tokenizers/Cargo.lock') }}
 
       - name: Install Hunspell via vcpkg
         shell: pwsh

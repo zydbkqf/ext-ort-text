@@ -1,10 +1,10 @@
 [package]
-name = "nitro_tokenizers"
+name = "tokenizers"
 version = "0.1.0"
 edition = "2021"
 
 [lib]
-name = "nitro_tokenizers"
+name = "tokenizers"
 crate-type = ["staticlib"]
 
 [dependencies]

@@ -45,10 +45,10 @@ Compiled Rust tokenizer
 -----------------------
 
 The `Tokenizer` class wraps the HuggingFace `tokenizers` crate. The crate
-sources are in `rust/nitro_tokenizers/`; the build runs `cargo build --release`
+sources are in `rust/tokenizers/`; the build runs `cargo build --release`
 to compile a staticlib that is linked straight into the extension. No
 precompiled Rust binary ships in this package; the lockfile
-(`rust/nitro_tokenizers/Cargo.lock`) is the authoritative dependency list.
+(`rust/tokenizers/Cargo.lock`) is the authoritative dependency list.
 
 `tokenizers` is built with `default-features = false, features = ["fancy-regex"]`;
 the regex engine is `fancy-regex`, not Oniguruma. The engine compiles regex

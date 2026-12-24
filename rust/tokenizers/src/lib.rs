@@ -6,7 +6,7 @@
 //!
 //! ABI version 2 adds `nt_tokenizer_abi_version`, `nt_tokenizer_set_truncation_v2`
 //! and the pair entry points. Bumping the version means header macro
-//! `NITRO_TOKENIZER_ABI_EXPECTED` and this constant must move together, and the
+//! `TOKENIZERS_ABI_EXPECTED` and this constant must move together, and the
 //! prebuilt libraries must be rebuilt.
 
 use std::os::raw::c_char;
@@ -22,8 +22,8 @@ use tokenizers::{Tokenizer, TruncationParams, TruncationStrategy};
 const PANIC_TRUNCATION: i32 = 2;
 const PANIC_ENCODE: i32 = 4;
 
-/// Must stay in sync with `NITRO_TOKENIZER_ABI_EXPECTED` in
-/// `cpp/tokenizer/nitro_tokenizers_abi.h`.
+/// Must stay in sync with `TOKENIZERS_ABI_EXPECTED` in
+/// `cpp/tokenizer/tokenizers_abi.h`.
 const ABI_VERSION: u32 = 2;
 
 pub struct NtTokenizer {

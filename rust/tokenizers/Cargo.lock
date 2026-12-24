@@ -336,14 +336,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nitro_tokenizers"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "tokenizers",
-]
-
-[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -624,6 +616,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "tokenizers"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tokenizers 0.23.2",
 ]
 
 [[package]]

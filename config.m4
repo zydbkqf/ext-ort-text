@@ -131,7 +131,7 @@ dnl The tokenizer wraps the upstream `tokenizers` Rust crate as a staticlib
 dnl linked straight into the dynamic module.  The archive comes from one of
 dnl two sources, in priority order:
 dnl   1. A prebuilt archive: an explicit --with-rust-staticlib=PATH, or the
-dnl      platform-matched archive under rust/nitro_tokenizers/prebuilt/.  A
+dnl      platform-matched archive under rust/tokenizers/prebuilt/.  A
 dnl      prebuilt archive lets the consumer build the extension without a Rust
 dnl      toolchain; it is treated as a read-only link dependency.
 dnl   2. A cargo-built archive: cargo is located on PATH or ~/.cargo/bin and
@@ -145,7 +145,7 @@ AC_ARG_WITH([rust-staticlib],
   [ORTT_RUST_STATICLIB=$withval],
   [ORTT_RUST_STATICLIB=""])
 
-ORT_TEXT_RUST_DIR="$abs_srcdir/rust/nitro_tokenizers"
+ORT_TEXT_RUST_DIR="$abs_srcdir/rust/tokenizers"
 
 # Map the autoconf host tuple to the prebuilt directory name.  The archive is
 # platform/arch specific, so a prebuilt archive for another target must not
@@ -174,7 +174,7 @@ if test -n "$ORTT_RUST_STATICLIB" && test "$ORTT_RUST_STATICLIB" != "no"; then
   fi
 # 1b. Platform-matched prebuilt archive under the repo tree.
 elif test -n "$ORTT_OS" && test -n "$ORTT_ARCH"; then
-  ortt_prebuilt="$ORT_TEXT_RUST_DIR/prebuilt/$ORTT_OS-$ORTT_ARCH/libnitro_tokenizers.a"
+  ortt_prebuilt="$ORT_TEXT_RUST_DIR/prebuilt/$ORTT_OS-$ORTT_ARCH/libtokenizers.a"
   if test -f "$ortt_prebuilt"; then
     ORT_TEXT_RUST_ARCHIVE="$ortt_prebuilt"
   fi
@@ -191,7 +191,7 @@ if test -z "$ORT_TEXT_RUST_ARCHIVE"; then
   if test -z "$ORT_TEXT_RUST_CARGO"; then
     AC_MSG_ERROR([no prebuilt Rust tokenizer staticlib for $ORTT_OS-$ORTT_ARCH and cargo not found; supply a prebuilt archive via --with-rust-staticlib or install Rust (https://rustup.rs)])
   fi
-  ORT_TEXT_RUST_ARCHIVE="$ORT_TEXT_RUST_DIR/target/release/libnitro_tokenizers.a"
+  ORT_TEXT_RUST_ARCHIVE="$ORT_TEXT_RUST_DIR/target/release/libtokenizers.a"
 
   # Every Rust source under src/ becomes a make prerequisite so adding a module
   # file triggers a staticlib rebuild instead of relying on lib.rs alone.

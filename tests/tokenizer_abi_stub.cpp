@@ -3,7 +3,7 @@
  * The guard tests drive the truncation entry points; the encode/decode slots
  * return a failure without touching memory, since the guard path never encodes.
  */
-#include "tokenizer/nitro_tokenizers_abi.h"
+#include "tokenizer/tokenizers_abi.h"
 
 extern "C" {
 

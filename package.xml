@@ -110,7 +110,7 @@
    <file name="src/rule/readability.cpp" role="src"/>
    <file name="src/rule/lemmatizer.h" role="src"/>
    <file name="src/rule/lemmatizer.cpp" role="src"/>
-   <file name="src/tokenizer/nitro_tokenizers_abi.h" role="src"/>
+   <file name="src/tokenizer/tokenizers_abi.h" role="src"/>
    <file name="src/tokenizer/tokenizer_adapter.hpp" role="src"/>
    <file name="src/tokenizer/tokenizer_adapter.cpp" role="src"/>
    <file name="src/tokenizer/tokenizer_error.cpp" role="src"/>
@@ -331,9 +331,9 @@
    <file name="thirdparty/rust-licenses/zerocopy-0.8.66-LICENSE-BSD" role="doc"/>
    <file name="thirdparty/rust-licenses/zerocopy-0.8.66-LICENSE-MIT" role="doc"/>
    <file name="thirdparty/rust-licenses/zmij-1.0.23-LICENSE-MIT" role="doc"/>
-   <file name="rust/nitro_tokenizers/Cargo.toml" role="src"/>
-   <file name="rust/nitro_tokenizers/Cargo.lock" role="src"/>
-   <file name="rust/nitro_tokenizers/src/lib.rs" role="src"/>
+   <file name="rust/tokenizers/Cargo.toml" role="src"/>
+   <file name="rust/tokenizers/Cargo.lock" role="src"/>
+   <file name="rust/tokenizers/src/lib.rs" role="src"/>
    <file name="tests/001-rule-segment.phpt" role="test"/>
    <file name="tests/002-keyword-extractor.phpt" role="test"/>
    <file name="tests/003-summarizer.phpt" role="test"/>
