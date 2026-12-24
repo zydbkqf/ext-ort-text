@@ -1,0 +1,37 @@
+{
+    "name": "zydbkqf/ext-ort-text-stubs",
+    "type": "library",
+    "description": "IDE and static-analysis stubs for the ort_text PHP extension (OnnxRuntime\\Text\\ namespace).",
+    "license": "MIT",
+    "keywords": [
+        "onnx",
+        "onnxruntime",
+        "nlp",
+        "text",
+        "tokenizer",
+        "classification",
+        "stubs",
+        "phpstorm",
+        "phpstan",
+        "psalm"
+    ],
+    "authors": [
+        {
+            "name": "Denis Cheung",
+            "email": "zydbkqf@gmail.com"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/zydbkqf/ext-ort-text/issues",
+        "source": "https://github.com/zydbkqf/ext-ort-text"
+    },
+    "require": {
+        "php": ">=8.0 <8.7",
+        "zydbkqf/ext-onnxruntime-stubs": ">=0.5.18"
+    },
+    "autoload": {
+        "psr-4": {
+            "OnnxRuntime\\Text\\": "Text/"
+        }
+    }
+}
