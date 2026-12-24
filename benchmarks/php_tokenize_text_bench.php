@@ -81,11 +81,15 @@ function makeOptions(string $provider, ?string $openvinoLib, ?string $openvinoDe
     }
 
     if ($provider === 'openvino') {
+        static $registeredEp = false;
         if (!is_string($openvinoLib) || !is_file($openvinoLib)) {
             throw new RuntimeException('OpenVINO plugin not found: ' . (string) $openvinoLib);
         }
         $runtime = OnnxRuntime\Runtime::default();
-        $runtime->registerExecutionProviderLibrary('openvino', $openvinoLib);
+        if (!$registeredEp) {
+            $runtime->registerExecutionProviderLibrary('openvino', $openvinoLib);
+            $registeredEp = true;
+        }
         $selected = null;
         $wanted = $openvinoDevice ?? 'OpenVINOExecutionProvider';
         foreach ($runtime->getEpDevices() as $device) {
@@ -121,7 +125,7 @@ $runOnce = static function (callable $fn, int $warmup, int $iterations): array {
 // p50/min/p95 across rounds), so an unrelated background process does not
 // inflate the headline numbers. mean is averaged over rounds, max is the
 // worst observed.
-$runBest = static function (callable $fn, int $warmup, int $iterations, int $rounds): array {
+$runBest = static function (callable $fn, int $warmup, int $iterations, int $rounds) use ($runOnce): array {
     $perRound = [];
     for ($r = 0; $r < $rounds; $r++) {
         $perRound[] = $runOnce($fn, $warmup, $iterations);

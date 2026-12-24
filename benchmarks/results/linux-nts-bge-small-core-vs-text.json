@@ -1,0 +1,158 @@
+{
+  "task": "BGE-small-en-v1.5 int8 sentence embedding: core path (PHP WordPiece tokenizer + core Session forward) vs text extension (Rust-backed Tokenizer + Encoder), same model and workload, batch 8, sequence 64.",
+  "captured_at": "2026-12-24",
+  "host": {
+    "vendor": "Intel Xeon Platinum (vCPU, generic cloud VM)",
+    "vcpus": 4,
+    "ram_mib": 7270,
+    "os": "Ubuntu 6.8.0-87-generic x86_64 (Debian 13.7, glibc 2.41)",
+    "container": "php:8.5-cli",
+    "cpu_flags": [
+      "avx",
+      "avx2",
+      "avx512bw",
+      "avx512cd",
+      "avx512dq",
+      "avx512f",
+      "avx512vl",
+      "fma",
+      "sse",
+      "sse2",
+      "sse4_1",
+      "sse4_2",
+      "ssse3"
+    ],
+    "flags_note": "No avx512_vnni / avx_vnni / amx_int8 / amx_bf16 exposed by the VM. Numbers are measured on this VM only."
+  },
+  "stack": {
+    "php": "8.5.12 NTS (cli SAPI)",
+    "onnxruntime": "1.32.0 NuGet build",
+    "openvino_ep": "1.8.1 CPU device",
+    "core_extension": "0.5.18",
+    "text_extension": "0.5.1",
+    "threads": 1,
+    "iterations": 100,
+    "rounds": 3,
+    "warmup": 3,
+    "batch_size": 8,
+    "sequence_length": 64,
+    "model": "Qdrant/bge-small-en-v1.5-onnx-Q (int8 QDQ, 384-dim, WordPiece vocab 30522, continuing_subword_prefix ##)",
+    "token_length": 63
+  },
+  "measurement_scope": {
+    "php_tokenize": "Core BenchWordPiece tokenizer only; no tensor build or ORT run.",
+    "php_tokenize_ort": "Core end-to-end: PHP tokenizer + tensor build + Session::run.",
+    "php_ort": "Forward-only baseline over pre-built int64 inputs.",
+    "text_tokenize": "Text\\Tokenizer encode only; the harness loops batchSize single-text FFI calls, each returning five PHP arrays (ids, tokens, offsets, wordIds, specialMask).",
+    "text_e2e": "Text\\Encoder encode: tokenize + forward + CLS pooling + L2 normalize.",
+    "note": "Session and encoder construction are excluded from every measured section. The tokenize-only gap reflects FFI boundary crossing and array serialization, not a pure algorithmic tokenization difference; php_tokenize returns one compact batch array while text_tokenize loops single-text encodes."
+  },
+  "parity": {
+    "token_ids": "Core PHP WordPiece and Rust tokenizer agree on all 63 unpadded ids; the core copy pads to 64 with PAD id 0 (masked by attention_mask).",
+    "embedding_cosine": 1.0,
+    "dimension": 384,
+    "note": "Core CLS is unnormalized; the text encoder output is L2-normalized. Cosine is unaffected by vector norm."
+  },
+  "results": {
+    "cpu": {
+      "tokenize_only": {
+        "core_php_wordpiece": {
+          "mean_ms": 0.083,
+          "p50_ms": 0.08,
+          "p95_ms": 0.091,
+          "min_ms": 0.08,
+          "max_ms": 0.141,
+          "rounds": 3
+        },
+        "text_rust_tokenizer": {
+          "mean_ms": 0.96,
+          "p50_ms": 0.957,
+          "p95_ms": 0.973,
+          "min_ms": 0.942,
+          "max_ms": 1.081,
+          "rounds": 3
+        },
+        "tokenize_text_to_core_ratio": 11.62
+      },
+      "forward_only": {
+        "php_ort_prefilled_inputs": {
+          "mean_ms": 271.512,
+          "p50_ms": 270.431,
+          "p95_ms": 274.181,
+          "min_ms": 267.175,
+          "max_ms": 280.552,
+          "rounds": 3
+        }
+      },
+      "e2e": {
+        "core_php_tokenize_ort": {
+          "mean_ms": 272.323,
+          "p50_ms": 271.65,
+          "p95_ms": 274.798,
+          "min_ms": 268.369,
+          "max_ms": 294.861,
+          "rounds": 3
+        },
+        "text_encoder": {
+          "mean_ms": 266.331,
+          "p50_ms": 265.859,
+          "p95_ms": 269.926,
+          "min_ms": 261.26,
+          "max_ms": 289.533,
+          "rounds": 3
+        },
+        "e2e_text_to_core_ratio": 0.978
+      }
+    },
+    "openvino": {
+      "tokenize_only": {
+        "core_php_wordpiece": {
+          "mean_ms": 0.082,
+          "p50_ms": 0.08,
+          "p95_ms": 0.089,
+          "min_ms": 0.08,
+          "max_ms": 0.098,
+          "rounds": 3
+        },
+        "text_rust_tokenizer": {
+          "mean_ms": 0.962,
+          "p50_ms": 0.961,
+          "p95_ms": 0.974,
+          "min_ms": 0.947,
+          "max_ms": 1.038,
+          "rounds": 3
+        },
+        "tokenize_text_to_core_ratio": 11.7
+      },
+      "forward_only": {
+        "php_ort_prefilled_inputs": {
+          "mean_ms": 140.504,
+          "p50_ms": 139.877,
+          "p95_ms": 141.89,
+          "min_ms": 138.802,
+          "max_ms": 153.29,
+          "rounds": 3
+        }
+      },
+      "e2e": {
+        "core_php_tokenize_ort": {
+          "mean_ms": 140.874,
+          "p50_ms": 140.127,
+          "p95_ms": 142.755,
+          "min_ms": 139.034,
+          "max_ms": 187.386,
+          "rounds": 3
+        },
+        "text_encoder": {
+          "mean_ms": 147.715,
+          "p50_ms": 147.174,
+          "p95_ms": 149.361,
+          "min_ms": 145.75,
+          "max_ms": 163.722,
+          "rounds": 3
+        },
+        "e2e_text_to_core_ratio": 1.049
+      }
+    }
+  }
+}
