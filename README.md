@@ -25,7 +25,11 @@ error instead of failing at load time.
 
 - PHP **8.0 – 8.6**; PHP 8.7 and newer are not claimed until their Zend ABI is
   verified. The extension builds against both ZTS and NTS headers; its adapter
-  caches are per-thread (`thread_local`).
+  caches are per-thread (`thread_local`). The push/PR CI matrix runs an Ubuntu
+  24.04 NTS 8.6 smoke (full PHPT against the released core ABI baseline 0.5.18),
+  a build-only 8.0–8.5 compat matrix, and a core-HEAD advisory job. The
+  `release-windows` workflow builds NTS and ZTS x64 PIE zips for PHP 8.0–8.6 when
+  a release is published.
 - `phpize` / `php-config` from the same PHP installation that will load the
   module.
 - A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux; MSVC on
@@ -695,6 +699,41 @@ application. fastText and cppjieba are compiled into the module; the Hunspell
 backend is an optional dynamic link to the system library, and a build without
 it rejects SpellChecker with `FEATURE_UNAVAILABLE`.
 
+## Platforms
+
+| Platform | Status |
+| --- | --- |
+| Linux x86_64 / arm64 | Source build supported; an optional system Hunspell is required only to enable SpellChecker |
+| macOS arm64 / x86_64 | Source build supported; optional system Hunspell via Homebrew or system library |
+| Windows | Source build via `config.w32` under the php-sdk / nmake toolchain; the optional Hunspell backend links through vcpkg. The advisory push/PR job compiles and links on windows-2025 (NTS); the `release-windows` workflow uploads NTS and ZTS x64 PIE zips per PHP 8.0–8.6 to the GitHub release. |
+
+## Distribution and runtime dependencies
+
+The module loads alongside the sibling `ext-onnxruntime` core extension (≥
+0.5.18), which in turn links the ONNX Runtime runtime; the text module does not
+load ONNX Runtime on its own. On a source install the core extension and its
+runtime library must be present at runtime.
+
+When built with the matching flag, SpellChecker links **dynamically** against the
+system Hunspell library; that shared library must be present alongside the module.
+A build without Hunspell still loads, and SpellChecker reports
+`FEATURE_UNAVAILABLE` instead of failing at load time. The release binary
+packages compile the optional Hunspell backend out, so no Hunspell DLL has to
+ship with them.
+
+The module itself does not embed or redistribute the upstream `tokenizers`
+sources, fastText, cppjieba, utf8proc, ONNX Runtime, or any model weights,
+vocabularies, dictionaries or tokenizer files.
+
+## What is not packaged
+
+- Real model weights, fastText language models, jieba dictionaries, Hunspell
+  `.aff`/`.dic` pairs, `tokenizer.json` files, and the locally exported CoLA
+  Grammar ONNX are caller-supplied runtime assets, not release tarball contents.
+  The end-to-end PHPTs skip when they are absent.
+- Development scratch files, benchmarks and local tooling are not part of the
+  PECL package.
+
 ## Tests
 
 ```sh
@@ -795,15 +834,27 @@ Rewriter seq2seq path (encoder-decoder greedy GEC, fixture `Unbabel/gec-t5_small
 int8 encoder/decoder graphs + tokenizer, manifest `rewriter_gec_t5`) is
 implemented and covered by `041-rewriter-gec-t5-real.phpt` (#350).
 
-CI (`.github/workflows/ci.yml`) runs a smoke job on Ubuntu 24.04 with PHP 8.6:
-it checks out the sibling `ext-onnxruntime` core, builds both the core and this
-extension, runs the Zend-free engine harness (ASan/UBSan), and then the PHPT
-suite. A separate advisory Windows 2025 job (PHP 8.5) reproduces the MSVC cargo
+CI (`.github/workflows/ci.yml`) runs:
+
+- an Ubuntu 24.04 NTS 8.6 smoke against the released core baseline 0.5.18: it
+  builds both the core and this extension, runs the Zend-free engine harness
+  (ASan/UBSan), and then the PHPT suite;
+- a build-only compat matrix on PHP 8.0–8.5 that compiles and loads the module
+  against the baseline core ABI header without the real-model gates;
+- a core-HEAD advisory job that repeats the full build + PHPT pipeline against
+  core `main` (forward-compat only, not a release blocker).
+
+A separate advisory Windows 2025 job (PHP 8.6, NTS) reproduces the MSVC cargo
 staticlib build and module link; it installs Hunspell through vcpkg
 (`hunspell:x64-windows`, dynamic import library) and configures with
 `--with-hunspell=<vcpkg installed root>` to exercise the MSVC Hunspell backend
-linkage. It is not a release blocker. The real-model PHPTs run only when their
-local weights are present; the CoLA Grammar ONNX is exported locally from a
-PyTorch checkpoint and dynamically quantized to uint8 (no pre-exported ONNX was
-published), and it stays out of the package. PHPTs skip
-when the extension or a required asset is absent.
+linkage. It is not a release blocker. The `release-windows` workflow
+(`.github/workflows/release-windows.yml`) rebuilds the extension for every PHP
+8.0–8.6 NTS/ZTS x64 combination and uploads the PIE zips to the GitHub release;
+those release artifacts compile the optional Hunspell backend out, so
+SpellChecker degrades to `FEATURE_UNAVAILABLE` there.
+
+The real-model PHPTs run only when their local weights are present; the CoLA
+Grammar ONNX is exported locally from a PyTorch checkpoint and dynamically
+quantized to uint8 (no pre-exported ONNX was published), and it stays out of the
+package. PHPTs skip when the extension or a required asset is absent.
