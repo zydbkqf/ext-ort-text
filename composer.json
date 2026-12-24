@@ -5,17 +5,20 @@
     "keywords": [
         "onnx",
         "onnxruntime",
-        "text",
         "nlp",
         "ner",
         "pos",
         "tokenizer",
+        "segmentation",
         "summarization",
         "keyword",
         "reranker",
         "nli",
         "rewriter",
-        "punctuator"
+        "punctuator",
+        "spelling",
+        "language-detection",
+        "cjk"
     ],
     "license": "MIT",
     "homepage": "https://github.com/zydbkqf/ext-ort-text",
