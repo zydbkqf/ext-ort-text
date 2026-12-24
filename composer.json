@@ -50,6 +50,13 @@
         "download-url-method": [
             "pre-packaged-binary",
             "composer-default"
+        ],
+        "configure-options": [
+            {
+                "name": "with-rust-staticlib",
+                "description": "Prebuilt Rust tokenizer static archive to link, skipping the cargo toolchain; omit to use a prebuilt archive under prebuilt/ or build one with cargo",
+                "needs-value": true
+            }
         ]
     }
 }

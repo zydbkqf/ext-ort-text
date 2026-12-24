@@ -45,34 +45,41 @@ ADD_FLAG("CFLAGS_ORT_TEXT", "/utf-8 " +
 	"/I\"" + configure_module_dirname + "\\thirdparty\\cppjieba\\include\" " +
 	"/I\"" + configure_module_dirname + "\\thirdparty\\cppjieba\\include\\cppjieba\"");
 
-// Rust-backed tokenizer staticlib (mirrors config.m4).  Configure probes the
-// Rust toolchain (PATH or ~\.cargo\bin) and runs `cargo build --release` in
-// rust\nitro_tokenizers, producing the MSVC import lib nitro_tokenizers.lib
-// under target\release; it is linked straight into the shared module.  A
-// staticlib carries no link-library records, so the Rust std native syscalls
-// and address-wait primitives are listed here: ntdll backs the Nt* syscalls,
-// and synchronization.lib provides WaitOnAddress / WakeByAddress* (MSDN:
+// Rust-backed tokenizer staticlib (mirrors config.m4).  Either a prebuilt
+// archive under prebuilt\windows-x64 (or an explicit ORT_TEXT_RUST_STATICLIB
+// path) is linked directly, skipping the Rust toolchain; otherwise cargo is
+// probed and the MSVC import lib is built in rust\nitro_tokenizers.  A staticlib
+// carries no link-library records, so the Rust std native syscalls and
+// address-wait primitives are listed here: ntdll backs the Nt* syscalls, and
+// synchronization.lib provides WaitOnAddress / WakeByAddress* (MSDN:
 // Synchronization.lib; not kernel32.lib or KernelBase.lib).
 var orttRustDir = configure_module_dirname + "\\rust\\nitro_tokenizers";
-var orttRustLibDir = orttRustDir + "\\target\\release";
-var orttRustLib = orttRustLibDir + "\\nitro_tokenizers.lib";
+var orttRustTargetDir = orttRustDir + "\\target\\release";
+var orttRustLib = orttRustTargetDir + "\\nitro_tokenizers.lib";
 
-var orttCargoCmd = "cargo";
-if (!probe_binary(orttCargoCmd, "longversion")) {
-	var homeCargo = WshShell.Environment("Process").Item("USERPROFILE") + "\\.cargo\\bin\\cargo.exe";
-	if (FSO.FileExists(homeCargo)) {
-		orttCargoCmd = homeCargo;
-	} else {
-		ERROR("Rust cargo not found in PATH or ~\\.cargo\\bin; install Rust (https://rustup.rs) to build the tokenizer");
+var orttPrebuilt = orttRustDir + "\\prebuilt\\windows-x64\\nitro_tokenizers.lib";
+var orttEnvStaticlib = WshShell.Environment("Process").Item("ORT_TEXT_RUST_STATICLIB");
+if (orttEnvStaticlib && FSO.FileExists(orttEnvStaticlib)) {
+	orttRustLib = orttEnvStaticlib;
+} else if (FSO.FileExists(orttPrebuilt)) {
+	orttRustLib = orttPrebuilt;
+} else {
+	var orttCargoCmd = "cargo";
+	if (!probe_binary(orttCargoCmd, "longversion")) {
+		var homeCargo = WshShell.Environment("Process").Item("USERPROFILE") + "\\.cargo\\bin\\cargo.exe";
+		if (FSO.FileExists(homeCargo)) {
+			orttCargoCmd = homeCargo;
+		} else {
+			ERROR("no prebuilt Rust staticlib under prebuilt\\windows-x64 and cargo not found in PATH or ~\\.cargo\\bin; supply a prebuilt archive or install Rust (https://rustup.rs)");
+		}
+	}
+	execute('cmd /c "cd /d "' + orttRustDir + '" && "' + orttCargoCmd + '" build --release"');
+	if (!FSO.FileExists(orttRustLib)) {
+		ERROR("Rust staticlib nitro_tokenizers.lib not produced at " + orttRustLib);
 	}
 }
-
-execute('cmd /c "cd /d "' + orttRustDir + '" && "' + orttCargoCmd + '" build --release"');
-if (!FSO.FileExists(orttRustLib)) {
-	ERROR("Rust staticlib nitro_tokenizers.lib not produced at " + orttRustLib);
-}
-ADD_FLAG("LDFLAGS_ORT_TEXT", "/LIBPATH:\"" + orttRustLibDir + "\"");
-ADD_FLAG("LIBS_ORT_TEXT", "nitro_tokenizers.lib ntdll.lib synchronization.lib");
+ADD_FLAG("LDFLAGS_ORT_TEXT", "/LIBPATH:\"" + FSO.GetParentFolderName(orttRustLib) + "\"");
+ADD_FLAG("LIBS_ORT_TEXT", FSO.GetFileName(orttRustLib) + " ntdll.lib synchronization.lib");
 
 // Optional Hunspell backend (dynamic or static link to the system library).
 // Off by default: without --with-hunspell the SpellChecker shell degrades to

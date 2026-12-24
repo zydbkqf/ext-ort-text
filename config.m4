@@ -127,34 +127,90 @@ case $host_os in
 esac
 
 dnl --- Rust-backed tokenizer static library -------------------------------
-dnl The tokenizer wraps the upstream `tokenizers` Rust crate, compiled here as
-dnl a staticlib and linked straight into the dynamic module. Cargo is required
-dnl at configure/build time; there is no runtime dlopen of a system Rust lib.
-ORT_TEXT_RUST_CARGO=""
-for ortt_cargo_cand in cargo "$HOME/.cargo/bin/cargo"; do
-  ortt_cargo_path=$(command -v "$ortt_cargo_cand" 2>/dev/null) && {
-    ORT_TEXT_RUST_CARGO="$ortt_cargo_path"
-    break
-  }
-done
-if test -z "$ORT_TEXT_RUST_CARGO"; then
-  AC_MSG_ERROR([Rust cargo not found in PATH or ~/.cargo/bin; install Rust (https://rustup.rs) to build the tokenizer])
-fi
+dnl The tokenizer wraps the upstream `tokenizers` Rust crate as a staticlib
+dnl linked straight into the dynamic module.  The archive comes from one of
+dnl two sources, in priority order:
+dnl   1. A prebuilt archive: an explicit --with-rust-staticlib=PATH, or the
+dnl      platform-matched archive under rust/nitro_tokenizers/prebuilt/.  A
+dnl      prebuilt archive lets the consumer build the extension without a Rust
+dnl      toolchain; it is treated as a read-only link dependency.
+dnl   2. A cargo-built archive: cargo is located on PATH or ~/.cargo/bin and
+dnl      the staticlib is built at configure time (and rebuilt by make when a
+dnl      Rust source or the manifest changes).
+dnl If neither a prebuilt archive nor a cargo toolchain is available the build
+dnl aborts: a consumer install should ship a prebuilt staticlib rather than
+dnl requiring Rust.
+AC_ARG_WITH([rust-staticlib],
+  [AS_HELP_STRING([--with-rust-staticlib=PATH], [prebuilt Rust tokenizer static archive to link, skipping cargo])],
+  [ORTT_RUST_STATICLIB=$withval],
+  [ORTT_RUST_STATICLIB=""])
 
 ORT_TEXT_RUST_DIR="$abs_srcdir/rust/nitro_tokenizers"
-ORT_TEXT_RUST_ARCHIVE="$ORT_TEXT_RUST_DIR/target/release/libnitro_tokenizers.a"
 
-# Every Rust source under src/ becomes a make prerequisite so adding a module
-# file triggers a staticlib rebuild instead of relying on lib.rs alone.
-ORT_TEXT_RUST_SOURCES=$(cd "$ORT_TEXT_RUST_DIR" && find src -name '*.rs' -print | sed "s|^|$ORT_TEXT_RUST_DIR/|")
+# Map the autoconf host tuple to the prebuilt directory name.  The archive is
+# platform/arch specific, so a prebuilt archive for another target must not
+# be silently linked.
+case $host_os in
+  linux*)   ORTT_OS=linux ;;
+  darwin*)  ORTT_OS=darwin ;;
+  *)        ORTT_OS="" ;;
+esac
+case $host_cpu in
+  x86_64|amd64) ORTT_ARCH=x86_64 ;;
+  aarch64|arm64) ORTT_ARCH=aarch64 ;;
+  *)             ORTT_ARCH="" ;;
+esac
 
-AC_MSG_CHECKING([building Rust tokenizer static library with $ORT_TEXT_RUST_CARGO])
-( cd "$ORT_TEXT_RUST_DIR" && "$ORT_TEXT_RUST_CARGO" build --release ) ||
-  AC_MSG_ERROR([failed to build the Rust tokenizer static library])
-if test ! -f "$ORT_TEXT_RUST_ARCHIVE"; then
-  AC_MSG_ERROR([Rust static library not produced: $ORT_TEXT_RUST_ARCHIVE])
+ORT_TEXT_RUST_ARCHIVE=""
+ORT_TEXT_RUST_CARGO=""
+ORT_TEXT_RUST_SOURCES=""
+
+# 1a. Explicit prebuilt archive path.
+if test -n "$ORTT_RUST_STATICLIB" && test "$ORTT_RUST_STATICLIB" != "no"; then
+  if test -f "$ORTT_RUST_STATICLIB"; then
+    ORT_TEXT_RUST_ARCHIVE="$ORTT_RUST_STATICLIB"
+  else
+    AC_MSG_ERROR([--with-rust-staticlib: archive not found: $ORTT_RUST_STATICLIB])
+  fi
+# 1b. Platform-matched prebuilt archive under the repo tree.
+elif test -n "$ORTT_OS" && test -n "$ORTT_ARCH"; then
+  ortt_prebuilt="$ORT_TEXT_RUST_DIR/prebuilt/$ORTT_OS-$ORTT_ARCH/libnitro_tokenizers.a"
+  if test -f "$ortt_prebuilt"; then
+    ORT_TEXT_RUST_ARCHIVE="$ortt_prebuilt"
+  fi
 fi
-AC_MSG_RESULT([yes])
+
+# 2. Fall back to a cargo toolchain and build the archive locally.
+if test -z "$ORT_TEXT_RUST_ARCHIVE"; then
+  for ortt_cargo_cand in cargo "$HOME/.cargo/bin/cargo"; do
+    ortt_cargo_path=$(command -v "$ortt_cargo_cand" 2>/dev/null) && {
+      ORT_TEXT_RUST_CARGO="$ortt_cargo_path"
+      break
+    }
+  done
+  if test -z "$ORT_TEXT_RUST_CARGO"; then
+    AC_MSG_ERROR([no prebuilt Rust tokenizer staticlib for $ORTT_OS-$ORTT_ARCH and cargo not found; supply a prebuilt archive via --with-rust-staticlib or install Rust (https://rustup.rs)])
+  fi
+  ORT_TEXT_RUST_ARCHIVE="$ORT_TEXT_RUST_DIR/target/release/libnitro_tokenizers.a"
+
+  # Every Rust source under src/ becomes a make prerequisite so adding a module
+  # file triggers a staticlib rebuild instead of relying on lib.rs alone.
+  ORT_TEXT_RUST_SOURCES=$(cd "$ORT_TEXT_RUST_DIR" && find src -name '*.rs' -print | sed "s|^|$ORT_TEXT_RUST_DIR/|")
+
+  AC_MSG_CHECKING([building Rust tokenizer static library with $ORT_TEXT_RUST_CARGO])
+  ( cd "$ORT_TEXT_RUST_DIR" && "$ORT_TEXT_RUST_CARGO" build --release ) ||
+    AC_MSG_ERROR([failed to build the Rust tokenizer static library])
+  if test ! -f "$ORT_TEXT_RUST_ARCHIVE"; then
+    AC_MSG_ERROR([Rust static library not produced: $ORT_TEXT_RUST_ARCHIVE])
+  fi
+  AC_MSG_RESULT([yes])
+else
+  AC_MSG_CHECKING([using prebuilt Rust tokenizer static library])
+  if test ! -s "$ORT_TEXT_RUST_ARCHIVE"; then
+    AC_MSG_ERROR([prebuilt Rust static library is empty or missing: $ORT_TEXT_RUST_ARCHIVE])
+  fi
+  AC_MSG_RESULT([$ORT_TEXT_RUST_ARCHIVE])
+fi
 
 ORT_TEXT_SHARED_LIBADD="$ORT_TEXT_RUST_ARCHIVE $ORT_TEXT_SHARED_LIBADD"
 
